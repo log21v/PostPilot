@@ -1,0 +1,89 @@
+/*
+ * PostPilot — design tokens v0.2 (28/11/2026, luồng Thiết kế)
+ * v0.2 theo phản hồi Long: người dùng non-tech 18–65 tuổi → ít màu, chữ to, nhìn là hiểu.
+ * Dùng với Tailwind CSS 4. Chưa chép vào code: luồng code đang dừng tới khi K0 chốt.
+ * Khi được phép: dán vào app/globals.css ngay sau `@import "tailwindcss";`, thay khối :root / @theme inline hiện có.
+ *
+ * Font (next/font/google, subsets ["latin","vietnamese"]):
+ *   Be_Vietnam_Pro      → "--font-be-vietnam"  (đã có) — TOÀN BỘ chữ trong app
+ *   Bricolage_Grotesque → "--font-bricolage"   — chỉ logo + slide, không dùng trong màn hình app
+ *
+ * LUẬT MÀU: 1 màu bấm (primary) + 4 màu trạng thái kiểu đèn giao thông.
+ *   xám = đang soạn · vàng = đang chờ người khác · xanh lá = ổn/xong · đỏ = cần bạn xử lý.
+ *   Nhãn luôn có biểu tượng + chữ nói rõ ai làm gì (vd "⏳ Chờ Tuấn duyệt"). Không thêm màu khác.
+ * Mọi cặp chữ/nền ≥ 4.5:1 (WCAG AA).
+ */
+
+@theme {
+  /* ---------- Font ---------- */
+  --font-sans: var(--font-be-vietnam), system-ui, sans-serif;
+  --font-display: var(--font-bricolage), var(--font-be-vietnam), system-ui, sans-serif; /* chỉ logo */
+
+  /* ---------- Cỡ chữ: chỉ 4 cỡ, nhỏ nhất 16px ---------- */
+  --text-caption: 16px;   /* chú thích */
+  --text-body: 18px;      /* chữ thường, nút */
+  --text-section: 22px;   /* tiêu đề khối */
+  --text-page: 32px;      /* tiêu đề trang */
+
+  /* ---------- Màu bấm (nút, link, mục đang chọn) ---------- */
+  --color-primary: #2C45BE;
+  --color-primary-hover: #243797;
+  --color-primary-foreground: #FFFFFF;
+  --color-primary-soft: #EEF3FF;   /* nền mục đang chọn */
+  --color-brand-dark: #1B2858;     /* logo, tab đang chọn */
+
+  /* ---------- Nền & chữ ---------- */
+  --color-background: #F6F7FB;
+  --color-surface: #FFFFFF;
+  --color-foreground: #0F172A;
+  --color-muted-foreground: #475569;
+  --color-border: #E2E8F0;
+  --color-input: #CBD5E1;
+  --color-ring: #2C45BE;
+
+  /* ---------- 4 màu trạng thái ---------- */
+  /* Xám — Nháp */
+  --color-state-draft: #334155;
+  --color-state-draft-bg: #F1F5F9;
+  /* Vàng — Chờ duyệt, Đang đăng, "Nên xem lại", "Cần hỏi thêm" */
+  --color-state-waiting: #92400E;
+  --color-state-waiting-bg: #FEF3C7;
+  --color-state-waiting-border: #FCD34D;
+  /* Xanh lá — Đã duyệt, Đã lên lịch, Đã đăng, Đã xuất, "Có gửi riêng" */
+  --color-state-ok: #166534;
+  --color-state-ok-bg: #DCFCE7;
+  /* Đỏ — Cần sửa, Lỗi – cần xử lý, "Phải sửa mới gửi được" */
+  --color-state-action: #991B1B;
+  --color-state-action-bg: #FEE2E2;
+  --color-state-action-border: #FCA5A5;
+
+  /* ---------- Màu phụ, không mang trạng thái ---------- */
+  --color-highlight: #FDE68A; /* chỉ hiện khi chạm vào câu → xem câu lấy từ đâu */
+  /* Nhãn "✦ AI viết nháp" dùng state-draft (xám), không có màu riêng */
+
+  /* ---------- Bo góc & kích thước chạm ---------- */
+  --radius-control: 14px;  /* nút, ô nhập */
+  --radius-card: 20px;
+  --spacing-touch: 52px;   /* chiều cao tối thiểu nút; nút chính 60px */
+}
+
+body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: 1.6;
+}
+
+/*
+ * Bảng quy đổi 8 trạng thái hệ thống (GIC_01 §8) → màu + chữ hiển thị:
+ *   Nháp            → draft   "✎ Đang soạn"
+ *   Chờ duyệt       → waiting "⏳ Chờ <tên người duyệt> duyệt"
+ *   Cần sửa         → action  "! <tên> nhờ bạn sửa"
+ *   Đã duyệt        → ok      "✓ Đã duyệt — chọn giờ đăng"
+ *   Đã lên lịch     → ok      "✓ Sẽ đăng lúc 9 giờ sáng thứ Tư"
+ *   Đang đăng       → waiting "⏳ Đang đăng lên Facebook…"
+ *   Đã đăng         → ok      "✓ Đã đăng — xem bài"
+ *   Lỗi – cần xử lý → action  "! Chưa đăng được — bấm để xem cách sửa"
+ * Cờ kiểm tra: Chặn → action "Phải sửa"; Cảnh báo → waiting "Nên xem lại"; Thông tin → ẩn vào "Xem thêm".
+ */
