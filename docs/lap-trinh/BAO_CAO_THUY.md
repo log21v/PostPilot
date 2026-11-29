@@ -72,3 +72,47 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Q-AG-4: `@google/genai` 3.6.1 có `thinkingConfig.thinkingLevel` (MINIMAL/LOW/MEDIUM/HIGH/…) và `thinkingBudget`, nhưng tài liệu trong gói không nói `gemini-3.8-flash` nhận mức nào. Chưa thử với khóa thật nên chưa đặt; cần chốt mức cho bước trích dữ kiện khi chạy thử (C08).
   - Q-AG-5: khi `lib/types/db.ts` (Ngân) gộp, cần khớp kiểu `Fact`, `FactFlag` với bảng tương ứng.
 - Giờ push cuối cùng lên GitHub: xem giờ commit trên nhánh
+
+## T0 — C03 bổ sung: xác nhận link Vercel — 29/11/2026 21:16 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t1-thu-extract-facts (đi chung PR với T1, theo giấy 1.6)
+- Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: Xong chờ người kiểm
+- Kết quả: link Vercel `https://post-pilot-azure-ten.vercel.app` mở được; `/` chuyển hướng (307), `/dang-nhap` trả 200 và hiện đúng trang "Đăng nhập". Kiểm lúc 21:16 29/11/2026. → C03 đủ điều kiện "link deploy mở được".
+
+## T1 — Script thử extractFacts() với Gemini thật (Q-AG-4) — 29/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t1-thu-extract-facts · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: Làm một phần (code và script xong; **chưa có số đo** vì Gemini quá tải lúc chạy)
+- File đã thêm/sửa/xóa:
+  - Sửa `lib/pipeline/extractFacts.ts`: thêm `thinkingLevel` vào `options` của `extractFacts()`, chuyển xuống `callGeminiJson()`. Không đặt mặc định (chờ Long chốt Q-AG-4).
+  - Sửa `lib/pipeline/gemini.ts`: lấy số token từ `usageMetadata` (vào, ra, suy nghĩ, tổng) qua `deps.onUsage`; hàm gọi model có thể trả `{ text, usage }` (mock cũ trả chuỗi vẫn chạy). Thêm giới hạn 90 giây mỗi lần gọi (`REQUEST_TIMEOUT_MS`), vì lần chạy đầu một yêu cầu treo hơn 12 phút không trả về.
+  - Thêm `scripts/thu-extract-facts.ts`: nguồn mẫu hư cấu (~200 chữ, có số liệu kèm điều kiện và ngày công bố), tắt cache, gọi 2 lần (mặc định và `LOW`), in số dữ kiện, ID, cờ, thời gian, token, bảng tóm tắt. Không in khóa hay biến môi trường. Không nằm trong `npm test`.
+  - Thêm test: `onUsage` nhận đúng số token; `thinkingLevel` được chuyển đúng, không truyền thì để trống.
+- Cách chạy (đã kiểm chạy được): `npx tsx --conditions=react-server --env-file=.env.local scripts/thu-extract-facts.ts`. `npx` tải `tsx` tạm, không thêm vào `package.json`.
+- Thay đổi "hợp đồng": không.
+- Kết quả `npm run check` và `npm run build`: xanh.
+- Kết quả chạy thật (29/11 khoảng 21:15–21:45, khóa "API Key for Thuy", model `gemini-3.8-flash`):
+  - Lần 1 (không giới hạn thời gian): treo hơn 12 phút, phải dừng tay.
+  - Mức mặc định và `LOW`: đều nhận **HTTP 504 DEADLINE_EXCEEDED** sau 90 giây.
+  - Gọi thử tối giản (không schema): **HTTP 503 "model is currently experiencing high demand"**.
+  - → Lỗi phía Google (model quá tải), không phải lỗi script. **Chưa có bảng so sánh 2 mức.** Sẽ chạy lại khi model ổn và bổ sung bảng vào báo cáo.
+- Lệch so với giấy giao việc: thêm giới hạn 90 giây mỗi lần gọi (không có trong giấy, cần để không treo).
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-6: lỗi 504 (DEADLINE_EXCEEDED) hiện **không** được thử lại (luật chỉ ghi 429/503). Khi model quá tải, Google trả cả 504. Có thêm 504 vào danh sách thử lại không? (Lưu ý: mỗi lần 504 đã chờ 90 giây.)
+  - Q-AG-4 vẫn mở, chờ số đo.
+
+## T1 bổ sung — Kết quả chạy thật extractFacts() 2 mức suy nghĩ — 30/11/2026 (giờ VN)
+- Nhánh: feat/t1-thu-extract-facts (PR #7) · Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: **Xong** (có bảng so sánh và đề xuất cho Q-AG-4)
+- Khóa: khóa trả phí Long cấp (Tier 1), lưu trong `.env.local`, không nằm trong repo. Model `gemini-3.8-flash`, tắt cache. Tổng **2 lần gọi thành công** (các lần 503/504 hôm 29/11 không trả về kết quả).
+- Nguồn: đoạn hư cấu "Công ty Phần mềm Mây Xanh" trong `scripts/thu-extract-facts.ts`.
+
+| Mức | Dữ kiện | Cờ | Thời gian (ms) | Token vào | Token ra | Token suy nghĩ | Tổng | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|---|---|
+| Mặc định (không truyền) | 7 (F1–F7) | 0 | 16.092 | 397 | 743 | 1.230 | 2.370 | ~0,0077 |
+| `LOW` | 7 (F1–F7) | 0 | 7.153 | 397 | 953 | 0 | 1.350 | ~0,0039 |
+
+- Chi phí ước theo giá trong Sheet ($0,75 / 1M token vào, $3,75 / 1M token ra), **giả định token suy nghĩ tính như token ra**. Cần Long đối chiếu bảng giá chính thức trước khi dùng cho B09.
+- So nội dung: hai mức ra cùng 7 dữ kiện, cùng thứ tự; mọi `quote` khớp nguyên văn (0 cờ); `qualifiers` của số liệu 18% đều giữ đủ (thử nghiệm kín 08–10/2026, 120 cửa hàng, TP.HCM) và điều kiện ≥ 2.000 người theo dõi. Khác nhỏ: `LOW` xếp giá gói vào loại `other` thay vì `product`, và F5 `qualifiers` ngắn hơn ("Mỗi tháng").
+- **Đề xuất Q-AG-4: dùng `LOW` cho bước 1.** Lý do: cùng số dữ kiện và cùng độ bám nguồn trên mẫu này; nhanh hơn ~2,2 lần (7 s so với 16 s); tốn khoảng một nửa (không có token suy nghĩ). Lưu ý: mới thử 1 nguồn ngắn, mỗi mức 1 lần. Long chốt; Thùy chưa đặt mặc định trong code. Sau khi chốt, T4 chạy Smart+ 1 lần ở mức đã chốt để kiểm F3/F8 (`qualifiers`) và lưu fixture.
+- TC-FACT-09 (một phần): lấy được số token thật (vào, ra, suy nghĩ): đạt.

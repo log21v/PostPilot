@@ -31,6 +31,14 @@ describe("callGeminiJson", () => {
     await expect(callGeminiJson(req, { generate, sleep: noSleep, cache: false })).resolves.toEqual({ ok: true });
   });
 
+  it("báo số token qua onUsage khi model trả usage", async () => {
+    const usage = { promptTokens: 10, outputTokens: 5, thoughtsTokens: 3, totalTokens: 18 };
+    const generate: GenerateFn = async () => ({ text: '{"ok":true}', usage });
+    const onUsage = vi.fn();
+    await expect(callGeminiJson(req, { generate, sleep: noSleep, cache: false, onUsage })).resolves.toEqual({ ok: true });
+    expect(onUsage).toHaveBeenCalledWith(usage);
+  });
+
   it("dùng model từ GEMINI_MODEL", async () => {
     const generate = vi.fn<GenerateFn>(async () => '{"ok":true}');
     await callGeminiJson(req, { generate, sleep: noSleep, cache: false });

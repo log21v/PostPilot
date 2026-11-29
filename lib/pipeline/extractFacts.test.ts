@@ -9,6 +9,7 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 
+import { ThinkingLevel } from "@google/genai";
 import type { GenerateFn } from "./gemini";
 import {
   buildExtractFactsPrompt,
@@ -133,6 +134,15 @@ describe("extractFacts (mock Gemini)", () => {
     bad.facts[2].quote = "100% học viên hài lòng";
     const result = await extractFacts(SOURCE, {}, deps(bad));
     expect(result.flags).toEqual([expect.objectContaining({ fact_id: "F3", code: "quote_not_in_source" })]);
+  });
+
+  it("chuyển thinkingLevel xuống hàm gọi model; không truyền thì để trống", async () => {
+    const generate = vi.fn<GenerateFn>(async () => JSON.stringify(mockOutput));
+    const d = { generate, sleep: async () => {}, cache: false };
+    await extractFacts(SOURCE, { thinkingLevel: ThinkingLevel.LOW }, d);
+    await extractFacts(SOURCE, {}, d);
+    expect(generate.mock.calls[0][0].thinkingLevel).toBe(ThinkingLevel.LOW);
+    expect(generate.mock.calls[1][0].thinkingLevel).toBeUndefined();
   });
 
   it("type ngoài danh sách → lỗi schema", async () => {
