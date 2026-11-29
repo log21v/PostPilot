@@ -1,8 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Badge, Button, Card, Field, Notice } from "@/components/ui";
+import { cleanSourceText } from "@/lib/sources/clean";
+import { normalizeDate } from "@/lib/sources/html";
 import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
+import { fetchSourceAction } from "../actions";
+
+/** Nguồn đã nhập (C07). Chưa lưu DB: giữ trong bộ nhớ trang cho tới khi Ngân gộp C04. */
+interface SourceDraft {
+  title: string;
+  publisher: string;
+  published_date: string;
+  url: string;
+  text: string;
+  /** false khi trang đọc được không giống một bài viết (trang chủ, trang danh sách). */
+  looks_like_article?: boolean;
+}
+
+function looksLikeUrl(value: string): boolean {
+  return /^https?:\/\/\S+$/i.test(value.trim());
+}
+
+/** YYYY-MM-DD → DD/MM/YYYY để hiển thị. */
+function formatDate(ymd: string): string {
+  const [y, m, d] = ymd.split("-");
+  return y && m && d ? `${d}/${m}/${y}` : ymd;
+}
 
 interface CreateContentFlowProps {
   data: DemoCreateFlow;
@@ -30,9 +54,59 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
-  function handleNextStep() {
+  const [isFetching, startFetching] = useTransition();
+  const [fetchError, setFetchError] = useState<string>("");
+  const [pastedText, setPastedText] = useState<string>("");
+  const [source, setSource] = useState<SourceDraft | null>(null);
+  const [manualDate, setManualDate] = useState<string>("");
+
+  function goToReview() {
     setSubmitted(false);
     setStep(2);
+  }
+
+  function applyTextSource(text: string, base?: Partial<SourceDraft>) {
+    const cleaned = cleanSourceText(text.trim());
+    setSource({
+      title: base?.title ?? "",
+      publisher: base?.publisher ?? "",
+      url: base?.url ?? "",
+      published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
+      text: cleaned,
+    });
+  }
+
+  function handleNextStep() {
+    // Chế độ quảng bá chưa thuộc C07: giữ luồng mẫu như cũ.
+    if (mode !== "news") return goToReview();
+
+    setFetchError("");
+    if (looksLikeUrl(sourceText)) {
+      startFetching(async () => {
+        const result = await fetchSourceAction(sourceText.trim());
+        if (result.ok) {
+          setSource(result.source);
+        } else {
+          setSource(null);
+          setFetchError(result.error);
+        }
+      });
+      return;
+    }
+    if (sourceText.trim()) applyTextSource(sourceText);
+  }
+
+  function handleUsePastedText() {
+    if (!pastedText.trim()) return;
+    setFetchError("");
+    applyTextSource(pastedText, { url: looksLikeUrl(sourceText) ? sourceText.trim() : "" });
+  }
+
+  function handleConfirmSource() {
+    if (source && !source.published_date && manualDate) {
+      setSource({ ...source, published_date: manualDate });
+    }
+    goToReview();
   }
 
   function handleBack() {
@@ -104,7 +178,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 rows: 4,
                 value: sourceText,
                 placeholder: data.sourcePlaceholder,
-                onChange: (event) => setSourceText(event.target.value),
+                onChange: (event) => {
+                  setSourceText(event.target.value);
+                  setSource(null);
+                  setFetchError("");
+                },
               }}
             />
           </div>
@@ -155,11 +233,87 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           </div>
 
           <div className="mt-6 flex justify-end">
-            <Button variant="primary" onClick={handleNextStep}>
-              Viết bài giúp tôi
+            <Button variant="primary" onClick={handleNextStep} disabled={isFetching}>
+              {isFetching ? "Đang đọc bài gốc…" : "Viết bài giúp tôi"}
             </Button>
           </div>
         </Card>
+
+        {fetchError && (
+          <Card title="Không đọc được link">
+            <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+            <div className="mt-4">
+              <Field
+                id="source-paste"
+                as="textarea"
+                label="Dán nội dung bài gốc"
+                hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+                textareaProps={{
+                  rows: 8,
+                  value: pastedText,
+                  onChange: (event) => setPastedText(event.target.value),
+                }}
+              />
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button variant="primary" onClick={handleUsePastedText} disabled={!pastedText.trim()}>
+                Dùng nội dung này
+              </Button>
+            </div>
+          </Card>
+        )}
+
+        {source && (
+          <Card title="Bài gốc đã đọc" description="Kiểm tra lại thông tin nguồn trước khi viết.">
+            <dl className="grid grid-cols-1 gap-2 text-body sm:grid-cols-[160px_1fr]">
+              <dt className="font-semibold text-foreground">Tiêu đề</dt>
+              <dd className="text-foreground">{source.title || "Chưa rõ"}</dd>
+              <dt className="font-semibold text-foreground">Nơi đăng</dt>
+              <dd className="text-foreground">{source.publisher || "Chưa rõ"}</dd>
+              <dt className="font-semibold text-foreground">Ngày công bố</dt>
+              <dd className="text-foreground">
+                {source.published_date ? formatDate(source.published_date) : "Chưa rõ"}
+              </dd>
+              <dt className="font-semibold text-foreground">Độ dài nội dung</dt>
+              <dd className="text-foreground">{source.text.length.toLocaleString("vi-VN")} ký tự</dd>
+            </dl>
+
+            {source.looks_like_article === false && (
+              <div className="mt-4">
+                <Notice
+                  tone="action"
+                  title="Trang này có thể không phải một bài viết"
+                  description="Link có thể dẫn tới trang chủ hoặc trang danh sách. Hãy kiểm tra lại link, hoặc dán nội dung bài gốc."
+                />
+              </div>
+            )}
+
+            {!source.published_date && (
+              <div className="mt-4 flex flex-col gap-3">
+                <Notice
+                  tone="waiting"
+                  title="Không tìm thấy ngày công bố"
+                  description='Nhập ngày tay nếu bạn biết. Bỏ qua thì bài công khai sẽ ghi "chưa rõ ngày".'
+                />
+                <Field
+                  id="source-date"
+                  label="Ngày công bố"
+                  inputProps={{
+                    type: "date",
+                    value: manualDate,
+                    onChange: (event) => setManualDate(event.target.value),
+                  }}
+                />
+              </div>
+            )}
+
+            <div className="mt-4 flex justify-end">
+              <Button variant="primary" onClick={handleConfirmSource}>
+                Đúng rồi, tiếp tục
+              </Button>
+            </div>
+          </Card>
+        )}
       </div>
     );
   }
