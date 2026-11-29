@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Badge, Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { normalizeDate } from "@/lib/sources/html";
@@ -121,8 +121,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
 
+  // Mỗi lần đổi nguồn thì tăng số lượt; kết quả Gemini trả về muộn của lượt cũ bị bỏ qua.
+  const extractRun = useRef(0);
+  /** Lượt trích dữ kiện đang chờ Gemini (-1 = không có). */
+  const extractPending = useRef(-1);
+
   /** Đổi nguồn thì bỏ dữ kiện cũ, để không dùng nhầm dữ kiện của bài khác. */
   function resetFacts() {
+    extractRun.current += 1;
     setFacts(null);
     setFactFlags([]);
     setSelectedFacts(new Set());
@@ -173,9 +179,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   function runExtract(src: SourceDraft) {
+    const run = ++extractRun.current;
+    extractPending.current = run;
     setExtractError(null);
     startExtracting(async () => {
       const result = await extractFactsAction({ text: src.text, url: src.url });
+      if (extractPending.current === run) extractPending.current = -1;
+      if (run !== extractRun.current) return;
       if (result.ok) {
         setFacts(result.facts);
         setFactFlags(result.flags);
@@ -202,8 +212,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const confirmed = !source.published_date && manualDate ? { ...source, published_date: manualDate } : source;
     setSource(confirmed);
     goToReview();
-    // Không gọi lại Gemini nếu đã có dữ kiện cho đúng nguồn này (quay lại rồi tiếp tục).
-    if (!facts) runExtract(confirmed);
+    // Không gọi lại Gemini nếu đã có dữ kiện cho nguồn này, hoặc lần gọi trước còn đang chạy.
+    if (!facts && extractPending.current !== extractRun.current) runExtract(confirmed);
   }
 
   function handleBack() {
