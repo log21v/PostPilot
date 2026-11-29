@@ -1,0 +1,132 @@
+{
+  "note": "Fixture T9: đầu ra THẬT của Gemini bước 1 trên bài Smart+ (GIC_02 mục 5). Không sửa tay.",
+  "run_date": "2026-11-29T18:04:16.493Z",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "LOW",
+  "duration_ms": 14016,
+  "usage": {
+    "promptTokens": 2101,
+    "outputTokens": 1546,
+    "totalTokens": 3647
+  },
+  "source": {
+    "url": "https://newsroom.tiktok.com/tiktok-is-building-for-the-future-with-smart-plus?lang=en",
+    "title": "Automate, Measure and Maximize: TikTok Is Building For The Future With New Performance Advertising Solutions - Newsroom | TikTok",
+    "publisher": "Newsroom | TikTok",
+    "published_date": "2024-10-07",
+    "text": "October 07, 2024•Product\n\nAutomate, Measure and Maximize: TikTok Is Building For The Future With New Performance Advertising Solutions\n\nOver the past five years, TikTok has grown to be the global entertainment platform with over 1 billion users, and a destination for advertisers to authentically connect with their community to turn discovery into results.\n\nToday at Advertising Week, TikTok is introducing new advertising solutions to help brands achieve real business results with the launch of new automated Performance Tools, additional Measurement Capabilities and new Privacy Technologies.\n\n\"TikTok is building for the future. We have been listening, learning, and innovating with our advertiser partners to continuously develop solutions that deliver performance,\" states David Kaufman, Global Head of Monetization Product Solutions and Operations. \"TikTok is a unique ecosystem where culture, discovery, and commerce come together. Our goal with these new solutions is to empower brands to engage their communities on TikTok and achieve business results.\"\n\nAutomated Solutions that Drive Results\n\nPeople come to TikTok to be entertained and leave discovering new products and trends. With 61% of users having purchased something after seeing content on TikTok, people are taking real action as a result of their experience on TikTok. Our new advertising performance, measurement, and retail solutions are designed to help brands tap into the full power of the TikTok platform.\n\nPerformance Automation Solution\n\nSmart+ automates the performance advertising process across targeting, bidding, and creative to deliver the right ad to the right person to offer the best performance. Advertisers simply input their assets, budget, and targeting goals and Smart+ automatically creates or selects the best creative asset - utilizing TikTok Symphony, chooses the right audience, and puts the best ad in front of the right customer at the right time. We have seen very strong results across all objectives, with advertisers using Smart+ Web Campaigns to optimize for value seeing a 52% improvement in their return on ad spend. Smart+ simplifies the ad buying process while maximizes business outcomes with three campaign objectives including:\n\n- Smart+ Web Campaigns - Drives traffic and lower funnel actions, including sales, on advertisers websites\n\n- Smart+ Catalog Ads - Drives lower funnel outcomes by automatically delivering relevant product recommendations to people based on their interests, intent and actions\n\n- Smart+ App Campaigns - Leverages the power of discovery on TikTok to drive app installs and conversions\n\n- Smart+ Lead Generation Campaigns - Turns leaned-in audiences into high-value customers utilizing our next gen, lead gen solutions\n\n“TikTok is becoming an increasingly significant component of our performance marketing strategy. By utilizing Smart+ to automate our performance advertising, we have achieved substantial improvements [in our performance campaigns]. Adopting a fully automated solution that optimizes targeting, creative, and campaign performance has led to a 50% reduction in cost per acquisition, a 47% increase in conversion rates, and a 42% improvement in ROAS,\" states Roberta Atzori, Senior Performance Marketing Manager at Ray-Ban.\n\nCommerce and Retail Optimization Solutions\n\nGMV Max automates TikTok Shop campaign creation–including audience targeting, bidding, and creative selection–to help merchants grow their TikTok Shop gross merchandise value. This innovative solution optimizes traffic across a merchant's organic content, paid ads, and affiliate posts to help merchants improve their total return on investment. GMV Max considerably simplifies ad operations, cutting campaign set up time in half, and allows sellers to reach their audience across all the shoppable placements on TikTok including the For You Feed, Shop Tab, and Search with a single campaign. In initial testing, merchants saw an average of 30% Gross Merchandise Value uplift when using GMV Max.\n\n\"GMV Max allows us to focus on other parts of the funnel that are more important, like creative optimization. We all know that creative is the most important part of ad buying so [GMV Max] allows our team to focus on just that. We also like being able to use GMV as a lever to increase profitability or revenue depending on what's important to the business at that moment in time,\" states Nish Samantray, Co-Founder and Co-CEO of Arrae.\n\nWe are pleased to be able to now further extend our Out of Phone offering with the launch of Out of Phone: Retail. Out of Phone: Retail is TikTok's in-store digital advertising solution, that allows retailers and brands to showcase organic and branded TikTok content in retail locations. Available globally, this solution bridges the gap between online engagement and in-store purchasing decisions, by transitioning digital campaigns into the physical retail environment.\n\nLearn more about our performance and retail solutions and how to achieve successful performance campaigns on TikTok.\n\nMeasurement for Impact\n\nTikTok users don't just check TikTok, they watch TikTok. TikTok represents a new era of personalized entertainment that drives undivided high quality views that result in action, giving advertisers a unique opportunity to turn discovery into measureable results. TikTok has proven to deliver tangible value to businesses, not typically captured by traditional measurement strategies. Research has shown that 79% of purchases driven by TikTok are not attributed to TikTok and, when just measuring simple click-and-buy, TikTok conversions are undervalued by 73%.\n\nThe customer purchase journey has evolved, and TikTok has become a crucial partner in this changing landscape. To help advertisers measure this, we are excited to offer Conversion Lift Studies (CLS) to businesses of all sizes. Conversion Lift Studies is TikTok's gold standard measurement solution that measures TikTok's business impact beyond the last click. Conversion Lift Studies identifies the relationship between ad exposure and consumer behavior to evaluate the real impact of advertisers' TikTok investment, measuring sales that would not have occurred without a TikTok ad. Studies show TikTok is a highly incremental platform with advertisers seeing an average conversion lift of at least 25% when compared to those users who weren't exposed to the ad on TikTok. With Conversion Lift Studies, TikTok is reinforcing its commitment to advertiser success no matter how big or small the business is.\n\nWe are also announcing Privacy-Enhancing Technologies (PETs) integrations to help advertisers unlock insights using their first-party data with advanced privacy measures. PETs are for advertisers looking to measure Conversion Lift with additional privacy measures, including clean rooms and trusted execution environments (TEEs). We're announcing integration with third party and open source providers including Anonym Trusted Execution Environments, AWS Clean Rooms, LiveRamp Clean Rooms powered by Habu, and Secure Multi-Party Computation to offer these new solutions.\n\nLearn more about our new measurement and privacy solutions.\n\nTikTok is building for the future with innovative solutions to help advertisers meet their community where they are - discovering, searching and buying on TikTok. At TikTok, we are focused on helping our partners deliver real business outcomes, in addition to helping them achieve their media goals.\n\n- TikTok Marketing Science Global Shopping Ads Product Research Study 2022, conducted by Material\n\n- TikTok Ads Manager Internal Data, Aug - Sept 2024\n\n- TikTok Shop Ads Internal Data, Aug 2024\n\n- TikTok Data Science Conversion Lift meta study conducted in June 2023\n\n- TikTok Marketing Science Post-Purchase Analysis conducted by KnoCommerce, 2022\n\n- TikTok Internal Data, Jan 2023-Sep 2024",
+    "footnotes": [
+      {
+        "marker": 1,
+        "excerpt": "With 61% of users having purchased something after seeing content on TikTok",
+        "note": "TikTok Marketing Science Global Shopping Ads Product Research Study 2022, conducted by Material"
+      },
+      {
+        "marker": 2,
+        "excerpt": "We have seen very strong results across all objectives, with advertisers using Smart+ Web Campaigns to optimize for value seeing a 52% improvement in their return on ad spend",
+        "note": "TikTok Ads Manager Internal Data, Aug - Sept 2024"
+      },
+      {
+        "marker": 3,
+        "excerpt": "In initial testing, merchants saw an average of 30% Gross Merchandise Value uplift when using GMV Max",
+        "note": "TikTok Shop Ads Internal Data, Aug 2024"
+      },
+      {
+        "marker": 4,
+        "excerpt": "Research has shown that 79% of purchases driven by TikTok are not attributed to TikTok",
+        "note": "TikTok Data Science Conversion Lift meta study conducted in June 2023"
+      },
+      {
+        "marker": 5,
+        "excerpt": "and, when just measuring simple click-and-buy, TikTok conversions are undervalued by 73%",
+        "note": "TikTok Marketing Science Post-Purchase Analysis conducted by KnoCommerce, 2022"
+      },
+      {
+        "marker": 6,
+        "excerpt": "Studies show TikTok is a highly incremental platform with advertisers seeing an average conversion lift of at least 25% when compared to those users who weren't exposed to the ad on TikTok",
+        "note": "TikTok Internal Data, Jan 2023-Sep 2024"
+      }
+    ]
+  },
+  "output": {
+    "source": {
+      "title": "Automate, Measure and Maximize: TikTok Is Building For The Future With New Performance Advertising Solutions",
+      "publisher": "TikTok",
+      "published_date": "2024-10-07",
+      "url": "https://newsroom.tiktok.com/tiktok-is-building-for-the-future-with-smart-plus?lang=en"
+    },
+    "facts": [
+      {
+        "id": "F1",
+        "statement_vi": "Trong 5 năm qua, TikTok đã phát triển thành nền tảng giải trí toàn cầu với hơn 1 tỷ người dùng.",
+        "quote": "Over the past five years, TikTok has grown to be the global entertainment platform with over 1 billion users, and a destination for advertisers to authentically connect with their community to turn discovery into results.",
+        "type": "metric",
+        "qualifiers": "Toàn cầu, tính trong vòng 5 năm tính đến tháng 10/2024"
+      },
+      {
+        "id": "F2",
+        "statement_vi": "Có 61% người dùng đã từng mua một món đồ nào đó sau khi xem nội dung trên TikTok.",
+        "quote": "With 61% of users having purchased something after seeing content on TikTok, people are taking real action as a result of their experience on TikTok.",
+        "type": "metric",
+        "qualifiers": "Nghiên cứu TikTok Marketing Science Global Shopping Ads Product Research Study 2022 thực hiện bởi Material"
+      },
+      {
+        "id": "F3",
+        "statement_vi": "Các nhà quảng cáo sử dụng Smart+ Web Campaigns để tối ưu hóa giá trị đã ghi nhận mức cải thiện 52% về lợi tức chi tiêu quảng cáo (ROAS).",
+        "quote": "We have seen very strong results across all objectives, with advertisers using Smart+ Web Campaigns to optimize for value seeing a 52% improvement in their return on ad spend.",
+        "type": "metric",
+        "qualifiers": "Chiến dịch Smart+ Web Campaigns tối ưu hóa cho giá trị, nguồn TikTok Ads Manager Internal Data, Tháng 8 - Tháng 9 năm 2024"
+      },
+      {
+        "id": "F4",
+        "statement_vi": "Theo chia sẻ từ Ray-Ban, việc áp dụng giải pháp tự động hóa toàn diện Smart+ đã giúp giảm 50% chi phí trên mỗi lượt chuyển đổi (CPA), tăng 47% tỷ lệ chuyển đổi và tăng 42% ROAS.",
+        "quote": "Adopting a fully automated solution that optimizes targeting, creative, and campaign performance has led to a 50% reduction in cost per acquisition, a 47% increase in conversion rates, and a 42% improvement in ROAS,\" states Roberta Atzori, Senior Performance Marketing Manager at Ray-Ban.",
+        "type": "metric",
+        "qualifiers": "Thương hiệu Ray-Ban, sử dụng Smart+ tối ưu hóa nhắm mục tiêu, nội dung sáng tạo và hiệu suất chiến dịch"
+      },
+      {
+        "id": "F5",
+        "statement_vi": "GMV Max giúp giảm một nửa thời gian thiết lập chiến dịch cho nhà bán hàng.",
+        "quote": "GMV Max considerably simplifies ad operations, cutting campaign set up time in half, and allows sellers to reach their audience across all the shoppable placements on TikTok including the For You Feed, Shop Tab, and Search with a single campaign.",
+        "type": "metric",
+        "qualifiers": "Nhà bán hàng sử dụng GMV Max trên TikTok Shop"
+      },
+      {
+        "id": "F6",
+        "statement_vi": "Trong thử nghiệm ban đầu, các nhà bán hàng ghi nhận mức tăng trung bình 30% tổng giá trị giao dịch hàng hóa (GMV) khi sử dụng GMV Max.",
+        "quote": "In initial testing, merchants saw an average of 30% Gross Merchandise Value uplift when using GMV Max.",
+        "type": "metric",
+        "qualifiers": "Thử nghiệm ban đầu với GMV Max, nguồn TikTok Shop Ads Internal Data, Tháng 8 năm 2024"
+      },
+      {
+        "id": "F7",
+        "statement_vi": "TikTok ra mắt giải pháp quảng cáo kỹ thuật số tại cửa hàng có tên Out of Phone: Retail, cho phép nhà bán lẻ và thương hiệu hiển thị nội dung TikTok tại các địa điểm bán lẻ trên toàn cầu.",
+        "quote": "Out of Phone: Retail is TikTok's in-store digital advertising solution, that allows retailers and brands to showcase organic and branded TikTok content in retail locations. Available globally, this solution bridges the gap between online engagement and in-store purchasing decisions, by transitioning digital campaigns into the physical retail environment.",
+        "type": "product",
+        "qualifiers": "Phạm vi toàn cầu, áp dụng tại các địa điểm bán lẻ thực tế"
+      },
+      {
+        "id": "F8",
+        "statement_vi": "Nghiên cứu chỉ ra rằng 79% giao dịch mua hàng do TikTok thúc đẩy không được ghi nhận quy kết (attributed) cho TikTok.",
+        "quote": "Research has shown that 79% of purchases driven by TikTok are not attributed to TikTok and, when just measuring simple click-and-buy, TikTok conversions are undervalued by 73%.",
+        "type": "metric",
+        "qualifiers": "TikTok Data Science Conversion Lift meta study thực hiện vào Tháng 6 năm 2023"
+      },
+      {
+        "id": "F9",
+        "statement_vi": "Khi chỉ đo lường theo hình thức nhấp và mua đơn thuần, tỷ lệ chuyển đổi của TikTok bị đánh giá thấp hơn 73%.",
+        "quote": "and, when just measuring simple click-and-buy, TikTok conversions are undervalued by 73%.",
+        "type": "metric",
+        "qualifiers": "Phép đo click-and-buy đơn thuần, nghiên cứu TikTok Marketing Science Post-Purchase Analysis thực hiện bởi KnoCommerce, 2022"
+      },
+      {
+        "id": "F10",
+        "statement_vi": "Các nhà quảng cáo nhận thấy mức tăng chuyển đổi trung bình ít nhất 25% so với nhóm người dùng không tiếp xúc với quảng cáo trên TikTok.",
+        "quote": "Studies show TikTok is a highly incremental platform with advertisers seeing an average conversion lift of at least 25% when compared to those users who weren't exposed to the ad on TikTok.",
+        "type": "metric",
+        "qualifiers": "So với nhóm người dùng không tiếp xúc với quảng cáo trên TikTok, nguồn TikTok Internal Data, Tháng 1 năm 2023 - Tháng 9 năm 2024"
+      }
+    ]
+  },
+  "flags": []
+}

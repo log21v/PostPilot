@@ -3,6 +3,7 @@ import "server-only";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { cleanSourceText } from "./clean";
+import { extractFootnotes, type SourceFootnote } from "./footnotes";
 import { extractFromHtml, type ExtractedSource } from "./html";
 
 const TIMEOUT_MS = 10_000;
@@ -14,6 +15,8 @@ export interface FetchedSource extends ExtractedSource {
   raw_text: string;
   /** Cảnh báo không chặn luồng, ví dụ thiếu ngày (E2). */
   warnings: string[];
+  /** Ký hiệu chú thích (n) ↔ nguồn số liệu cuối bài, ghép trước khi làm sạch (T9). */
+  footnotes: SourceFootnote[];
 }
 
 export type FetchSourceResult =
@@ -115,7 +118,13 @@ export async function fetchSource(
     if (!extracted.published_date) warnings.push("Không tìm thấy ngày công bố. Hãy nhập ngày tay.");
     return {
       ok: true,
-      source: { ...extracted, raw_text: extracted.text, text: cleanSourceText(extracted.text), warnings },
+      source: {
+        ...extracted,
+        raw_text: extracted.text,
+        text: cleanSourceText(extracted.text),
+        warnings,
+        footnotes: extractFootnotes(extracted.text),
+      },
     };
   } catch (err) {
     const reason =

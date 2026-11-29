@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { Badge, Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
+import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
@@ -24,6 +25,8 @@ interface SourceDraft {
   text: string;
   /** false khi trang đọc được không giống một bài viết (trang chủ, trang danh sách). */
   looks_like_article?: boolean;
+  /** Ký hiệu chú thích (n) ↔ nguồn số liệu, ghép trước khi làm sạch (T9). */
+  footnotes?: SourceFootnote[];
 }
 
 function looksLikeUrl(value: string): boolean {
@@ -81,6 +84,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       url: base?.url ?? "",
       published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
       text: cleaned,
+      footnotes: extractFootnotes(text.trim()),
     });
   }
 
@@ -187,7 +191,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     extractPending.current = run;
     setExtractError(null);
     startExtracting(async () => {
-      const result = await extractFactsAction({ text: src.text, url: src.url });
+      const result = await extractFactsAction({ text: src.text, url: src.url, footnotes: src.footnotes ?? [] });
       if (extractPending.current === run) extractPending.current = -1;
       if (run !== extractRun.current) return;
       if (result.ok) {

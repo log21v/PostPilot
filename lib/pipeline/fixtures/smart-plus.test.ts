@@ -1,0 +1,64 @@
+// T9: kiểm fixture Smart+ (đầu ra THẬT của Gemini bước 1, lưu bằng scripts/chay-smart-plus.ts). Không gọi Gemini.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
+
+import { verifyFacts, type Fact } from "../extractFacts";
+
+interface Step1Fixture {
+  thinking_level: string;
+  source: { published_date: string; text: string; footnotes: { marker: number; note: string }[] };
+  output: { facts: Fact[] };
+}
+
+const fixture = JSON.parse(
+  readFileSync(path.join(__dirname, "smart-plus", "step1.json"), "utf8"),
+) as Step1Fixture;
+const facts = fixture.output.facts;
+const byQuote = (needle: string) => facts.find((f) => f.quote.includes(needle));
+
+describe("fixture Smart+ bước 1 (TC-FACT-01, 02, 05)", () => {
+  it("chạy ở mức LOW (D31), nguồn ngày 07/10/2024", () => {
+    expect(fixture.thinking_level).toBe("LOW");
+    expect(fixture.source.published_date).toBe("2024-10-07");
+  });
+
+  it("ID F1…Fn liên tiếp", () => {
+    expect(facts.map((f) => f.id)).toEqual(facts.map((_, i) => `F${i + 1}`));
+  });
+
+  it("mọi quote là chuỗi con của nguồn đã làm sạch (0 cờ)", () => {
+    expect(verifyFacts(fixture.source.text, facts)).toEqual([]);
+  });
+
+  it("ROAS 52% giữ đủ điều kiện: Web Campaigns, tối ưu theo giá trị, dữ liệu nội bộ Ads Manager 08–09/2024", () => {
+    const roas = byQuote("52% improvement");
+    expect(roas?.qualifiers).toMatch(/Web Campaigns/);
+    expect(roas?.qualifiers).toMatch(/giá trị|value/i);
+    expect(roas?.qualifiers).toMatch(/Ads Manager/);
+    expect(roas?.qualifiers).toMatch(/2024/);
+  });
+
+  it("GMV 30% giữ đủ điều kiện: thử nghiệm ban đầu, dữ liệu nội bộ TikTok Shop Ads 08/2024", () => {
+    const gmv = byQuote("30% Gross Merchandise Value");
+    expect(gmv?.qualifiers).toMatch(/thử nghiệm ban đầu|initial testing/i);
+    expect(gmv?.qualifiers).toMatch(/Shop Ads/);
+    expect(gmv?.qualifiers).toMatch(/2024/);
+  });
+
+  it("nguồn tiếng Anh: statement_vi tiếng Việt, quote giữ tiếng Anh (TC-FACT-05, E12)", () => {
+    for (const f of facts) {
+      expect(f.statement_vi).toMatch(/[àáảãạăâđêôơưếềểễệốồổỗộớờởỡợứừửữự]/i);
+    }
+    expect(byQuote("52% improvement")?.quote).toMatch(/return on ad spend/);
+  });
+
+  it("ghép được chú thích (2) và (3) với nguồn số liệu", () => {
+    const notes = Object.fromEntries(fixture.source.footnotes.map((n) => [n.marker, n.note]));
+    expect(notes[2]).toMatch(/Ads Manager Internal Data, Aug - Sept 2024/);
+    expect(notes[3]).toMatch(/Shop Ads Internal Data, Aug 2024/);
+  });
+});

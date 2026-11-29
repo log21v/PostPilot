@@ -11,9 +11,15 @@ import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, type FetchSourceResult } from "@/lib/sources/fetchSource";
+import { z } from "zod";
 
 /** Giới hạn độ dài nguồn gửi Gemini (ký tự), tránh tốn token vì dán nhầm cả trang dài. */
 const MAX_SOURCE_CHARS = 30_000;
+
+/** Kiểm mối nối chú thích màn hình gửi lên (không tin dữ liệu từ trình duyệt). */
+const FootnotesSchema = z
+  .array(z.object({ marker: z.number().int().min(1).max(99), excerpt: z.string().max(300), note: z.string().max(300) }))
+  .max(30);
 
 export async function fetchSourceAction(url: string): Promise<FetchSourceResult> {
   if (typeof url !== "string" || url.length > 2048) {
@@ -25,7 +31,11 @@ export async function fetchSourceAction(url: string): Promise<FetchSourceResult>
 export type ExtractFactsActionResult = ({ ok: true } & ExtractFactsResult) | StepError;
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
-export async function extractFactsAction(input: { text: string; url?: string }): Promise<ExtractFactsActionResult> {
+export async function extractFactsAction(input: {
+  text: string;
+  url?: string;
+  footnotes?: unknown;
+}): Promise<ExtractFactsActionResult> {
   const text = typeof input?.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, retryable: false, error: "Chưa có nội dung nguồn để trích dữ kiện." };
   if (text.length > MAX_SOURCE_CHARS) {
@@ -36,10 +46,12 @@ export async function extractFactsAction(input: { text: string; url?: string }):
     };
   }
   const url = typeof input.url === "string" ? input.url.slice(0, 2048) : "";
+  const notes = FootnotesSchema.safeParse(input.footnotes ?? []);
+  const footnotes = notes.success ? notes.data : [];
   try {
     const result = await extractFacts(
       text,
-      { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL },
+      { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes },
       { onUsage: (u) => logUsage("step1", u) },
     );
     return { ok: true, ...result };
