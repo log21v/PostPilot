@@ -1,6 +1,15 @@
-import { Notice } from "@/components/ui";
+import { Suspense } from "react";
+import { getSchedule } from "../_demo/data";
+import { ScheduleView } from "./_components/ScheduleView";
 
-export default function SchedulePage() {
+async function ScheduleBody({
+  params,
+}: {
+  params: Promise<{ workspace: string }>;
+}) {
+  const { workspace } = await params;
+  const data = getSchedule(workspace);
+
   return (
     <div className="flex flex-col gap-6">
       <header>
@@ -8,15 +17,26 @@ export default function SchedulePage() {
           Lịch đăng
         </h1>
         <p className="mt-2 text-body text-muted-foreground">
-          Xem các bài đã lên lịch theo ngày.
+          Hẹn giờ đăng bài và theo dõi lịch tháng của {data.workspaceName}.
+        </p>
+        <p className="mt-1 text-caption text-muted-foreground">
+          Mẫu giao diện, chưa nối dữ liệu thật
         </p>
       </header>
 
-      <Notice
-        tone="draft"
-        title="Mẫu giao diện"
-        description="Màn hình này sẽ được hoàn thiện ở bước tiếp theo."
-      />
+      <ScheduleView data={data} />
     </div>
+  );
+}
+
+export default function SchedulePage({
+  params,
+}: PageProps<"/[workspace]/lich">) {
+  return (
+    <Suspense
+      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
+    >
+      <ScheduleBody params={params} />
+    </Suspense>
   );
 }
