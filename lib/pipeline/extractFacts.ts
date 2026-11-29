@@ -172,7 +172,7 @@ export async function extractFacts(
   sourceText: string,
   options: {
     sourceUrl?: string;
-    /** Mức suy nghĩ của model; không truyền thì dùng mặc định của model (Q-AG-4 chờ Long chốt). */
+    /** Mức suy nghĩ của model; không truyền thì dùng mặc định. Màn hình dùng STEP1_THINKING_LEVEL (D31). */
     thinkingLevel?: ThinkingLevel;
   } = {},
   deps?: GeminiDeps,

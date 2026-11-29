@@ -1,0 +1,72 @@
+// D31, D33: hai action truyền mức LOW và không còn chặn khi NODE_ENV=production. Không gọi Gemini thật.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ThinkingLevel } from "@google/genai";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
+
+const { extractFacts, assessSegments } = vi.hoisted(() => ({
+  extractFacts: vi.fn(async () => ({
+    source: { title: "", publisher: "", published_date: "", url: "" },
+    facts: [],
+    flags: [],
+  })),
+  assessSegments: vi.fn(async () => ({ segments: [], flags: [] })),
+}));
+
+vi.mock("@/lib/pipeline/extractFacts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/extractFacts")>()),
+  extractFacts,
+}));
+vi.mock("@/lib/pipeline/assessSegments", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/assessSegments")>()),
+  assessSegments,
+}));
+
+import { assessSegmentsAction, extractFactsAction } from "./actions";
+import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL } from "@/lib/pipeline/thinking";
+
+const FACT = { id: "F1", statement_vi: "a", quote: "a", type: "other", qualifiers: "" };
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
+describe("D31: mức suy nghĩ", () => {
+  it("hằng số bước 1, bước 2 là LOW", () => {
+    expect(STEP1_THINKING_LEVEL).toBe(ThinkingLevel.LOW);
+    expect(STEP2_THINKING_LEVEL).toBe(ThinkingLevel.LOW);
+  });
+});
+
+describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => {
+  it("extractFactsAction gọi bước 1 với LOW", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const r = await extractFactsAction({ text: "Nội dung nguồn." });
+    expect(r.ok).toBe(true);
+    expect(extractFacts).toHaveBeenCalledWith(
+      "Nội dung nguồn.",
+      expect.objectContaining({ thinkingLevel: ThinkingLevel.LOW }),
+      expect.anything(),
+    );
+  });
+
+  it("assessSegmentsAction gọi bước 2 với LOW", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const r = await assessSegmentsAction({ facts: [FACT] });
+    expect(r.ok).toBe(true);
+    expect(assessSegments).toHaveBeenCalledWith(
+      [FACT],
+      expect.any(Array),
+      expect.objectContaining({ thinkingLevel: ThinkingLevel.LOW }),
+      expect.anything(),
+    );
+  });
+
+  it("vẫn giữ giới hạn độ dài nguồn", async () => {
+    const r = await extractFactsAction({ text: "a".repeat(30_001) });
+    expect(r.ok).toBe(false);
+    expect(extractFacts).not.toHaveBeenCalled();
+  });
+});
