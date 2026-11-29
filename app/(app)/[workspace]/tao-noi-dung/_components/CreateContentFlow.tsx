@@ -1,11 +1,14 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Badge, Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { normalizeDate } from "@/lib/sources/html";
+import type { StepError } from "@/lib/pipeline/errors";
+import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
 import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
-import { fetchSourceAction } from "../actions";
+import { extractFactsAction, fetchSourceAction } from "../actions";
+import { FactsReview } from "./FactsReview";
 
 /** Nguồn đã nhập (C07). Chưa lưu DB: giữ trong bộ nhớ trang cho tới khi Ngân gộp C04. */
 interface SourceDraft {
@@ -81,6 +84,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     if (mode !== "news") return goToReview();
 
     setFetchError("");
+    resetFacts();
     if (looksLikeUrl(sourceText)) {
       startFetching(async () => {
         const result = await fetchSourceAction(sourceText.trim());
@@ -99,14 +103,67 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   function handleUsePastedText() {
     if (!pastedText.trim()) return;
     setFetchError("");
+    resetFacts();
     applyTextSource(pastedText, { url: looksLikeUrl(sourceText) ? sourceText.trim() : "" });
   }
 
+  // Bước 1 (C08): dữ kiện giữ trong bộ nhớ trang cho tới khi Ngân gộp C04.
+  const [isExtracting, startExtracting] = useTransition();
+  const [facts, setFacts] = useState<Fact[] | null>(null);
+  const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
+  const [selectedFacts, setSelectedFacts] = useState<Set<string>>(new Set());
+  const [extractError, setExtractError] = useState<StepError | null>(null);
+  const [manualDraft, setManualDraft] = useState<string>("");
+  const [showManual, setShowManual] = useState<boolean>(false);
+
+  // Mỗi lần đổi nguồn thì tăng số lượt; kết quả Gemini trả về muộn của lượt cũ bị bỏ qua.
+  const extractRun = useRef(0);
+  /** Lượt trích dữ kiện đang chờ Gemini (-1 = không có). */
+  const extractPending = useRef(-1);
+
+  /** Đổi nguồn thì bỏ dữ kiện cũ, để không dùng nhầm dữ kiện của bài khác. */
+  function resetFacts() {
+    extractRun.current += 1;
+    setFacts(null);
+    setFactFlags([]);
+    setSelectedFacts(new Set());
+    setExtractError(null);
+  }
+
+  function runExtract(src: SourceDraft) {
+    const run = ++extractRun.current;
+    extractPending.current = run;
+    setExtractError(null);
+    startExtracting(async () => {
+      const result = await extractFactsAction({ text: src.text, url: src.url });
+      if (extractPending.current === run) extractPending.current = -1;
+      if (run !== extractRun.current) return;
+      if (result.ok) {
+        setFacts(result.facts);
+        setFactFlags(result.flags);
+        setSelectedFacts(new Set(result.facts.map((f) => f.id)));
+      } else {
+        setExtractError(result);
+      }
+    });
+  }
+
+  function handleToggleFact(id: string) {
+    setSelectedFacts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   function handleConfirmSource() {
-    if (source && !source.published_date && manualDate) {
-      setSource({ ...source, published_date: manualDate });
-    }
+    if (!source) return goToReview();
+    const confirmed = !source.published_date && manualDate ? { ...source, published_date: manualDate } : source;
+    setSource(confirmed);
     goToReview();
+    // Không gọi lại Gemini nếu đã có dữ kiện cho nguồn này, hoặc lần gọi trước còn đang chạy.
+    if (!facts && extractPending.current !== extractRun.current) runExtract(confirmed);
   }
 
   function handleBack() {
@@ -182,6 +239,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                   setSourceText(event.target.value);
                   setSource(null);
                   setFetchError("");
+                  resetFacts();
                 },
               }}
             />
@@ -330,33 +388,49 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </p>
       </div>
 
-      <Card
-        title="Bài gốc nói gì?"
-        description={`Đang hiển thị ${visiblePoints.length} trong ${data.keyPoints.length} ý chính.`}
-      >
-        <ul className="flex flex-col gap-3">
-          {visiblePoints.map((point, index) => (
-            <li
-              key={point}
-              className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
-            >
-              <span className="font-semibold text-brand-dark">
-                Ý {index + 1}:{" "}
-              </span>
-              {point}
-            </li>
-          ))}
-        </ul>
+      {mode === "news" && source ? (
+        <FactsReview
+          facts={facts}
+          flags={factFlags}
+          selected={selectedFacts}
+          onToggle={handleToggleFact}
+          isLoading={isExtracting}
+          error={extractError}
+          onRetry={() => runExtract(source)}
+          manualDraft={manualDraft}
+          onManualDraftChange={setManualDraft}
+          showManual={showManual}
+          onShowManual={() => setShowManual(true)}
+        />
+      ) : (
+        <Card
+          title="Bài gốc nói gì?"
+          description={`Đang hiển thị ${visiblePoints.length} trong ${data.keyPoints.length} ý chính.`}
+        >
+          <ul className="flex flex-col gap-3">
+            {visiblePoints.map((point, index) => (
+              <li
+                key={point}
+                className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
+              >
+                <span className="font-semibold text-brand-dark">
+                  Ý {index + 1}:{" "}
+                </span>
+                {point}
+              </li>
+            ))}
+          </ul>
 
-        <div className="mt-4">
-          <Button
-            variant="secondary"
-            onClick={() => setShowAllPoints((prev) => !prev)}
-          >
-            {showAllPoints ? "Thu gọn còn 4 ý" : "Xem cả 9 ý"}
-          </Button>
-        </div>
-      </Card>
+          <div className="mt-4">
+            <Button
+              variant="secondary"
+              onClick={() => setShowAllPoints((prev) => !prev)}
+            >
+              {showAllPoints ? "Thu gọn còn 4 ý" : "Xem cả 9 ý"}
+            </Button>
+          </div>
+        </Card>
+      )}
 
       <Card title="Gửi riêng cho nhóm nào?">
         <div className="flex flex-col gap-3">

@@ -16,6 +16,7 @@ import {
   extractFacts,
   normalizeFactId,
   normalizeForQuoteMatch,
+  renumberFacts,
   verifyFacts,
   type Fact,
 } from "./extractFacts";
@@ -151,9 +152,32 @@ describe("extractFacts (mock Gemini)", () => {
     await expect(extractFacts(SOURCE, {}, deps(bad))).rejects.toMatchObject({ kind: "schema_mismatch" });
   });
 
-  it("ID không chuẩn hóa được (S1) → lỗi schema", async () => {
-    const bad = structuredClone(mockOutput);
-    bad.facts[0].id = "S1";
+  it("TC-FACT-07: ID lạ, trùng, thiếu → đánh số lại F1…Fn theo thứ tự, không trùng", async () => {
+    const messy = structuredClone(mockOutput) as { source: unknown; facts: Record<string, unknown>[] };
+    messy.facts[0].id = "S1";
+    messy.facts[1].id = "S1";
+    delete messy.facts[2].id;
+    const result = await extractFacts(SOURCE, {}, deps(messy));
+    expect(result.facts.map((f) => f.id)).toEqual(["F1", "F2", "F3"]);
+    expect(result.flags).toEqual([]);
+  });
+
+  it("TC-FACT-04: thiếu trường bắt buộc → lỗi schema, không trả dữ kiện", async () => {
+    const bad = structuredClone(mockOutput) as { source: unknown; facts: Record<string, unknown>[] };
+    delete bad.facts[1].quote;
     await expect(extractFacts(SOURCE, {}, deps(bad))).rejects.toMatchObject({ kind: "schema_mismatch" });
+  });
+});
+
+describe("renumberFacts", () => {
+  it("giữ nội dung, chỉ đổi ID", () => {
+    const facts = renumberFacts([
+      { id: "fact_7", statement_vi: "a", quote: "a", type: "other", qualifiers: "" },
+      { statement_vi: "b", quote: "b", type: "metric", qualifiers: "q" },
+    ]);
+    expect(facts).toEqual([
+      { id: "F1", statement_vi: "a", quote: "a", type: "other", qualifiers: "" },
+      { id: "F2", statement_vi: "b", quote: "b", type: "metric", qualifiers: "q" },
+    ]);
   });
 });

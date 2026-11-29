@@ -124,6 +124,29 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-7: `fetchSourceAction()` là Server Function gọi được bằng POST trực tiếp, hiện chưa kiểm đăng nhập vì chưa có C05. Khi C05/C04 gộp, Thùy thêm kiểm Membership ngay. Có cần tạm khóa hàm này trên bản Vercel tới lúc đó không?
 - Giờ push cuối cùng lên GitHub: 29/11/2026, xem giờ commit trên nhánh
+
+## T4 — C08 đủ (phần không cần DB, không cần số đo T1) — 29/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c08-trich-du-kien (đi sau nhánh C07, gộp sau PR T3) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: Làm một phần. Xong phần code không cần Gemini thật. **Chưa làm** bước 1–3 của giấy (đặt mức suy nghĩ, chạy Smart+ lưu fixture, kiểm F3/F8): cần Long chốt Q-AG-4 và Gemini hết quá tải.
+- File đã thêm/sửa/xóa:
+  - Sửa `lib/pipeline/extractFacts.ts`: ID dữ kiện luôn được đánh số lại F1…Fn theo thứ tự, kể cả khi Gemini trả `fact_1`/`F01`/trùng/**thiếu** ID (TC-FACT-07). Thêm `renumberFacts()`, `FactListSchema` (kiểm danh sách dữ kiện màn hình gửi lên bước sau).
+  - Thêm `lib/pipeline/errors.ts`: đổi lỗi Gemini thành câu tiếng Việt, luôn nhắc "vẫn có thể tự soạn tay" (E10); cho biết có nên hiện nút Thử lại; không đưa chi tiết kỹ thuật ra màn hình. `logUsage()` ghi số token mỗi lần gọi vào log server (chỉ số, không nội dung) (TC-FACT-09).
+  - Sửa `app/(app)/[workspace]/tao-noi-dung/actions.ts`: thêm `extractFactsAction()`; giới hạn nguồn 30.000 ký tự; chưa truyền mức suy nghĩ (chờ Q-AG-4). **Chỉ chạy khi phát triển trên máy**: bản deploy (`NODE_ENV=production`) trả thông báo "chưa bật gọi Gemini cho tới khi có đăng nhập" (xem Q-AG-8).
+  - Thêm `app/(app)/[workspace]/tao-noi-dung/_components/FactsReview.tsx`: thẻ "Bài gốc nói gì?" hiện từng dữ kiện (mã, loại, câu tiếng Việt, câu trích nguyên văn, điều kiện đi kèm, cờ trích dẫn không khớp), bỏ chọn được. Lỗi Gemini → thông báo + nút "Thử lại" + "Tự soạn tay" (ô soạn tay giữ nội dung khi thử lại).
+  - Sửa `CreateContentFlow.tsx`: bấm "Đúng rồi, tiếp tục" ở thẻ nguồn → gọi bước 1 một lần (quay lại rồi tiếp tục không gọi lại); đổi nguồn thì bỏ dữ kiện cũ.
+  - Thêm test: `errors.test.ts` (8 test), test đánh số lại ID và thiếu trường (TC-FACT-04, 07).
+- Thay đổi "hợp đồng": `Fact.id` sau bước 1 luôn là F1…Fn liên tiếp. Kiểu vẫn tạm trong `lib/pipeline/`.
+- Kết quả `npm run check` và `npm run build`: xanh.
+- Cách tự kiểm theo cột "Xong khi":
+  - TC-FACT-07, TC-FACT-04, TC-FACT-08: test mock, đạt.
+  - E10 trên màn hình (`npm run dev`, dán văn bản hư cấu, bấm tiếp tục): Gemini thật trả **504 sau 89 giây** → thẻ báo lỗi, nút Thử lại, Tự soạn tay; nguồn đã nhập không mất. (Xem kết quả kiểm trên trình duyệt ở PR.)
+  - A2 (F1–F9, F3/F8 đủ `qualifiers`, TC-FACT-01, 02, 05): **chưa kiểm được**, cần Gemini chạy được.
+  - Cờ "three vs bốn loại" (TC-FACT-03): theo giấy, làm ở bước 4 (T7).
+- Phần chờ Ngân gộp C04: lưu `Fact` vào DB; khớp kiểu `Fact`/`FactFlag` với `lib/types/db.ts` (Q-AG-5).
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-8: Server Function gọi Gemini chưa kiểm đăng nhập (chờ C05) mà gọi được bằng POST trực tiếp, nên người lạ có thể dùng khóa trả phí trên bản Vercel. Thùy tạm **tắt gọi Gemini trên bản deploy** (chỉ chạy `npm run dev`). Long có đồng ý giữ như vậy tới khi có C05 không?
+  - Q-AG-4, Q-AG-6 vẫn mở. Gemini hôm nay trả 503/504 liên tục cả ở script T1 lẫn trên màn hình.
 ## T1 bổ sung — Kết quả chạy thật extractFacts() 2 mức suy nghĩ — 30/11/2026 (giờ VN)
 - Nhánh: feat/t1-thu-extract-facts (PR #7) · Theo GIAO_VIEC_THUY phiên bản: 1.6
 - Trạng thái: **Xong** (có bảng so sánh và đề xuất cho Q-AG-4)
