@@ -100,3 +100,27 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-6: lỗi 504 (DEADLINE_EXCEEDED) hiện **không** được thử lại (luật chỉ ghi 429/503). Khi model quá tải, Google trả cả 504. Có thêm 504 vào danh sách thử lại không? (Lưu ý: mỗi lần 504 đã chờ 90 giây.)
   - Q-AG-4 vẫn mở, chờ số đo.
+
+## T3 — C07 nhập nguồn (phần không cần DB) — 29/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c07-nhap-nguon (đi sau nhánh T1, gộp sau PR T1) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: Làm một phần (phần không cần DB xong; lưu `Source` và kiểm Membership chờ Ngân gộp C04/C05)
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/sources/html.ts`: lấy nội dung chính từ HTML bằng code có sẵn (không thêm thư viện). Bỏ script, style, nav, header, footer, aside, form; ưu tiên `<article>` → `<main>` → `<body>`. Lấy tiêu đề (`og:title` → h1 → `<title>`), nhà phát hành (`og:site_name` → tên miền), ngày (meta `article:published_time`, JSON-LD `datePublished`, thẻ `<time>`, rồi ngày đầu nội dung). Chuẩn hóa ngày về YYYY-MM-DD (ISO, "October 7, 2024", "7 October 2024", "07/10/2024", "ngày 7 tháng 10 năm 2024").
+  - Thêm `lib/sources/clean.ts`: `cleanSourceText()` bỏ `(n)` sát sau chữ, `[n]`, số mũ ¹ ²; không bỏ "(ROAS)", "(08–09/2024)", "(Smart+)", "(30%)", số đánh mục đầu dòng (TC-SRC-04).
+  - Thêm `lib/sources/fetchSource.ts` (server): tải link, chặn địa chỉ nội bộ/riêng tư (kể cả sau chuyển hướng), giới hạn 10 giây, 3 MB, 3 lần chuyển hướng; chỉ nhận HTML. Lỗi trả câu tiếng Việt và nhắc dán văn bản (E1). Link bị chuyển về trang chủ (trang trả 200 cho link hỏng) → lỗi. Trang không phải bài viết (`og:type` khác `article`) → cảnh báo, không đoán ngày từ nội dung. Thiếu ngày → cảnh báo (E2). Giữ cả `raw_text` (bản gốc) và `text` (đã làm sạch).
+  - Thêm `app/(app)/[workspace]/tao-noi-dung/actions.ts`: Server Function `fetchSourceAction()`.
+  - Sửa `app/(app)/[workspace]/tao-noi-dung/_components/CreateContentFlow.tsx` (file của Long, theo giấy 1.6 được nối dữ liệu): chế độ "Báo tin mới" dán link → đọc bài gốc, hiện thẻ "Bài gốc đã đọc" (tiêu đề, nơi đăng, ngày, độ dài); lỗi link → thẻ "Không đọc được link" + ô dán nội dung (E1); thiếu ngày → cảnh báo + ô nhập ngày tay, bỏ qua được (E2); dán văn bản thường → làm sạch chú thích, tìm ngày trong nội dung. Chế độ "Quảng bá" giữ nguyên luồng mẫu.
+  - Thêm `lib/sources/sources.test.ts`: 38 test bằng HTML mẫu tự viết, `fetch` giả (không tải trang thật).
+- Thay đổi "hợp đồng": không. Kiểu `ExtractedSource`, `FetchedSource` tạm đặt trong `lib/sources/`.
+- Kết quả `npm run check` và `npm run build`: xanh (103 test).
+- Cách tự kiểm theo cột "Xong khi" (chạy `npm run dev`, màn `/ecomdy-demo/tao-noi-dung`):
+  - A1 / TC-SRC-01: link Smart+ Newsroom → tiêu đề đúng, nơi đăng "Newsroom | TikTok", **ngày 07/10/2024**; nội dung 7.871 ký tự, bắt đầu từ ngày + tiêu đề bài, không có menu/footer; có đủ các câu trích F1, F3 (52% ROAS), F4, F6, câu "three campaign objectives", GMV Max: đạt.
+  - TC-SRC-02 / E1: link hỏng `newsroom.tiktok.com/trang-khong-ton-tai-404` (TikTok trả 200 và chuyển về trang chủ) → báo "Link dẫn về trang chủ…", hiện ô dán nội dung, luồng không kẹt: đạt.
+  - TC-SRC-03 / E2: dán văn bản không có ngày → cảnh báo + ô nhập ngày, bỏ qua được: đạt. (Phần bản công khai ghi "chưa rõ ngày" thuộc C11.)
+  - TC-SRC-04: bài Smart+ thật có 6 ký hiệu (1)–(6) → bản đã làm sạch còn 0, bản gốc vẫn giữ: đạt.
+- Phần chờ Ngân gộp C04/C05: lưu `Source` vào DB; kiểm đăng nhập + `requireMembership` trong `fetchSourceAction()` (hiện chưa kiểm người gọi, chỉ chặn link nội bộ). Trong lúc chờ, nguồn giữ trong bộ nhớ của trang.
+- Lệch so với giấy giao việc: không thêm thư viện. Không làm chế độ "ý tưởng + ảnh" (cần C06a).
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-7: `fetchSourceAction()` là Server Function gọi được bằng POST trực tiếp, hiện chưa kiểm đăng nhập vì chưa có C05. Khi C05/C04 gộp, Thùy thêm kiểm Membership ngay. Có cần tạm khóa hàm này trên bản Vercel tới lúc đó không?
+- Giờ push cuối cùng lên GitHub: 29/11/2026, xem giờ commit trên nhánh
