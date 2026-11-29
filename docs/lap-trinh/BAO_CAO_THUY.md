@@ -247,3 +247,11 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - `npm run check` và `npm run build`: xanh.
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-10: cho sửa prompt bước 2 như đề xuất trên và chạy lại bước 2 **1 lần** (~0,004 USD) để S2 ra "Áp dụng sản phẩm khác" không? Trong lúc chờ, T6 dùng fixture hiện tại; bảng tệp trên màn hình vẫn cho người dùng sửa S2 tay (đúng luồng A3).
+## T8 bổ sung — Thời gian chạy trên Vercel (giấy 1.7 sửa 30/11 01:04) — 30/11/2026 (giờ VN)
+- Nhánh: feat/t8-gemini-d31-d33 (PR #11). Không sửa code, chỉ ghi theo giấy: **không sửa `maxDuration`** (route không thuộc thư mục của Thùy).
+- **Cần kiểm `maxDuration` của route gọi Gemini:** `app/(app)/[workspace]/tao-noi-dung/page.tsx` (file của Long). Ba Server Function trong `app/(app)/[workspace]/tao-noi-dung/actions.ts` (`fetchSourceAction`, `extractFactsAction`, `assessSegmentsAction`) chạy trong hàm của route này, nên dùng giới hạn thời gian của route. Hiện repo chưa đặt `maxDuration` ở đâu.
+- Thời gian xấu nhất một lần bấm, tính từ code hiện tại (chưa tính thời gian Gemini xử lý nhanh hơn hạn):
+  - `extractFactsAction` / `assessSegmentsAction`, gặp 429/503 liên tục: 4 lần gọi × 45 giây + chờ 1 + 2 + 4 giây (cộng tới 25%) ≈ **189 giây**.
+  - Gặp 504 liên tục: 2 lần gọi × 45 giây + chờ ~1 giây ≈ **91 giây**.
+  - `fetchSourceAction`: tối đa 4 lần tải (3 lần chuyển hướng) × 10 giây ≈ **40 giây**.
+- Nếu giới hạn của route trên Vercel thấp hơn ~190 giây, yêu cầu có thể bị Vercel cắt giữa chừng; màn hình khi đó nhận lỗi chung thay vì câu "Gemini đang quá tải…". Long hoặc luồng Lập trình quyết đặt `maxDuration` (hoặc giảm số lần thử lại).
