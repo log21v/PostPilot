@@ -10,7 +10,8 @@ const ServerEnv = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
-  GEMINI_API_KEY: z.string().min(1),
+  // Tùy chọn khi dựng khung: thiếu khóa không làm app sập. Mọi đường gọi Gemini phải dùng requireGeminiKey().
+  GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
   META_GRAPH_VERSION: z.string().default("v27.0"),
   META_APP_ID: z.string().optional(),
@@ -34,4 +35,13 @@ export function serverEnv(): ServerEnv {
   }
   cached = parsed.data;
   return cached;
+}
+
+/** Lấy khóa Gemini; thiếu thì báo lỗi rõ ràng (không in giá trị). Dùng ở mọi nơi gọi Gemini. */
+export function requireGeminiKey(): string {
+  const key = serverEnv().GEMINI_API_KEY;
+  if (!key) {
+    throw new Error("Thiếu biến môi trường GEMINI_API_KEY nên chưa gọi được Gemini. Thêm vào .env.local (và Vercel), xem .env.example");
+  }
+  return key;
 }
