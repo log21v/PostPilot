@@ -27,3 +27,31 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-1: `lib/env.ts` bắt buộc `GEMINI_API_KEY` (`min(1)`), nên bất kỳ hàm nào gọi `serverEnv()` (route cron, `createAdminClient`, `createAuthClient`) sẽ ném lỗi "Thiếu hoặc sai biến môi trường" nếu Vercel chưa có `GEMINI_API_KEY`; khi đó Supabase Cron gọi `/api/cron/publish` nhận 500 thay vì 401/200. Đề xuất: Long điền `GEMINI_API_KEY` trên Vercel ngay từ đầu, hoặc tách env Gemini ra khỏi `serverEnv()` (file dùng chung, cần Ngân đồng ý). Thùy không tự sửa `lib/env.ts`.
 - Giờ push cuối cùng lên GitHub: 01:09 29/11/2026 (giờ VN)
+
+## TC-2 — C12 phần hàm kiểm tra thuần (làm trước, chưa nối DB) — 29/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/tc2-luat-noi-dung · PR: mở từ nhánh này vào main, chờ Long gộp
+- Theo GIAO_VIEC_THUY phiên bản: 1.5 (bản trên Drive), mục "Việc làm trước nếu còn giờ", TC-2
+- Trạng thái: Làm một phần (làm trước, chưa nối DB; phần cần ngữ cảnh để kiểm Gemini ở C12)
+- File đã thêm/sửa/xóa (chỉ trong `lib/checks/` của Thùy):
+  - Thêm `lib/checks/types.ts`: kiểu `CheckFlag` tạm (`rule_id`, `category`, `severity` block/review/info, `evidence`, `explanation`, `suggestion`, `overridable`) theo FIX_RULE §5 và D24.
+  - Thêm `lib/checks/text.ts`: bỏ dấu tiếng Việt, khớp cụm từ trọn vẹn, tách hashtag/@tag, đếm ký tự theo Unicode, che dữ liệu cá nhân.
+  - Thêm `lib/checks/platform.ts`: `checkInstagramCaption()`.
+  - Thêm `lib/checks/content.ts`: `checkContent(text, { prohibitedTerms })`.
+  - Thêm `lib/checks/platform.test.ts`, `lib/checks/content.test.ts`.
+  - Sửa `docs/lap-trinh/BAO_CAO_THUY.md` (mục này).
+- Luật đã làm bằng code:
+  - `IG_CAPTION_LENGTH` (> 2.200 ký tự), `IG_HASHTAG_COUNT` (> 30), `IG_MENTION_COUNT` (> 20): block, `overridable=false` (sai quy cách API, D24). Test FIX-04, FIX-05.
+  - `WS_PROHIBITED_TERM` (lớp 1 từ cấm workspace, khớp có dấu và không dấu): block, bỏ qua được.
+  - `CNT-07` claim tuyệt đối ("đảm bảo", "cam kết", "100%", "số 1", "duy nhất", "chỉ hôm nay", "khỏi bệnh"...): review.
+  - `CNT-01` từ rủi ro cao: review (FIX-07: không block chỉ vì từ khóa).
+  - `CNT-08` hàng/dịch vụ hạn chế (thuốc lá, cờ bạc, crypto, rượu...): review.
+  - `CNT-06` đòi mật khẩu/OTP (lời yêu cầu và từ mật khẩu/OTP phải cùng một câu): block, `overridable=false`; link rút gọn (không tính tên miền trong email): review.
+  - `CNT-03` số CCCD 12 số: block, `overridable=false`; email/số điện thoại: review. Bằng chứng luôn che dữ liệu.
+- Luật chưa làm (cần ngữ cảnh, để kiểm Gemini ở C12 và người duyệt): CNT-02 (thù ghét), CNT-04 (quyền hình ảnh), CNT-05 (bản quyền, cần `rights_status` của asset), ý nghĩa claim so với nguồn ở CNT-07 (cần `fact_ids`), CNT-09…16. Kiểm ảnh (FIX-01…03) thuộc `lib/image/` của Ngân.
+- Thay đổi "hợp đồng" (lib/types, schema DB, biến môi trường, route API): không. Kiểu tạm đặt trong `lib/checks/types.ts`.
+- Kết quả `npm run check` và `npm run build`: xanh (4 file test, 34 test đạt; build xanh).
+- Lệch so với giấy giao việc: không thêm thư viện. Bỏ "bia", "súng" khỏi từ điển vì sau khi bỏ dấu dễ trùng "bìa", "bổ sung".
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-2: từ cấm của workspace (`WS_PROHIBITED_TERM`) đang để block nhưng `overridable=true` (D24 không liệt kê vào nhóm không bỏ qua được). Nếu thương hiệu muốn cấm tuyệt đối thì cần chốt lại.
+  - Q-AG-3: khi `lib/types/db.ts` (Ngân, C04) gộp, cần khớp `CheckFlag` với bảng `Check` (tên cột `evidence`, `explanation`, `suggestion`).
+- Giờ push cuối cùng lên GitHub: xem giờ commit trên nhánh
