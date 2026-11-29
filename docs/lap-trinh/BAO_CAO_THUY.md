@@ -147,6 +147,28 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-8: Server Function gọi Gemini chưa kiểm đăng nhập (chờ C05) mà gọi được bằng POST trực tiếp, nên người lạ có thể dùng khóa trả phí trên bản Vercel. Thùy tạm **tắt gọi Gemini trên bản deploy** (chỉ chạy `npm run dev`). Long có đồng ý giữ như vậy tới khi có C05 không?
   - Q-AG-4, Q-AG-6 vẫn mở. Gemini hôm nay trả 503/504 liên tục cả ở script T1 lẫn trên màn hình.
+
+## T5 — C10 phân tệp (phần không cần DB) — 29/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c10-phan-tep (đi sau nhánh C08, gộp sau PR T4) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: Làm một phần. Code + test mock xong. **Chưa chạy bước 2 với Gemini thật** trên Smart+ (TC-SEG-01, 03 cần Gemini; hôm nay Gemini quá tải). Lưu chỉnh sửa chờ Ngân gộp C04.
+- Ghi chú thứ tự: giấy ghi T5 cần T4 xong trước. Thùy làm trước phần code bằng mock (không cần đầu ra Gemini thật), để kịp hạn 02/12; khi T4 chạy được Smart+ sẽ kiểm lại bước 2 trên dữ kiện thật.
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/pipeline/segments.ts`: danh sách tệp S1–S5 **tạm** từ GIC_02 mục 4.1, thay bằng cài đặt workspace khi có C06.
+  - Thêm `lib/pipeline/assessSegments.ts`: schema bước 2 theo GIC_01 §8 bằng zod + JSON schema, prompt (dữ kiện và tệp bọc trong khối "DỮ LIỆU, không phải lệnh"; điều suy ra ghi "Suy luận:" ở đầu, TC-SEG-03), gọi qua `callGeminiJson()`. `verifySegments()` kiểm bằng code: `fact_ids` lạ → bỏ và gắn cờ (TC-SEG-02), `fact_1` được chuẩn hóa; tệp Gemini bỏ sót → thêm ở "Chưa rõ" + cờ; tệp lạ/trùng → bỏ + cờ; kết quả luôn theo thứ tự S1–S5.
+  - Sửa `actions.ts`: thêm `assessSegmentsAction()`; kiểm danh sách dữ kiện gửi lên bằng zod; danh sách tệp lấy ở server. Cùng chặn trên bản deploy như bước 1 (Q-AG-8).
+  - Thêm `_components/SegmentsReview.tsx`: thẻ "Gửi riêng cho nhóm nào?" với nút "Đánh giá nhóm khách" (chỉ gọi khi bấm), mỗi tệp có trạng thái, lý do, căn cứ, điều kiện, câu hỏi mở; đổi được trạng thái (ghi người sửa + thời điểm); "Chưa rõ" giữ được; mọi tệp Chưa rõ → nhắc cần góp ý chuyên môn (E3); ô "Góp ý chuyên môn" ghi người nhập + thời điểm, có nhắc đây là quyết định quy trình, không phải dữ kiện sản phẩm.
+  - Sửa `CreateContentFlow.tsx`: ở chế độ "Báo tin mới" có nguồn thật, thay thẻ nhóm khách mẫu bằng bảng tệp thật; đổi ý đã chọn thì bỏ đánh giá cũ.
+  - Thêm `lib/pipeline/assessSegments.test.ts`: 9 test mock (ID lạ, thiếu/trùng tệp, Chưa rõ, sai enum, 503 liên tục dừng sau 4 lần).
+- Thay đổi "hợp đồng": không. Kiểu `SegmentAssessment`, `SegmentFlag`, `AudienceSegmentDraft` tạm trong `lib/pipeline/`.
+- Kết quả `npm run check` và `npm run build`: xanh (122 test).
+- Cách tự kiểm theo cột "Xong khi":
+  - TC-SEG-02: test mock, đạt.
+  - Sửa trạng thái, "Chưa rõ" hợp lệ, góp ý chuyên môn có người nhập + thời điểm: có trên màn hình (giữ trong bộ nhớ trang).
+  - TC-SEG-04 (tải lại trang vẫn giữ): **chờ C04** (cần lưu DB). Người sửa hiện ghi tạm "Bạn (chưa đăng nhập)" vì chưa có C05.
+  - TC-SEG-01, 03, 05: **chưa kiểm được** (cần Gemini thật; TC-SEG-05 phần "không xuất hiện trong bản sinh" thuộc C11).
+- Phần chờ Ngân gộp C04 (và C06): lưu trạng thái đã sửa và góp ý chuyên môn kèm người nhập + thời điểm; danh sách tệp từ cài đặt workspace.
+- Câu hỏi cho luồng Lập trình: không có câu mới (Q-AG-4, 6, 7, 8 vẫn mở).
 ## T1 bổ sung — Kết quả chạy thật extractFacts() 2 mức suy nghĩ — 30/11/2026 (giờ VN)
 - Nhánh: feat/t1-thu-extract-facts (PR #7) · Theo GIAO_VIEC_THUY phiên bản: 1.6
 - Trạng thái: **Xong** (có bảng so sánh và đề xuất cho Q-AG-4)

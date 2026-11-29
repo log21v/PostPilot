@@ -6,8 +6,10 @@
 // (Server Function gọi được bằng POST trực tiếp, không chỉ qua giao diện).
 // Trong lúc chờ: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian và dung lượng;
 // bước gọi Gemini (tốn tiền theo khóa) chỉ chạy khi phát triển trên máy (Q-AG-8).
-import { extractFacts, type ExtractFactsResult } from "@/lib/pipeline/extractFacts";
+import { assessSegments, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
+import { extractFacts, FactListSchema, type ExtractFactsResult } from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
+import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { fetchSource, type FetchSourceResult } from "@/lib/sources/fetchSource";
 
 /** Giới hạn độ dài nguồn gửi Gemini (ký tự), tránh tốn token vì dán nhầm cả trang dài. */
@@ -54,6 +56,30 @@ export async function extractFactsAction(input: { text: string; url?: string }):
     return { ok: true, ...result };
   } catch (err) {
     console.error("[gemini] step1 lỗi", err instanceof Error ? err.message : err);
+    return toStepError(err);
+  }
+}
+
+export type AssessSegmentsActionResult = ({ ok: true } & AssessSegmentsResult) | StepError;
+
+/**
+ * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
+ * Danh sách tệp lấy ở server (tạm từ GIC_02 cho tới khi có C06), không nhận từ trình duyệt.
+ */
+export async function assessSegmentsAction(input: { facts: unknown }): Promise<AssessSegmentsActionResult> {
+  const blocked = geminiAllowed();
+  if (blocked) return blocked;
+  const parsed = FactListSchema.safeParse(input?.facts);
+  if (!parsed.success) return { ok: false, retryable: false, error: "Danh sách dữ kiện không hợp lệ. Hãy rút ý chính lại." };
+  if (parsed.data.length === 0) {
+    return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi đánh giá nhóm khách." };
+  }
+  try {
+    // Mức suy nghĩ: chưa truyền, theo câu Long chốt Q-AG-4.
+    const result = await assessSegments(parsed.data, DEMO_SEGMENTS, {}, { onUsage: (u) => logUsage("step2", u) });
+    return { ok: true, ...result };
+  } catch (err) {
+    console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
     return toStepError(err);
   }
 }
