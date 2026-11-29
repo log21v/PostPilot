@@ -121,8 +121,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
 
-  // Mỗi lần đổi nguồn thì tăng số lượt; kết quả Gemini trả về muộn của lượt cũ bị bỏ qua.
+  // Mỗi lần đổi nguồn/ý đã chọn thì tăng số lượt; kết quả Gemini trả về muộn của lượt cũ bị bỏ qua.
   const extractRun = useRef(0);
+  const assessRun = useRef(0);
   /** Lượt trích dữ kiện đang chờ Gemini (-1 = không có). */
   const extractPending = useRef(-1);
 
@@ -145,6 +146,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
 
   function resetSegments() {
+    assessRun.current += 1;
     setSegmentRows(null);
     setSegmentFlags([]);
     setAssessError(null);
@@ -153,9 +155,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   function runAssess() {
     if (!facts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const run = ++assessRun.current;
     setAssessError(null);
     startAssessing(async () => {
       const result = await assessSegmentsAction({ facts: chosen });
+      if (run !== assessRun.current) return;
       if (result.ok) {
         setSegmentRows(result.segments);
         setSegmentFlags(result.flags);
