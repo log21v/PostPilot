@@ -1,6 +1,15 @@
-import { Notice } from "@/components/ui";
+import { Suspense } from "react";
+import { getApproval } from "../_demo/data";
+import { ApprovalView } from "./_components/ApprovalView";
 
-export default function ApprovalPage() {
+async function ApprovalBody({
+  params,
+}: {
+  params: Promise<{ workspace: string }>;
+}) {
+  const { workspace } = await params;
+  const data = getApproval(workspace);
+
   return (
     <div className="flex flex-col gap-6">
       <header>
@@ -8,15 +17,26 @@ export default function ApprovalPage() {
           Chờ duyệt
         </h1>
         <p className="mt-2 text-body text-muted-foreground">
-          Xem lại bài đang chờ duyệt trước khi đăng.
+          Xem lại bản nháp của {data.workspaceName} trước khi gửi duyệt.
+        </p>
+        <p className="mt-1 text-caption text-muted-foreground">
+          Mẫu giao diện, chưa nối dữ liệu thật
         </p>
       </header>
 
-      <Notice
-        tone="draft"
-        title="Mẫu giao diện"
-        description="Màn hình này sẽ được hoàn thiện ở bước tiếp theo."
-      />
+      <ApprovalView data={data} />
     </div>
+  );
+}
+
+export default function ApprovalPage({
+  params,
+}: PageProps<"/[workspace]/duyet">) {
+  return (
+    <Suspense
+      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
+    >
+      <ApprovalBody params={params} />
+    </Suspense>
   );
 }
