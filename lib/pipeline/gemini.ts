@@ -14,7 +14,10 @@ export const MAX_ATTEMPTS = 4;
 /** Thời gian chờ trước lần thử lại thứ n (ms): 1s, 2s, 4s, cộng ngẫu nhiên tới 25%. */
 const BASE_DELAY_MS = 1000;
 
-export const CACHE_DIR = path.join(process.cwd(), ".cache", "gemini");
+/** Thời gian tối đa cho một lần gọi Gemini (ms). */
+export const REQUEST_TIMEOUT_MS = 90_000;
+
+export const CACHE_DIR =path.join(process.cwd(), ".cache", "gemini");
 
 /** Lỗi gọi Gemini, có thông điệp tiếng Việt dễ hiểu. Không chứa khóa hay nội dung nguồn. */
 export class GeminiError extends Error {
@@ -47,7 +50,20 @@ export type GenerateFn = (args: {
   systemInstruction?: string;
   jsonSchema: Record<string, unknown>;
   thinkingLevel?: ThinkingLevel;
-}) => Promise<string>;
+}) => Promise<string | GenerateResult>;
+
+/** Số token của một lần gọi (TC-FACT-09, B09). Trường nào model không trả thì để trống. */
+export interface GeminiUsage {
+  promptTokens?: number;
+  outputTokens?: number;
+  thoughtsTokens?: number;
+  totalTokens?: number;
+}
+
+export interface GenerateResult {
+  text: string;
+  usage?: GeminiUsage;
+}
 
 export interface GeminiDeps {
   generate?: GenerateFn;
@@ -56,11 +72,14 @@ export interface GeminiDeps {
   /** Bật cache ổ đĩa. Mặc định chỉ bật khi NODE_ENV=development. */
   cache?: boolean;
   cacheDir?: string;
+  /** Nhận số token sau mỗi lần gọi model thành công (không gọi khi đọc từ cache). */
+  onUsage?: (usage: GeminiUsage) => void;
 }
 
 const realGenerate: GenerateFn = async ({ model, prompt, systemInstruction, jsonSchema, thinkingLevel }) => {
   // Không đặt retryOptions: SDK không tự thử lại, việc thử lại do callGeminiJson lo.
-  const ai = new GoogleGenAI({ apiKey: requireGeminiKey() });
+  // Giới hạn thời gian mỗi lần gọi, để một yêu cầu treo không làm kẹt cả luồng.
+  const ai = new GoogleGenAI({ apiKey: requireGeminiKey(), httpOptions: { timeout: REQUEST_TIMEOUT_MS } });
   const res = await ai.models.generateContent({
     model,
     contents: prompt,
@@ -71,7 +90,16 @@ const realGenerate: GenerateFn = async ({ model, prompt, systemInstruction, json
       ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
     },
   });
-  return res.text ?? "";
+  const u = res.usageMetadata;
+  return {
+    text: res.text ?? "",
+    usage: u && {
+      promptTokens: u.promptTokenCount,
+      outputTokens: u.candidatesTokenCount,
+      thoughtsTokens: u.thoughtsTokenCount,
+      totalTokens: u.totalTokenCount,
+    },
+  };
 };
 
 function statusOf(err: unknown): number | undefined {
@@ -113,7 +141,13 @@ export async function callGeminiJson<T>(req: GeminiJsonRequest<T>, deps: GeminiD
   }
 
   if (raw === undefined) {
-    raw = await generateWithRetry(generate, args, sleep);
+    const out = await generateWithRetry(generate, args, sleep);
+    if (typeof out === "string") {
+      raw = out;
+    } else {
+      raw = out.text;
+      if (out.usage) deps.onUsage?.(out.usage);
+    }
   }
 
   let parsed: unknown;
@@ -145,7 +179,7 @@ async function generateWithRetry(
   generate: GenerateFn,
   args: Parameters<GenerateFn>[0],
   sleep: (ms: number) => Promise<void>,
-): Promise<string> {
+): Promise<string | GenerateResult> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await generate(args);

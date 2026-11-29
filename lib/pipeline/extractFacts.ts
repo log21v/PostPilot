@@ -2,6 +2,7 @@
 // Kiểu tạm đặt trong lib/pipeline/; không sửa lib/types/ (Ngân giữ).
 import "server-only";
 import { z } from "zod";
+import type { ThinkingLevel } from "@google/genai";
 import { callGeminiJson, type GeminiDeps } from "./gemini";
 
 export const FACT_TYPES = ["product", "metric", "condition", "date", "availability", "other"] as const;
@@ -145,7 +146,11 @@ export interface ExtractFactsResult extends ExtractFactsOutput {
 /** Bước 1: gọi Gemini trích dữ kiện, kiểm schema bằng zod, rồi kiểm trích dẫn bằng code. */
 export async function extractFacts(
   sourceText: string,
-  options: { sourceUrl?: string } = {},
+  options: {
+    sourceUrl?: string;
+    /** Mức suy nghĩ của model; không truyền thì dùng mặc định của model (Q-AG-4 chờ Long chốt). */
+    thinkingLevel?: ThinkingLevel;
+  } = {},
   deps?: GeminiDeps,
 ): Promise<ExtractFactsResult> {
   const output = await callGeminiJson(
@@ -154,6 +159,7 @@ export async function extractFacts(
       systemInstruction: SYSTEM_INSTRUCTION,
       jsonSchema: EXTRACT_FACTS_JSON_SCHEMA,
       zodSchema: ExtractFactsSchema,
+      thinkingLevel: options.thinkingLevel,
     },
     deps,
   );
