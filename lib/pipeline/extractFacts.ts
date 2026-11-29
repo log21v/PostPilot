@@ -13,8 +13,9 @@ export function normalizeFactId(id: string): string {
   return m ? `F${m[1]}` : id.trim();
 }
 
-const FactSchema = z.object({
-  id: z.string().transform(normalizeFactId).pipe(z.string().regex(/^F\d+$/, "ID dữ kiện phải có dạng F1, F2…")),
+/** Dữ kiện Gemini trả. `id` có thể lệch dạng, trùng hoặc thiếu: đánh số lại sau khi kiểm schema. */
+const RawFactSchema = z.object({
+  id: z.string().optional(),
   statement_vi: z.string().min(1),
   quote: z.string(),
   type: z.enum(FACT_TYPES),
@@ -28,11 +29,22 @@ export const ExtractFactsSchema = z.object({
     published_date: z.string(),
     url: z.string(),
   }),
-  facts: z.array(FactSchema),
+  facts: z.array(RawFactSchema),
 });
 
-export type Fact = z.infer<typeof FactSchema>;
-export type ExtractFactsOutput = z.infer<typeof ExtractFactsSchema>;
+export type Fact = Omit<z.infer<typeof RawFactSchema>, "id"> & { id: string };
+export interface ExtractFactsOutput {
+  source: z.infer<typeof ExtractFactsSchema>["source"];
+  facts: Fact[];
+}
+
+/**
+ * TC-FACT-07: đánh số lại ID thành F1…Fn theo thứ tự Gemini trả, không trùng, kể cả khi
+ * Gemini trả `fact_1`/`F01`/trùng/thiếu. Bước 2–3 chỉ thấy ID sau bước này.
+ */
+export function renumberFacts(facts: readonly z.infer<typeof RawFactSchema>[]): Fact[] {
+  return facts.map((f, i) => ({ ...f, id: `F${i + 1}` }));
+}
 
 /** JSON schema gửi Gemini (chỉ dùng các trường Gemini hỗ trợ). Khớp GIC_01 §8 bước 1. */
 export const EXTRACT_FACTS_JSON_SCHEMA = {
@@ -143,7 +155,7 @@ export interface ExtractFactsResult extends ExtractFactsOutput {
   flags: FactFlag[];
 }
 
-/** Bước 1: gọi Gemini trích dữ kiện, kiểm schema bằng zod, rồi kiểm trích dẫn bằng code. */
+/** Bước 1: gọi Gemini trích dữ kiện, kiểm schema bằng zod, đánh số lại ID, rồi kiểm trích dẫn bằng code. */
 export async function extractFacts(
   sourceText: string,
   options: {
@@ -163,5 +175,6 @@ export async function extractFacts(
     },
     deps,
   );
-  return { ...output, flags: verifyFacts(sourceText, output.facts) };
+  const facts = renumberFacts(output.facts);
+  return { source: output.source, facts, flags: verifyFacts(sourceText, facts) };
 }
