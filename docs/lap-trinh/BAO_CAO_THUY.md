@@ -291,3 +291,11 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Phần chờ Ngân: lưu `Check` và khớp `CheckFlag` với bảng `Check` (Q-AG-3, khi C04 gộp); cờ ảnh từ hàm kiểm ảnh của Ngân (C09/C15) — hiện nhận qua `imageFlags`.
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-13: đo tỷ lệ bắt thật của phần Gemini theo GIC_07 2.11 (F-B2-04, 05, 07b, 08, 09, 10 và A5 dòng 1, 3; chạy 3 lần) cần **3 lần gọi** bước 4 (mỗi lần kiểm cả bộ, ước ~0,01–0,02 USD/lần). Chạy được không? Cần thêm 1 script chạy tay (giấy 1.7 chỉ cho phép `scripts/chay-smart-plus.ts`).
+## T8 bổ sung — Thời gian chạy trên Vercel (giấy 1.7 sửa 30/11 01:04) — 30/11/2026 (giờ VN)
+- Nhánh: feat/t8-gemini-d31-d33 (PR #11). Không sửa code, chỉ ghi theo giấy: **không sửa `maxDuration`** (route không thuộc thư mục của Thùy).
+- **Cần kiểm `maxDuration` của route gọi Gemini:** `app/(app)/[workspace]/tao-noi-dung/page.tsx` (file của Long). Ba Server Function trong `app/(app)/[workspace]/tao-noi-dung/actions.ts` (`fetchSourceAction`, `extractFactsAction`, `assessSegmentsAction`) chạy trong hàm của route này, nên dùng giới hạn thời gian của route. Hiện repo chưa đặt `maxDuration` ở đâu.
+- Thời gian xấu nhất một lần bấm, tính từ code hiện tại (chưa tính thời gian Gemini xử lý nhanh hơn hạn):
+  - `extractFactsAction` / `assessSegmentsAction`, gặp 429/503 liên tục: 4 lần gọi × 45 giây + chờ 1 + 2 + 4 giây (cộng tới 25%) ≈ **189 giây**.
+  - Gặp 504 liên tục: 2 lần gọi × 45 giây + chờ ~1 giây ≈ **91 giây**.
+  - `fetchSourceAction`: tối đa 4 lần tải (3 lần chuyển hướng) × 10 giây ≈ **40 giây**.
+- Nếu giới hạn của route trên Vercel thấp hơn ~190 giây, yêu cầu có thể bị Vercel cắt giữa chừng; màn hình khi đó nhận lỗi chung thay vì câu "Gemini đang quá tải…". Long hoặc luồng Lập trình quyết đặt `maxDuration` (hoặc giảm số lần thử lại).
