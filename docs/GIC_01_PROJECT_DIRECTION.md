@@ -17,7 +17,7 @@
 - **Cuộc thi:** Greenwich Industry Challenge 2026, đối tác doanh nghiệp Ecomdy.
 - **Đề đã chọn:** #3 Multi-Channel Content Tool. Yêu cầu chung của mọi đề: **working demo** và **measurable value**.
 - **Final Pitching:** thứ Hai **07/12/2026**, 13:30–17:00. Mỗi đội 10 phút trình bày + demo, 7 phút Q&A.
-- **Bài nộp:** Executive Brief; Pitch Deck 10–12 slide; Working Prototype/PoC + Implementation Plan; AI Usage Declaration.
+- **Bài nộp:** brief cuộc thi liệt kê Executive Brief; Pitch Deck 10–12 slide; Working Prototype/PoC + Implementation Plan; AI Usage Declaration. **Cập nhật 28/11 [Xác nhận: BTC, qua Long]:** hạn **06/12**; không yêu cầu định dạng nộp, chỉ cần trình chiếu sản phẩm; **không cần AI Usage Declaration** (mâu thuẫn với brief, theo BTC vì mới hơn). Hội trường có màn LED và Wi-Fi.
 - **Thang điểm:** Innovation & Solution Quality 20 · Business Feasibility & Impact 20 · Problem Understanding 15 · Technology 15 · Design 15 · Interdisciplinary Integration 10 · Final Pitch & Q&A 5.
 - **Quy tắc đạo đức của brief:** không đưa dữ liệu mật lên nền tảng AI công khai; ghi nguồn; xin phép trước khi khảo sát/phỏng vấn; nhóm chịu trách nhiệm về độ chính xác và bản quyền dù có dùng AI.
 
@@ -86,6 +86,11 @@
 | D22 | **Mô tả MVP + chuẩn bản nháp** (mục 7): người dùng đưa link hoặc nội dung kèm ảnh (không video) → công cụ tối ưu bài cho từng nền tảng (MVP: Facebook, Instagram), xem được số liệu chi tiết của bài, AI học giọng văn/bản chất thương hiệu và bài mẫu người dùng đưa vào. Mỗi bản nháp phải qua 5 lớp: thương hiệu, RAG, quy tắc bất biến, tệp khách đọc được, đề xuất của mentor và anh Nguyên | Long chốt trong họp nhóm 28/11/2026 14:30; quy tắc ở `RAG_GIAI_THICH_VA_RULES.md` và `FIX_RULE_META_CONTENT.md` (thư mục gốc) |
 | D23 | **Học từ bài tương tác cao — bản nhẹ:** người dùng đánh dấu bài mẫu và nhập số tương tác (reach, like, bình luận, lưu, chia sẻ); khi viết, hệ thống ưu tiên bài mẫu điểm cao làm ví dụ (RAG mức 0, `KnowledgeDocument` loại sample_post). Nằm trong 9 bước P0, ước tính ~nửa ngày. Tự lấy số liệu bài đã đăng để chọn mẫu là **lộ trình** | Long chốt 28/11/2026 15:29 (thẻ quyết định); trang test ít tương tác nên demo bằng bài thật của studio (ẩn danh theo D18) |
 | D24 | **Khớp GIC_01 với FIX_RULE (K1 §4):** (1) `Check.severity` = block/review/info, cờ review chặn đăng tới khi người duyệt quyết; (2) không thêm trạng thái "Đang kiểm"; (3) `Check` thêm `rule_id`, `overridable`; `overridable=false` thì server không cho bỏ qua (§8) | Long xác nhận "OK cả 3" 28/11/2026 15:30 (luồng Kiến trúc) |
+| D25 | **Ai nhận bản nháp email/tin nhắn (Q-01):** mọi tệp ở trạng thái **áp dụng**, **có điều kiện**, **áp dụng sản phẩm khác** đều nhận email + tin nhắn; tệp **chưa rõ** chưa có bản nháp, chờ input chuyên môn. Smart+ (GIC_02 A4): 4 email + 4 tin nhắn (S1–S4) | Long chốt 28/11/2026 17:21 (phương án 1, luồng Sơ đồ); khớp ý anh Nguyên "mọi khách nhận thông tin cùng lúc" |
+| D26 | **Không làm OCR chữ trong ảnh** ở MVP; người duyệt xem preview ảnh; Gemini đọc ảnh là lộ trình (Q-17) | Long giao Quản lý chọn phương án "đạt MVP, thuận tiện nhất" (28/11/2026 22:54); tiết kiệm ~0,5 ngày |
+| D27 | **Không dùng thư viện UI** (shadcn/ui, lucide-react); component tự viết theo `thiet-ke/tokens.css` (Q-08) | Như D26; ít phụ thuộc, khớp D21 |
+| D28 | **Migration Supabase chạy bằng SQL Editor** theo thứ tự tên file, mỗi file chạy lại được, không dùng CLI; Long (chủ repo) nhập repo vào Vercel và điền biến môi trường (Q-18) | Như D26 |
+| D29 | **Giữ đo M1 bản nhỏ:** ~3 thông báo công khai × 5 tệp (~1 giờ), AI gợi ý danh sách, Long duyệt; thay bộ 5–10 thông báo (B04 đã hủy). Số liệu thật, ghi rõ cỡ mẫu nhỏ khi pitch | Long chốt 28/11/2026 23:00 (thẻ quyết định, luồng Quản lý): M1 là số duy nhất chứng minh chia tệp đúng (A6) |
 
 Khi nhóm chốt thêm điều gì, ghi thêm dòng D… vào bảng này. Việc chưa chốt gọi bằng số tạm Q-xx (xem `quan-ly/GIC_08_BAN_DO_NGUON_SU_THAT.md` mục 5). D17 = kiến trúc (chốt 28/11).
 
@@ -182,7 +187,7 @@ Phụ: xuất 1 nháp email. Mọi thứ ngoài danh sách này là **lộ trìn
 4. **Đầu vào:** văn bản dán vào; link (lấy nội dung trang, nếu thất bại thì yêu cầu dán văn bản); ý tưởng kèm ảnh.
 5. **Pipeline Gemini 4 bước** (mục 8): trích dữ kiện → phân tệp → sinh phiên bản → kiểm tra.
 6. **Bảng tệp khách** (chế độ Cập nhật): áp dụng / có điều kiện / không áp dụng / áp dụng sản phẩm khác / chưa rõ, kèm lý do và dữ kiện dẫn chứng. Mục "chưa rõ" có ô ghi **input chuyên môn**.
-7. **Phiên bản:** Facebook (công khai), Instagram (công khai), bản nháp email + tin nhắn cho từng tệp áp dụng.
+7. **Phiên bản:** Facebook (công khai), Instagram (công khai), bản nháp email + tin nhắn cho từng tệp ở trạng thái áp dụng / có điều kiện / áp dụng sản phẩm khác; tệp chưa rõ không có bản nháp, chờ input chuyên môn (D25).
 8. **Kiểm tra tự động** gắn cờ: ý không có trong nguồn, khái quát hóa số liệu, từ/claim cấm, chủ đề nhạy cảm, quy cách nền tảng, mâu thuẫn ngay trong nguồn. Cờ mức "chặn" phải được xử lý trước khi duyệt.
 9. **Chỉnh ảnh:** phát hiện tỷ lệ/định dạng không hợp lệ cho Instagram (ví dụ 9:16, PNG); tạo bản 4:5 (cắt hoặc thêm viền, người dùng chọn), xuất JPEG; xem trước.
 10. **Duyệt:** gửi duyệt, duyệt, yêu cầu sửa kèm bình luận, từ chối; sửa sau khi duyệt → phải duyệt lại; lịch sử phiên bản.
@@ -269,7 +274,7 @@ Tách 4 lần gọi để dễ kiểm soát và đo lường. Mọi đầu ra l�
 ```
 Kiểm tra quy cách nền tảng (độ dài caption, số hashtag, định dạng ảnh) làm bằng **code**, không cần AI. Kiểm tra bám nguồn và nhạy cảm dùng Gemini + danh sách cấm của thương hiệu.
 
-**Mức cờ (D22, D24):** `block` = BLOCK, `review` = REVIEW, `info` = INFO, theo `FIX_RULE_META_CONTENT.md` (luật CNT-01…16, test FIX-01…12). Kiểm quy cách bằng code trước, AI sau, người duyệt cuối. Mỗi cờ có `rule_id` và `overridable`.
+**Mức cờ (D22, D24):** `block` = BLOCK, `review` = REVIEW, `info` = INFO, theo `FIX_RULE_META_CONTENT.md` (luật CNT-01…16, test FIX-01…12). Kiểm quy cách bằng code trước, AI sau, người duyệt cuối. Mỗi cờ có `rule_id` và `overridable`. Phần OCR trong FIX_RULE (§1.2, §5.1) **không làm ở MVP** (D26); chữ trong ảnh do người duyệt kiểm qua preview.
 
 **Quy tắc chặn (D24):** cờ `block` phải được sửa trước khi bấm Duyệt; chỉ cờ `block` có `overridable=true` mới được Người duyệt bỏ qua kèm lý do (lưu audit). Cờ `review` **chặn đăng** cho tới khi Người duyệt quyết. Cờ `overridable=false` thì server từ chối bỏ qua; gồm: sai quy cách API/ảnh, claim sai hoặc mâu thuẫn nguồn, PII nhạy cảm không có căn cứ, chưa duyệt hoặc `content_hash` khác bản đã duyệt. Không thêm trạng thái "Đang kiểm"; giữ chuỗi trạng thái hiện tại.
 
@@ -394,7 +399,7 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 
 | # | Chỉ số | Cách đo |
 |---|---|---|
-| M1 | **Độ chính xác phân tệp** (ưu tiên số 1 theo anh Nguyên) | 5–10 thông báo công khai của TikTok × 5 tệp. Nhóm gán đáp án độc lập (2 người gán, thống nhất khi lệch) trước khi chạy công cụ. Tính tỷ lệ đúng, số tệp bị sót (đáng lẽ áp dụng nhưng công cụ nói không), số "chưa rõ" |
+| M1 | **Độ chính xác phân tệp** (ưu tiên số 1 theo anh Nguyên) | **Bộ nhỏ (D29): ~3 thông báo công khai** của TikTok × 5 tệp (~1 giờ); AI gợi ý danh sách, Long duyệt. Nhóm gán đáp án độc lập (2 người gán, thống nhất khi lệch) trước khi chạy công cụ. Tính tỷ lệ đúng, số tệp bị sót (đáng lẽ áp dụng nhưng công cụ nói không), số "chưa rõ". **Ghi rõ cỡ mẫu nhỏ** khi trình bày |
 | M2 | **Bám nguồn** | Tỷ lệ câu trong bản nháp có dữ kiện nguồn khớp; số cờ "không có trong nguồn" và "khái quát hóa" bắt được |
 | M3 | **Thời gian** | Từ nguồn tới bộ bài FB + IG đã sẵn sàng duyệt: làm tay vs dùng công cụ, trong buổi kiểm thử |
 | M4 | **Ảnh** | Tỷ lệ ảnh sai quy cách được chỉnh đúng và đăng thành công lên Instagram |
@@ -410,7 +415,7 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 - **Nhật ký:** ai tạo, phần nào do AI sinh, ai sửa, ai duyệt.
 - Bật `is_ai_generated` trên Instagram khi phù hợp.
 - Bộ lọc nhạy cảm lấy từ GitHub (nếu dùng): kiểm tra giấy phép, độ phù hợp tiếng Việt, ghi nguồn.
-- **AI Usage Declaration:** ghi cả AI trong sản phẩm (Gemini) và AI nhóm dùng khi làm bài (Claude, v.v.).
+- **AI Usage Declaration:** BTC xác nhận 28/11 không yêu cầu nộp. Vẫn giữ nhật ký dùng AI (`tien-do/AI_USAGE_LOG.md`) để trả lời Q&A nếu giám khảo hỏi.
 
 ---
 
@@ -419,11 +424,11 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 | Ngày | Business | Computing | Design |
 |---|---|---|---|
 | **T6 27/11** | Chốt problem statement, điền `GIC_03` | **Tạo app Meta, Page test, IG professional, đăng thử 1 ảnh bằng Graph API Explorer**; lấy khóa Gemini | Wireframe 6 màn hình |
-| **T7 28/11** | Bảng đối thủ; chọn bộ 5–10 thông báo đánh giá | Khung dự án, auth, workspace, kho media riêng tư + URL ký tạm | Nhận diện sản phẩm, mẫu xem trước FB/IG |
+| **T7 28/11** | Bảng đối thủ; chọn bộ ~3 thông báo đánh giá M1 (D29) | Khung dự án, auth, workspace, kho media riêng tư + URL ký tạm | Nhận diện sản phẩm, mẫu xem trước FB/IG |
 | **CN 29/11 – T3 01/12** | Gán đáp án bộ đánh giá; viết kịch bản demo | Pipeline Gemini 4 bước; chỉnh ảnh | Màn tạo nội dung, phân tích nguồn, bảng duyệt |
 | **T4 02/12 – T5 03/12** | Executive Brief nháp; kế hoạch triển khai và chi phí | Duyệt, lịch, scheduler, đăng FB/IG, lấy số liệu, xuất nháp email/tin nhắn | Lịch, dashboard, cài đặt |
 | **T6 04/12** | Chạy bộ đánh giá M1–M2 | Ghép nối, sửa lỗi, nạp dữ liệu demo | **Kiểm thử 3–5 người** (M3, M5) |
-| **T7 05/12** | Deck, AI Usage Declaration | **Khóa tính năng**; quay video demo dự phòng | Hoàn thiện slide |
+| **T7 05/12** | Deck (hạn nộp BTC 06/12) | **Khóa tính năng**; quay video demo dự phòng | Hoàn thiện slide |
 | **CN 06/12** | Tập pitch 3 lần, luyện Q&A | Kiểm tra token, tài khoản demo | Chỉnh slide |
 | **T2 07/12** | **Final Pitching** | | |
 
