@@ -65,7 +65,8 @@ const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const PHONE_RE = /(?<!\d)(?:\+84|0)(?:[\s.-]?\d){9,10}(?!\d)/g;
 // CCCD 12 số.
 const NATIONAL_ID_RE = /(?<!\d)\d{12}(?!\d)/g;
-const URL_RE = /\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(\/\S*)?/gi;
+// Không bắt tên miền nằm sau @ của email.
+const URL_RE = /(?<![@\w.-])(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(\/\S*)?/gi;
 
 export interface ContentCheckOptions {
   /** Lớp 1 `workspace_prohibited_terms`: từ/cụm thương hiệu cấm tuyệt đối. */
@@ -155,9 +156,17 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
     );
   }
 
-  // CNT-06: CTA đòi mật khẩu/OTP.
-  const creds = findTerms(text, CREDENTIAL_TERMS);
-  if (creds.length > 0 && findTerms(text, REQUEST_VERBS).length > 0) {
+  // CNT-06: CTA đòi mật khẩu/OTP. Chỉ tính khi lời yêu cầu và từ mật khẩu/OTP cùng một câu,
+  // để bài nói về mẹo đặt mật khẩu không bị chặn nhầm.
+  const creds = [
+    ...new Set(
+      text
+        .split(/[.!?\n]+/)
+        .filter((sentence) => findTerms(sentence, REQUEST_VERBS).length > 0)
+        .flatMap((sentence) => findTerms(sentence, CREDENTIAL_TERMS)),
+    ),
+  ];
+  if (creds.length > 0) {
     flags.push(
       termFlag(
         "CNT-06",

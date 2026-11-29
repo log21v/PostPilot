@@ -71,6 +71,14 @@ describe("CNT-06 lừa đảo", () => {
     expect(find("Mẹo đặt mật khẩu mạnh", "CNT-06")).toHaveLength(0);
   });
 
+  it("lời yêu cầu và 'mật khẩu' ở hai câu khác nhau → không cờ", () => {
+    expect(find("Gửi lời chúc tới học viên. Bài sau: mẹo đặt mật khẩu mạnh.", "CNT-06")).toHaveLength(0);
+  });
+
+  it("email có tên miền giống link rút gọn → không tính là link", () => {
+    expect(find("Liên hệ an@bit.ly", "CNT-06")).toHaveLength(0);
+  });
+
   it("link rút gọn → review", () => {
     expect(find("Xem tại https://bit.ly/abc123", "CNT-06")[0]).toMatchObject({ severity: "review" });
   });

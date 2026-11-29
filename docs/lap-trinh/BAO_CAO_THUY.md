@@ -45,11 +45,11 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - `CNT-07` claim tuyệt đối ("đảm bảo", "cam kết", "100%", "số 1", "duy nhất", "chỉ hôm nay", "khỏi bệnh"...): review.
   - `CNT-01` từ rủi ro cao: review (FIX-07: không block chỉ vì từ khóa).
   - `CNT-08` hàng/dịch vụ hạn chế (thuốc lá, cờ bạc, crypto, rượu...): review.
-  - `CNT-06` đòi mật khẩu/OTP: block, `overridable=false`; link rút gọn: review.
+  - `CNT-06` đòi mật khẩu/OTP (lời yêu cầu và từ mật khẩu/OTP phải cùng một câu): block, `overridable=false`; link rút gọn (không tính tên miền trong email): review.
   - `CNT-03` số CCCD 12 số: block, `overridable=false`; email/số điện thoại: review. Bằng chứng luôn che dữ liệu.
 - Luật chưa làm (cần ngữ cảnh, để kiểm Gemini ở C12 và người duyệt): CNT-02 (thù ghét), CNT-04 (quyền hình ảnh), CNT-05 (bản quyền, cần `rights_status` của asset), ý nghĩa claim so với nguồn ở CNT-07 (cần `fact_ids`), CNT-09…16. Kiểm ảnh (FIX-01…03) thuộc `lib/image/` của Ngân.
 - Thay đổi "hợp đồng" (lib/types, schema DB, biến môi trường, route API): không. Kiểu tạm đặt trong `lib/checks/types.ts`.
-- Kết quả `npm run check` và `npm run build`: xanh (4 file test, 32 test đạt; build xanh).
+- Kết quả `npm run check` và `npm run build`: xanh (4 file test, 34 test đạt; build xanh).
 - Lệch so với giấy giao việc: không thêm thư viện. Bỏ "bia", "súng" khỏi từ điển vì sau khi bỏ dấu dễ trùng "bìa", "bổ sung".
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-2: từ cấm của workspace (`WS_PROHIBITED_TERM`) đang để block nhưng `overridable=true` (D24 không liệt kê vào nhóm không bỏ qua được). Nếu thương hiệu muốn cấm tuyệt đối thì cần chốt lại.
