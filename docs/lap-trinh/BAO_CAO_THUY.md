@@ -124,3 +124,18 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-7: `fetchSourceAction()` là Server Function gọi được bằng POST trực tiếp, hiện chưa kiểm đăng nhập vì chưa có C05. Khi C05/C04 gộp, Thùy thêm kiểm Membership ngay. Có cần tạm khóa hàm này trên bản Vercel tới lúc đó không?
 - Giờ push cuối cùng lên GitHub: 29/11/2026, xem giờ commit trên nhánh
+## T1 bổ sung — Kết quả chạy thật extractFacts() 2 mức suy nghĩ — 30/11/2026 (giờ VN)
+- Nhánh: feat/t1-thu-extract-facts (PR #7) · Theo GIAO_VIEC_THUY phiên bản: 1.6
+- Trạng thái: **Xong** (có bảng so sánh và đề xuất cho Q-AG-4)
+- Khóa: khóa trả phí Long cấp (Tier 1), lưu trong `.env.local`, không nằm trong repo. Model `gemini-3.8-flash`, tắt cache. Tổng **2 lần gọi thành công** (các lần 503/504 hôm 29/11 không trả về kết quả).
+- Nguồn: đoạn hư cấu "Công ty Phần mềm Mây Xanh" trong `scripts/thu-extract-facts.ts`.
+
+| Mức | Dữ kiện | Cờ | Thời gian (ms) | Token vào | Token ra | Token suy nghĩ | Tổng | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|---|---|
+| Mặc định (không truyền) | 7 (F1–F7) | 0 | 16.092 | 397 | 743 | 1.230 | 2.370 | ~0,0077 |
+| `LOW` | 7 (F1–F7) | 0 | 7.153 | 397 | 953 | 0 | 1.350 | ~0,0039 |
+
+- Chi phí ước theo giá trong Sheet ($0,75 / 1M token vào, $3,75 / 1M token ra), **giả định token suy nghĩ tính như token ra**. Cần Long đối chiếu bảng giá chính thức trước khi dùng cho B09.
+- So nội dung: hai mức ra cùng 7 dữ kiện, cùng thứ tự; mọi `quote` khớp nguyên văn (0 cờ); `qualifiers` của số liệu 18% đều giữ đủ (thử nghiệm kín 08–10/2026, 120 cửa hàng, TP.HCM) và điều kiện ≥ 2.000 người theo dõi. Khác nhỏ: `LOW` xếp giá gói vào loại `other` thay vì `product`, và F5 `qualifiers` ngắn hơn ("Mỗi tháng").
+- **Đề xuất Q-AG-4: dùng `LOW` cho bước 1.** Lý do: cùng số dữ kiện và cùng độ bám nguồn trên mẫu này; nhanh hơn ~2,2 lần (7 s so với 16 s); tốn khoảng một nửa (không có token suy nghĩ). Lưu ý: mới thử 1 nguồn ngắn, mỗi mức 1 lần. Long chốt; Thùy chưa đặt mặc định trong code. Sau khi chốt, T4 chạy Smart+ 1 lần ở mức đã chốt để kiểm F3/F8 (`qualifiers`) và lưu fixture.
+- TC-FACT-09 (một phần): lấy được số token thật (vào, ra, suy nghĩ): đạt.
