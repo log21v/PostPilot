@@ -1,0 +1,173 @@
+// Người giữ: Thùy (C08). Làm trước ở TC-1, chưa nối DB.
+import "server-only";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
+import type { z } from "zod";
+import { requireGeminiKey, serverEnv } from "@/lib/env";
+
+/** Mã HTTP được thử lại: quá tải/hết hạn mức tạm thời. */
+const RETRYABLE_STATUS = new Set([429, 503]);
+/** Tổng số lần gọi tối đa (gồm lần đầu). */
+export const MAX_ATTEMPTS = 4;
+/** Thời gian chờ trước lần thử lại thứ n (ms): 1s, 2s, 4s, cộng ngẫu nhiên tới 25%. */
+const BASE_DELAY_MS = 1000;
+
+export const CACHE_DIR = path.join(process.cwd(), ".cache", "gemini");
+
+/** Lỗi gọi Gemini, có thông điệp tiếng Việt dễ hiểu. Không chứa khóa hay nội dung nguồn. */
+export class GeminiError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "rate_limited" | "api_error" | "invalid_json" | "schema_mismatch",
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "GeminiError";
+  }
+}
+
+export interface GeminiJsonRequest<T> {
+  /** Nội dung gửi model (đã bọc dữ liệu nguồn). */
+  prompt: string;
+  systemInstruction?: string;
+  /** JSON schema gửi Gemini (structured output). Chỉ dùng các trường Gemini hỗ trợ. */
+  jsonSchema: Record<string, unknown>;
+  /** Schema zod để kiểm lại đầu ra trước khi dùng. */
+  zodSchema: z.ZodType<T>;
+  /** Mức suy nghĩ; không truyền thì dùng mặc định của model. */
+  thinkingLevel?: ThinkingLevel;
+}
+
+/** Hàm gọi model thô, trả về chuỗi JSON. Tách ra để test thay bằng mock. */
+export type GenerateFn = (args: {
+  model: string;
+  prompt: string;
+  systemInstruction?: string;
+  jsonSchema: Record<string, unknown>;
+  thinkingLevel?: ThinkingLevel;
+}) => Promise<string>;
+
+export interface GeminiDeps {
+  generate?: GenerateFn;
+  model?: string;
+  sleep?: (ms: number) => Promise<void>;
+  /** Bật cache ổ đĩa. Mặc định chỉ bật khi NODE_ENV=development. */
+  cache?: boolean;
+  cacheDir?: string;
+}
+
+const realGenerate: GenerateFn = async ({ model, prompt, systemInstruction, jsonSchema, thinkingLevel }) => {
+  // Không đặt retryOptions: SDK không tự thử lại, việc thử lại do callGeminiJson lo.
+  const ai = new GoogleGenAI({ apiKey: requireGeminiKey() });
+  const res = await ai.models.generateContent({
+    model,
+    contents: prompt,
+    config: {
+      systemInstruction,
+      responseMimeType: "application/json",
+      responseJsonSchema: jsonSchema,
+      ...(thinkingLevel ? { thinkingConfig: { thinkingLevel } } : {}),
+    },
+  });
+  return res.text ?? "";
+};
+
+function statusOf(err: unknown): number | undefined {
+  if (err && typeof err === "object" && "status" in err && typeof err.status === "number") return err.status;
+  return undefined;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Hash đầu vào làm khóa cache. */
+export function cacheKey(parts: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+/**
+ * Gọi Gemini với structured output, tự thử lại khi 429/503 (chờ tăng dần, tối đa
+ * MAX_ATTEMPTS lần), rồi kiểm JSON bằng zod. Khi phát triển, cache kết quả theo hash đầu vào
+ * ở `.cache/gemini/` (đã gitignore).
+ */
+export async function callGeminiJson<T>(req: GeminiJsonRequest<T>, deps: GeminiDeps = {}): Promise<T> {
+  const generate = deps.generate ?? realGenerate;
+  const sleep = deps.sleep ?? defaultSleep;
+  const model = deps.model ?? serverEnv().GEMINI_MODEL;
+  const useCache = deps.cache ?? process.env.NODE_ENV === "development";
+  const cacheDir = deps.cacheDir ?? CACHE_DIR;
+
+  const args = {
+    model,
+    prompt: req.prompt,
+    systemInstruction: req.systemInstruction,
+    jsonSchema: req.jsonSchema,
+    thinkingLevel: req.thinkingLevel,
+  };
+  const cacheFile = path.join(cacheDir, `${cacheKey(args)}.json`);
+
+  let raw: string | undefined;
+  if (useCache) {
+    raw = await readFile(cacheFile, "utf8").catch(() => undefined);
+  }
+
+  if (raw === undefined) {
+    raw = await generateWithRetry(generate, args, sleep);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new GeminiError("Gemini trả về nội dung không phải JSON hợp lệ.", "invalid_json");
+  }
+
+  const result = req.zodSchema.safeParse(parsed);
+  if (!result.success) {
+    const where = result.error.issues
+      .slice(0, 5)
+      .map((i) => `${i.path.join(".") || "(gốc)"}: ${i.message}`)
+      .join("; ");
+    throw new GeminiError(`JSON của Gemini không khớp schema: ${where}`, "schema_mismatch");
+  }
+
+  // Chỉ lưu cache khi kết quả hợp lệ, để lần sau không đọc lại kết quả hỏng.
+  if (useCache) {
+    await mkdir(cacheDir, { recursive: true });
+    await writeFile(cacheFile, raw, "utf8");
+  }
+
+  return result.data;
+}
+
+async function generateWithRetry(
+  generate: GenerateFn,
+  args: Parameters<GenerateFn>[0],
+  sleep: (ms: number) => Promise<void>,
+): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await generate(args);
+    } catch (err) {
+      const status = statusOf(err);
+      const retryable = status !== undefined && RETRYABLE_STATUS.has(status);
+      if (!retryable) {
+        throw new GeminiError(
+          `Gọi Gemini lỗi${status ? ` (HTTP ${status})` : ""}: ${err instanceof Error ? err.message : String(err)}`,
+          "api_error",
+          status,
+        );
+      }
+      if (attempt >= MAX_ATTEMPTS) {
+        throw new GeminiError(
+          `Gemini đang quá tải hoặc hết hạn mức (HTTP ${status}); đã thử ${MAX_ATTEMPTS} lần. Thử lại sau ít phút.`,
+          "rate_limited",
+          status,
+        );
+      }
+      const base = BASE_DELAY_MS * 2 ** (attempt - 1);
+      await sleep(base + Math.floor(Math.random() * base * 0.25));
+    }
+  }
+}
