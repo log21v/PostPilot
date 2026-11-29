@@ -2,7 +2,7 @@
 
 Đọc trước khi làm bất kỳ việc gì: `docs/GIC_01_PROJECT_DIRECTION.md` (quyết định D…, phạm vi mục 7, kỹ thuật mục 8), `docs/GIC_02_SCENARIO.md` (tiêu chí xong), `docs/GIC_04_TIEN_DO.md` (bảng việc), `docs/qa-qc/GIC_07_TEST_CASES.md` (test case, mục 2.12 các case chặn demo), `docs/kien-truc/K0_DE_XUAT_KIEN_TRUC.md` (kiến trúc D17), `docs/kien-truc/K1_RAG_VA_LUAT_NOI_DUNG.md` (RAG, schema bổ sung), `docs/RAG_GIAI_THICH_VA_RULES.md` và `docs/FIX_RULE_META_CONTENT.md` (luật RAG và luật nội dung Meta).
 Nếu tài liệu mâu thuẫn: GIC_01 > GIC_02 > GIC_03 > các file khác. Gặp mâu thuẫn thì DỪNG và báo, không tự chọn.
-File này là bản gốc duy nhất của rules (GIC_05 §1 mục 4). Muốn đổi luật: theo `quan-ly/GIC_09_QUY_TRINH_THAY_DOI.md`, quyết định phải có trong GIC_01 trước.
+File này là bản gốc duy nhất của rules (GIC_05 §1 mục 4). Muốn đổi luật: nhắn Long để chuyển luồng Tổng quản lý duyệt; quyết định phải có trong GIC_01 trước.
 
 ## Giao thức với luồng Lập trình
 - Đầu mỗi việc: đọc giấy giao việc của người giao bạn (`docs/lap-trinh/GIAO_VIEC_THUY.md` hoặc `docs/lap-trinh/GIAO_VIEC_NGAN.md`), ghi số phiên bản đang dùng, và làm đúng mục của việc được giao.

@@ -1,11 +1,33 @@
 # Giấy giao việc — Long (khung repo và giao diện khung)
 
-**Phiên bản:** 1.0 — 28/11/2026 · **Người soạn:** luồng Lập trình (Claude) · **Người giao:** Long (tự làm với Antigravity) · **Trạng thái:** Quản lý duyệt 28/11 (đạt có điều kiện, đã sửa)
+**Phiên bản:** 1.2 — 28/11/2026 · **Người soạn:** luồng Lập trình (Claude) · **Người giao:** Long (tự làm với Antigravity) · **Trạng thái:** Quản lý duyệt 28/11
 **Mục tiêu:** đẩy lên GitHub **2 lần** để Thùy và Ngân bắt đầu việc của họ.
 - **Lần đẩy 1 (khung repo):** hạn **sáng 29/11**; ước tính ~0,5 giờ. Thùy và Ngân bắt đầu được ngay (C03, migration C04).
 - **Lần đẩy 2 (giao diện khung):** hạn **hết ngày 29/11**, và **PR G3 phải gộp trước sáng 30/11** (Ngân bắt đầu C13 lõi, màn `duyet/`, ngày 30/11). Ước tính (luồng Lập trình, chưa kiểm chứng): G1 ~1,5 giờ, G2 ~1 giờ, G3 ~3 giờ, G4 ~0,5 giờ, G5 ~0,5 giờ, tổng ~6,5 giờ gồm thời gian bạn duyệt plan. 6 màn hình dựng tĩnh theo wireframe W1–W6, dữ liệu mẫu cố định, chưa nối DB. Thùy và Ngân sau đó chỉ việc nối dữ liệu vào màn của mình.
 
 Luật gốc: `.agent/rules/postpilot.md` · Thiết kế: `docs/thiet-ke/GIC_11_HE_THONG_THIET_KE.md` (mục 1, 4, 5) và `app/globals.css` · Tài liệu kịch bản: `docs/GIC_02_SCENARIO.md`
+
+## Tài liệu ở đâu
+
+Bạn chỉ có repo GitHub, Google Sheet và thư mục Drive "PostPilot" (https://drive.google.com/drive/folders/1Rc3rON5ttqtRFCVZg0IuAFnhidmYD_L7). Mọi tài liệu giấy này nhắc đều nằm ở một trong hai nơi này:
+
+| Tài liệu | Trong repo | Thư mục Drive |
+|---|---|---|
+| GIC_01 hướng dự án: quyết định D…, phạm vi, kỹ thuật (§8) | `docs/GIC_01_PROJECT_DIRECTION.md` | `02_Dinh_huong` |
+| GIC_02 kịch bản A/B, nhân vật, tiêu chí xong | `docs/GIC_02_SCENARIO.md` | `02_Dinh_huong` |
+| GIC_03 thông tin đội (quyết định kỹ thuật 27/11) | `docs/GIC_03_TEAM_INPUT.md` | không lên Drive, chỉ trong repo |
+| GIC_04 bảng việc và cổng G0…G6 | `docs/GIC_04_TIEN_DO.md` | `02_Dinh_huong`. Google Sheet là bản xem nhanh, cập nhật mỗi tối; lệch với GIC_04 thì GIC_04 đúng, hỏi Long |
+| K0 kiến trúc D17, K1 RAG và schema bổ sung | `docs/kien-truc/K0_DE_XUAT_KIEN_TRUC.md`, `docs/kien-truc/K1_RAG_VA_LUAT_NOI_DUNG.md` | `03_Ky_thuat` |
+| Giải thích RAG và luật; luật nội dung Meta (CNT, FIX) | `docs/RAG_GIAI_THICH_VA_RULES.md`, `docs/FIX_RULE_META_CONTENT.md` | `03_Ky_thuat` |
+| Sơ đồ kiến trúc vận hành, luồng nhập, sản phẩm đầu ra | không có trong repo | `03_Ky_thuat` |
+| GIC_11 hệ thống thiết kế, bảng đổi chữ, wireframe W1–W6 | `docs/thiet-ke/GIC_11_HE_THONG_THIET_KE.md` | `04_Thiet_ke` |
+| Token màu, cỡ chữ (đã nằm trong `app/globals.css`) | `docs/thiet-ke/tokens.css` | `04_Thiet_ke` |
+| Wireframe dạng ảnh (PDF) | không có trong repo | `04_Thiet_ke` |
+| GIC_07 test case, bộ G0.5 ở dòng 14 | `docs/qa-qc/GIC_07_TEST_CASES.md` | `06_Kiem_thu` |
+| GIC_10: giọng văn và brief thương hiệu demo kịch bản B (Thùy cần cho C11) | không có trong repo | `05_Noi_dung` |
+| Giấy giao việc và báo cáo | `docs/lap-trinh/` | `01_Giao_viec` |
+
+Luật cho agent nằm ở `.agent/rules/postpilot.md` trong repo. Khi một giấy hay tài liệu nhắc "GIC_01 §8" thì hiểu là file ở dòng đầu bảng này.
 
 ---
 
@@ -20,9 +42,21 @@ Làm tay, không cần agent. Trong `D:\Greenwich Industry Challenge\Web_Product
 5. Commit đầu: "Khung dự án PostPilot".
 6. Tạo repo GitHub **riêng tư** (không thêm README/.gitignore từ GitHub để khỏi xung đột), `git remote add origin ...`, `git push -u origin main`.
 7. Mời Thùy và Ngân làm collaborator (quyền Write). Nếu gói GitHub cho phép: Settings → Branches → bảo vệ `main` (bắt buộc Pull Request).
-8. Gửi cho Thùy `GIAO_VIEC_THUY.md`, cho Ngân `GIAO_VIEC_NGAN.md` (bản 1.2) kèm link repo, và nhắn họ: **bắt đầu được ngay với C03 (Thùy) và migration C04 (Ngân); màn hình sẽ có ở lần đẩy 2**.
+8. Gửi cho Thùy `GIAO_VIEC_THUY.md`, cho Ngân `GIAO_VIEC_NGAN.md` (bản 1.5 kèm hướng dẫn cài máy và tin nhắn) kèm link repo, và nhắn họ: **bắt đầu được ngay với C03 (Thùy) và migration C04 (Ngân); màn hình sẽ có ở lần đẩy 2**.
 
 **Xong khi:** Thùy và Ngân clone được; `git ls-files` không có `.env.local`; `main` có đúng 1 commit khung.
+
+---
+
+## Vercel (L1c) — bạn là chủ repo nên bạn làm
+
+Vercel gói Hobby có thể hạn chế khi người khác triển khai repo riêng thuộc tài khoản cá nhân của bạn (chưa kiểm chứng), nên bạn làm bước này:
+
+1. Vào https://vercel.com, đăng nhập bằng GitHub của bạn, Add New → Project, chọn repo `PostPilot`.
+2. Điền biến môi trường (Environment Variables) theo `.env.example`. Giá trị Supabase, `TOKEN_ENCRYPTION_KEY`, `CRON_SECRET` do Thùy gửi **tin nhắn riêng một-một** (xóa tin sau khi lưu). Không dán khóa vào chat nhóm, Drive, GitHub.
+3. Deploy, gửi link `https://….vercel.app` cho Thùy và Ngân.
+
+**Xong khi:** link mở được trang PostPilot; Thùy xác nhận. Làm sau khi Thùy tạo xong Supabase (trong ngày 29/11, trước giờ Thùy cần báo xong C03).
 
 ---
 

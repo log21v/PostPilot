@@ -1,6 +1,6 @@
 # Giao thức Lập trình ↔ Antigravity
 
-**Phiên bản:** 1.2 — 28/11/2026 · **Luồng soạn:** Lập trình · **Trạng thái:** Quản lý duyệt 28/11
+**Phiên bản:** 1.3 — 28/11/2026 · **Luồng soạn:** Lập trình · **Trạng thái:** Quản lý duyệt 28/11
 **Đổi gì (1.1 → 1.2):** theo Long 28/11 17:04: máy có luồng Lập trình chỉ Long dùng; Thùy, Ngân làm trên máy riêng, đẩy GitHub cuối ngày; giấy giao việc riêng từng người; báo cáo tách theo người.
 **Nằm ở repo:** `docs/lap-trinh/GIAO_THUC.md` (sau khi được duyệt)
 
@@ -53,7 +53,7 @@ Rules của agent (`.agent/rules/postpilot.md`) vẫn là luật gốc. Các fil
 4. Agent đọc rules + giấy giao việc → Implementation Plan → người duyệt → code → `npm run check` + `npm run build` → ghi một mục vào `BAO_CAO_[TÊN].md` → walkthrough.
 5. Người làm tự kiểm "Xong khi", mở PR, đẩy lên GitHub cuối ngày (việc ghi "đẩy ngay" thì đẩy khi xong).
 6. Cuối ngày Long gộp PR, kéo `main` về máy này, nhắn luồng Lập trình "đã kéo bản mới".
-7. Luồng Lập trình đọc báo cáo + rà code (chỉ đọc) → cập nhật hiện trạng, trả lời Q-AG, viết giấy giao việc phiên bản mới → báo luồng QA việc cần kiểm (🔍) kèm ID và test phải qua → báo luồng Tổng quản lý khi báo cáo có lệch kế hoạch hoặc Q-AG đụng phạm vi (quy trình chung: `quan-ly/GIC_09` mục 5) → quay về bước 1. Phát hiện lỗi thì ghi thành việc sửa có ID trong giấy giao việc, không tự sửa code.
+7. Luồng Lập trình đọc báo cáo + rà code (chỉ đọc) → cập nhật hiện trạng, trả lời Q-AG, viết giấy giao việc phiên bản mới → báo luồng QA việc cần kiểm (🔍) kèm ID và test phải qua → báo luồng Tổng quản lý khi báo cáo có lệch kế hoạch hoặc Q-AG đụng phạm vi (quy trình chung do luồng Tổng quản lý giữ; Long chuyển giúp) → quay về bước 1. Phát hiện lỗi thì ghi thành việc sửa có ID trong giấy giao việc, không tự sửa code.
 
 Câu hỏi Q-AG cần trả lời trong ngày: người làm nhắn Long, Long chuyển luồng Lập trình (không chờ cuối ngày).
 
