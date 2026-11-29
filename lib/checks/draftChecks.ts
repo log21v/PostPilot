@@ -1,0 +1,179 @@
+// Người giữ: Thùy (C12). Lớp kiểm bằng CODE cho bản nháp bước 3 (chạy trước Gemini bước 4, D22/D24).
+// Thuần code, không gọi Gemini, không cần DB. Dùng lại luật TC-2 (checkContent, checkInstagramCaption), không sửa chúng.
+import type { BrandProfileDraft } from "@/lib/pipeline/brand";
+import type { SourceInfo, VariantFlag, VariantFlagCode } from "@/lib/pipeline/generateVariants";
+import { formatDateVi } from "@/lib/pipeline/generateVariants";
+import { findUnknownNumbers } from "@/lib/pipeline/numbers";
+import type { Channel } from "@/lib/pipeline/variantMatrix";
+import { checkContent } from "./content";
+import { checkInstagramCaption } from "./platform";
+import { findTerms } from "./text";
+import type { CheckFlag } from "./types";
+
+/** Một bản cần kiểm. `ref` dạng "facebook:public", "email:S1" (khớp slotRef). */
+export interface DraftToCheck {
+  ref: string;
+  channel: Channel;
+  segment_id: string | null;
+  subject?: string;
+  text: string;
+  hashtags: string[];
+}
+
+export interface DraftCheckContext {
+  brand: BrandProfileDraft;
+  mode: "update" | "campaign";
+  source?: SourceInfo;
+  /** Tập số được phép (dữ kiện, đoạn bằng chứng như brief, văn bản nguồn, ngày công bố). */
+  allowedNumbers: ReadonlySet<string>;
+}
+
+/** Toàn bộ chữ người đọc thấy: tiêu đề, nội dung, hashtag. */
+export function fullText(d: DraftToCheck): string {
+  return [d.subject ?? "", d.text, d.hashtags.join(" ")].filter(Boolean).join("\n");
+}
+
+/** Bằng chứng của cờ từ (TC-2) có dạng "\"a\", \"b\"" → ["a", "b"]. */
+function termsOf(flag: CheckFlag): string[] {
+  return [...flag.evidence.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+}
+
+function countWords(text: string): number {
+  return text
+    .replace(/#[\p{L}\p{N}_]+/gu, " ")
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+}
+
+/**
+ * Kiểm bằng code một bản nháp:
+ * - từ cấm thương hiệu: MỖI từ một cờ, block, overridable=true, bỏ qua phải ghi lý do (D34, D24; F-B2-01 "không gộp");
+ * - luật nội dung TC-2 còn lại (claim, nhạy cảm, PII…); bỏ cờ CNT-07 trùng đúng từ đã bị chặn ở trên;
+ * - quy cách Instagram (TC-2);
+ * - mọi con số phải có trong dữ kiện/brief/nguồn (TC-GEN-04, F-B2-06, F-B2-07): block, không bỏ qua được;
+ * - chế độ Cập nhật: email/tin nhắn thiếu ngày công bố → info (quy tắc thương hiệu, A5 dòng 6);
+ * - giọng văn: số chữ và emoji cấm theo hồ sơ (F-B2-13, F-B2-14) → review.
+ */
+export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFlag[] {
+  const text = fullText(draft);
+  const flags: CheckFlag[] = [];
+
+  const banned = findTerms(text, ctx.brand.banned_terms);
+  for (const term of banned) {
+    flags.push({
+      rule_id: "WS_PROHIBITED_TERM",
+      category: "content",
+      severity: "block",
+      evidence: `"${term}"`,
+      explanation: "Có từ/cụm mà thương hiệu đã cấm dùng. Người duyệt chỉ được bỏ qua kèm lý do (lưu nhật ký).",
+      suggestion: "Bỏ hoặc thay bằng cách diễn đạt khác theo brand guide.",
+      overridable: true,
+      detected_by: "code",
+    });
+  }
+  const bannedFolded = new Set(banned.map((t) => t.toLowerCase()));
+  for (const f of checkContent(text)) {
+    if (f.rule_id === "CNT-07") {
+      const rest = termsOf(f).filter((t) => !bannedFolded.has(t.toLowerCase()));
+      if (rest.length === 0) continue;
+      flags.push({ ...f, evidence: rest.map((t) => `"${t}"`).join(", "), detected_by: "code" });
+      continue;
+    }
+    flags.push({ ...f, detected_by: "code" });
+  }
+
+  if (draft.channel === "instagram") {
+    for (const f of checkInstagramCaption([draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n"))) {
+      flags.push({ ...f, detected_by: "code" });
+    }
+  }
+
+  const unknown = findUnknownNumbers(text, ctx.allowedNumbers);
+  if (unknown.length) {
+    flags.push({
+      rule_id: "NUMBER_NOT_IN_SOURCES",
+      category: "grounding",
+      severity: "block",
+      evidence: unknown.join(", "),
+      explanation: "Có con số (mức ưu đãi, ngày, số liệu) không có trong dữ kiện hay brief đang hiệu lực.",
+      suggestion: "Dùng đúng số trong nguồn, hoặc bỏ con số.",
+      overridable: false,
+      detected_by: "code",
+    });
+  }
+
+  if (ctx.mode === "update" && draft.segment_id && ctx.source?.published_date) {
+    const date = formatDateVi(ctx.source.published_date);
+    if (!text.includes(date)) {
+      flags.push({
+        rule_id: "BRAND_SOURCE_DATE",
+        category: "voice",
+        severity: "info",
+        evidence: "Không có ngày công bố",
+        explanation: "Quy tắc thương hiệu: khi nói về cập nhật nền tảng, ghi ngày công bố.",
+        suggestion: `Thêm "${date}".`,
+        overridable: true,
+        detected_by: "code",
+      });
+    }
+  }
+
+  if (draft.channel === "facebook" || draft.channel === "instagram") {
+    const limit = ctx.brand.word_limits?.[draft.channel];
+    const words = countWords(draft.text);
+    if (limit && ((limit.min !== undefined && words < limit.min) || (limit.max !== undefined && words > limit.max))) {
+      flags.push({
+        rule_id: "VOICE_LENGTH",
+        category: "voice",
+        severity: "review",
+        evidence: `${words} chữ`,
+        explanation: `Giọng văn ${ctx.brand.name}: ${draft.channel} nên ${limit.min ?? 0}–${limit.max ?? "∞"} chữ (quy tắc thương hiệu, không phải luật Meta).`,
+        suggestion: "Chỉnh độ dài theo hồ sơ thương hiệu.",
+        overridable: true,
+        detected_by: "code",
+      });
+    }
+  }
+  const emojis = (ctx.brand.banned_emojis ?? []).filter((e) => text.includes(e));
+  if (emojis.length) {
+    flags.push({
+      rule_id: "VOICE_EMOJI",
+      category: "voice",
+      severity: "review",
+      evidence: emojis.join(" "),
+      explanation: `Emoji ngoài nhóm thương hiệu ${ctx.brand.name} cho phép.`,
+      suggestion: "Đổi sang emoji trong nhóm cho phép của thương hiệu.",
+      overridable: true,
+      detected_by: "code",
+    });
+  }
+
+  return flags;
+}
+
+/** Cờ cấu trúc của bước 3 (verifyVariants) → cờ có mức (D22 lớp 4, 5; RAG-TEST-09; TC-GEN-03). */
+const VARIANT_FLAG_POLICY: Record<VariantFlagCode, Pick<CheckFlag, "rule_id" | "category" | "severity" | "overridable">> = {
+  unexpected_variant: { rule_id: "VAR_NOT_IN_MATRIX", category: "structure", severity: "block", overridable: false },
+  duplicate_variant: { rule_id: "VAR_DUPLICATE", category: "structure", severity: "info", overridable: true },
+  missing_variant: { rule_id: "VAR_MISSING", category: "structure", severity: "info", overridable: true },
+  unknown_fact_id: { rule_id: "RAG_UNKNOWN_FACT_ID", category: "grounding", severity: "block", overridable: false },
+  unknown_chunk_id: { rule_id: "RAG_UNKNOWN_CHUNK_ID", category: "grounding", severity: "block", overridable: false },
+  voice_example_as_evidence: { rule_id: "RAG_SAMPLE_AS_EVIDENCE", category: "grounding", severity: "block", overridable: false },
+  evidence_missing: { rule_id: "RAG_EVIDENCE_MISSING", category: "grounding", severity: "review", overridable: true },
+  placeholder_missing: { rule_id: "VAR_PLACEHOLDER", category: "structure", severity: "block", overridable: true },
+  missing_source_date: { rule_id: "SOURCE_DATE_MISSING", category: "grounding", severity: "block", overridable: false },
+  number_not_in_sources: { rule_id: "NUMBER_NOT_IN_SOURCES", category: "grounding", severity: "block", overridable: false },
+};
+
+export function variantFlagToCheck(f: VariantFlag): CheckFlag {
+  return {
+    ...VARIANT_FLAG_POLICY[f.code],
+    evidence: f.variant_ref,
+    explanation: f.message,
+    suggestion:
+      f.code === "unexpected_variant"
+        ? "Tệp này không nhận bản gửi riêng (Chưa rõ/Không áp dụng); xóa bản hoặc đổi trạng thái tệp."
+        : "Sửa bản nháp rồi chạy kiểm tra lại.",
+    detected_by: "code",
+  };
+}

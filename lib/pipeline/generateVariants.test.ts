@@ -18,13 +18,13 @@ import type { Fact } from "./extractFacts";
 import type { GenerateFn } from "./gemini";
 import {
   buildGenerateVariantsPrompt,
-  extractNumbers,
   generateVariants,
   sourceLine,
   verifyVariants,
   type GenerateVariantsInput,
   type RawVariant,
 } from "./generateVariants";
+import { extractNumbers } from "./numbers";
 import { buildVariantMatrix } from "./variantMatrix";
 
 const step1 = JSON.parse(

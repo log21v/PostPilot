@@ -9,6 +9,7 @@ import type { SegmentAssessment } from "./assessSegments";
 import type { BrandProfileDraft } from "./brand";
 import { normalizeFactId, type Fact } from "./extractFacts";
 import { callGeminiJson, type GeminiDeps } from "./gemini";
+import { collectAllowedNumbers, findUnknownNumbers } from "./numbers";
 import { CHANNELS, slotRef, type Channel, type VariantMatrix, type VariantSlot } from "./variantMatrix";
 
 /** Biến cá nhân hóa phải giữ nguyên dạng, không tự điền (A4, TC-GEN-03). */
@@ -210,25 +211,13 @@ export interface VariantFlag {
   message: string;
 }
 
-/** Tách số: bỏ dấu ngăn cách hàng nghìn và số 0 ở đầu ("08" = "8", "1.490.000" = "1490000"). */
-export function extractNumbers(text: string): string[] {
-  const out: string[] = [];
-  for (const m of text.matchAll(/\d+(?:[.,]\d{3})*(?:[.,]\d+)?/g)) {
-    const n = m[0].replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".").replace(/^0+(?=\d)/, "");
-    out.push(n);
-  }
-  return out;
-}
-
-function stripHashtags(text: string): string {
-  return text.replace(/#[\p{L}\p{N}_]+/gu, " ");
-}
-
 export interface VerifyContext {
   matrix: VariantMatrix;
   facts: readonly Fact[];
   knowledge: RetrievalResult;
   source?: SourceInfo;
+  /** Văn bản nguồn đã làm sạch: số có trong nguồn (kể cả viết bằng chữ) không bị coi là bịa. */
+  sourceText?: string;
 }
 
 /**
@@ -250,10 +239,12 @@ export function verifyVariants(
   const slotKeys = new Set(ctx.matrix.slots.map(slotRef));
   const byKey = new Map<string, VariantDraft>();
 
-  const allowedNumbers = new Set<string>();
-  for (const f of ctx.facts) for (const n of extractNumbers(`${f.statement_vi} ${f.quote} ${f.qualifiers}`)) allowedNumbers.add(n);
-  for (const c of ctx.knowledge.chunks) if (c.role === "evidence") for (const n of extractNumbers(c.text)) allowedNumbers.add(n);
-  if (ctx.source?.published_date) for (const n of extractNumbers(ctx.source.published_date)) allowedNumbers.add(n);
+  const allowedNumbers = collectAllowedNumbers([
+    ...ctx.facts.map((f) => `${f.statement_vi} ${f.quote} ${f.qualifiers}`),
+    ...ctx.knowledge.chunks.filter((c) => c.role === "evidence").map((c) => c.text),
+    ctx.source?.published_date ?? "",
+    ctx.sourceText ?? "",
+  ]);
 
   for (const v of raw) {
     const slot: VariantSlot = {
@@ -312,7 +303,7 @@ export function verifyVariants(
         flags.push({ variant_ref: ref, code: "missing_source_date", message: `Bài công khai phải ghi nguồn và ngày (${date}).` });
       }
     }
-    const unknownNumbers = [...new Set(extractNumbers(stripHashtags(full)).filter((n) => !allowedNumbers.has(n)))];
+    const unknownNumbers = findUnknownNumbers(full, allowedNumbers);
     if (unknownNumbers.length) {
       flags.push({
         variant_ref: ref,

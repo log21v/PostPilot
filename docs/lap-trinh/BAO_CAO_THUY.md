@@ -267,3 +267,27 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-11: mức suy nghĩ cho bước 3 (sinh bài, đầu ra dài hơn nhiều): D31 chỉ chốt bước 1, 2. Hiện để mặc định. Đề xuất chạy thật 2 lần (Smart+ chế độ Cập nhật + brief NST chế độ Chiến dịch, ~0,02–0,04 USD) ở `LOW` để kiểm A4/B2 và đo token. Long đồng ý không?
   - Q-AG-12: nối bước 3 vào màn Tạo nội dung (nút "Đúng rồi, viết bài" hiện vẫn là mẫu) có thuộc T6 không, hay chờ màn Duyệt (C13) của Ngân để hiển thị bản nháp?
+
+## T7 — C12 phần Gemini và kiểm ID, gộp cờ (phần không cần DB) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c12-kiem-tra-gemini (đi sau nhánh T6, gộp sau PR T6) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: **Làm một phần.** Xong code + fixture cố định + test (Gemini giả lập). **Chưa đo tỷ lệ bắt thật** của phần Gemini (GIC_07 2.11: chạy 3 lần) — chưa gọi Gemini thật (xem Q-AG-13). Cờ ảnh chờ hàm của Ngân.
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/pipeline/numbers.ts`: tách số và so với nguồn (dùng chung bước 3, bước 4); số viết bằng chữ tiếng Anh trong nguồn ("three") được tính; ngày dạng "08.12" được chấp nhận nếu từng phần có trong nguồn (F-B2-15); không dùng chữ số tiếng Việt vì "năm", "ba", "hai" dễ trùng nghĩa. `generateVariants.ts` chuyển sang dùng file này, thêm `sourceText` vào ngữ cảnh kiểm.
+  - Sửa `lib/checks/types.ts` (chỉ thêm): `CheckCategory` thêm `grounding`, `structure`, `voice`, `image`; `CheckFlag` thêm `detected_by` (code/gemini/image). Không đổi trường cũ.
+  - Sửa `lib/pipeline/brand.ts`: thêm `word_limits` và `banned_emojis` (NST: FB 60–120 chữ, IG dưới 60 chữ, không 🔥💯 hay emoji tiền — GIC_10 mục 3, GIC_07 F-B2-13).
+  - Thêm `lib/checks/draftChecks.ts` (code, thuần): từ cấm thương hiệu **mỗi từ một cờ** (block, `overridable=true`, giải thích nhắc bỏ qua phải ghi lý do — D34/D24); luật TC-2 còn lại (bỏ CNT-07 trùng từ đã chặn); quy cách Instagram (TC-2); số không có trong nguồn → `NUMBER_NOT_IN_SOURCES` block không bỏ qua được (F-B2-06, 07); tin nhắn/email chế độ Cập nhật thiếu ngày → info (A5 dòng 6); độ dài và emoji theo giọng thương hiệu → review (F-B2-13, 14). Đổi cờ cấu trúc bước 3 thành cờ có mức: bản cho tệp Chưa rõ (D22 lớp 4), ID bịa (RAG-TEST-09), bài mẫu làm bằng chứng, thiếu nguồn + ngày (D22 lớp 5) → block không bỏ qua được; mất `[Tên khách]` → block.
+  - Thêm `lib/checks/reviewDrafts.ts`: schema bước 4 theo GIC_01 §8, prompt (bản nháp, dữ kiện, brief bọc là DỮ LIỆU — RAG-TEST-07), gọi Gemini **1 lần cho cả bộ**. **Mức cờ và `overridable` do code quyết theo loại**, không theo Gemini (claim sai/khái quát hóa → block không bỏ qua được; mâu thuẫn nguồn → review; nhạy cảm → block/review; thiếu thông tin → review/info). Cờ trỏ tới bản không có bị bỏ. Gộp cờ: cấu trúc → code → ảnh → Gemini; bỏ cờ Gemini trùng cái code đã bắt (cùng từ cấm; claim mà mọi con số đã bị cờ số). Trả `blocking` (còn block → không gửi duyệt được) và `needs_review`.
+  - Thêm fixture `lib/checks/fixtures/a5_smart_plus.ts` (6 bản lỗi bảng A5) và `lib/checks/fixtures/b2_nst.ts` (F-B2-00…16 trừ F-B2-11), kèm câu trả lời Gemini giả lập cố định; `lib/checks/reviewDrafts.test.ts` (33 test).
+- Thay đổi "hợp đồng": `CheckFlag` thêm trường tùy chọn `detected_by` và 4 giá trị `category` mới — **Ngân cần biết khi dùng ở Bảng duyệt (C13)**; trường cũ không đổi.
+- Kết quả `npm run check` và `npm run build`: xanh (211 test + 2 lỗi đã biết của T9).
+- Cách tự kiểm theo "Xong khi":
+  - A5 / TC-CHK-01: bắt đủ 6 lỗi, đúng loại và mức (khái quát hóa 52% block; "đảm bảo" block; "3 loại" review; 32 hashtag block; ảnh PNG 9:16 block qua cờ ảnh giả lập; tin nhắn thiếu ngày info), không báo thêm cờ Chặn nào khác: đạt (Gemini giả lập).
+  - B2 / TC-CHK-02, TC-CHK-10: F-B2-00 (bản đã sửa, FB + IG) 0 Chặn; F-B2-01 đủ 5 Chặn tách riêng (cam kết, đẹp nhất, giảm 15%, cả tháng 12, hạ thấp studio khác); F-B2-15 0 Chặn: đạt (Gemini giả lập). F-B2-11 (tên studio thật) không làm: D18 cấm ghi tên thật vào test.
+  - TC-CHK-03 (từ cấm không dấu/hoa thường): dùng `findTerms` của TC-2, đã có test ở TC-2.
+  - RAG-TEST-09 (ID bịa) và D22 lớp 4, 5: đạt (test).
+  - D34: từ cấm workspace block + `overridable=true`, giải thích nhắc ghi lý do: đạt.
+  - Cờ Chặn còn mở → không gửi duyệt được: hàm trả `blocking=true`; chặn ở server là việc của Ngân (C13).
+- Phần chờ Ngân: lưu `Check` và khớp `CheckFlag` với bảng `Check` (Q-AG-3, khi C04 gộp); cờ ảnh từ hàm kiểm ảnh của Ngân (C09/C15) — hiện nhận qua `imageFlags`.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-13: đo tỷ lệ bắt thật của phần Gemini theo GIC_07 2.11 (F-B2-04, 05, 07b, 08, 09, 10 và A5 dòng 1, 3; chạy 3 lần) cần **3 lần gọi** bước 4 (mỗi lần kiểm cả bộ, ước ~0,01–0,02 USD/lần). Chạy được không? Cần thêm 1 script chạy tay (giấy 1.7 chỉ cho phép `scripts/chay-smart-plus.ts`).
