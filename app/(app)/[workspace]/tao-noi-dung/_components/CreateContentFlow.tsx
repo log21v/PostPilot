@@ -5,10 +5,15 @@ import { Badge, Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { normalizeDate } from "@/lib/sources/html";
 import type { StepError } from "@/lib/pipeline/errors";
+import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
 import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
-import { extractFactsAction, fetchSourceAction } from "../actions";
+import { assessSegmentsAction, extractFactsAction, fetchSourceAction } from "../actions";
 import { FactsReview } from "./FactsReview";
+import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+
+/** Chưa có đăng nhập (C05): nhãn tạm cho người sửa. */
+const CURRENT_EDITOR = "Bạn (chưa đăng nhập)";
 
 /** Nguồn đã nhập (C07). Chưa lưu DB: giữ trong bộ nhớ trang cho tới khi Ngân gộp C04. */
 interface SourceDraft {
@@ -122,6 +127,49 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setFactFlags([]);
     setSelectedFacts(new Set());
     setExtractError(null);
+    resetSegments();
+  }
+
+  // Bước 2 (C10): bảng tệp giữ trong bộ nhớ trang cho tới khi Ngân gộp C04.
+  const [isAssessing, startAssessing] = useTransition();
+  const [segmentRows, setSegmentRows] = useState<SegmentRow[] | null>(null);
+  const [segmentFlags, setSegmentFlags] = useState<SegmentFlag[]>([]);
+  const [assessError, setAssessError] = useState<StepError | null>(null);
+  const [expertDraft, setExpertDraft] = useState<string>("");
+  const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
+
+  function resetSegments() {
+    setSegmentRows(null);
+    setSegmentFlags([]);
+    setAssessError(null);
+  }
+
+  function runAssess() {
+    if (!facts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    setAssessError(null);
+    startAssessing(async () => {
+      const result = await assessSegmentsAction({ facts: chosen });
+      if (result.ok) {
+        setSegmentRows(result.segments);
+        setSegmentFlags(result.flags);
+      } else {
+        setAssessError(result);
+      }
+    });
+  }
+
+  function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
+    const stamp = { by: CURRENT_EDITOR, at: new Date().toISOString() };
+    setSegmentRows((prev) =>
+      prev ? prev.map((r) => (r.segment_id === segmentId ? { ...r, status, edited: stamp } : r)) : prev,
+    );
+  }
+
+  function handleSaveExpertNote() {
+    const text = expertDraft.trim();
+    if (!text) return;
+    setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
   function runExtract(src: SourceDraft) {
@@ -139,6 +187,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   function handleToggleFact(id: string) {
+    // Đổi ý đã chọn thì đánh giá tệp cũ không còn đúng.
+    resetSegments();
     setSelectedFacts((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -422,36 +472,54 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </Card>
       )}
 
-      <Card title="Gửi riêng cho nhóm nào?">
-        <div className="flex flex-col gap-3">
-          {data.customerGroups.map((group) => (
-            <div
-              key={group.id}
-              className="rounded-control border border-border bg-background p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-body font-semibold text-foreground">
-                  {group.name}
-                </p>
-                <Badge
-                  tone={group.tone}
-                  icon={group.tone === "ok" ? "✓" : "⏳"}
-                  label={group.status}
-                />
-              </div>
-              <p className="mt-2 text-caption text-muted-foreground">
-                {group.reason}
-              </p>
-              {group.expertReply && (
-                <div className="mt-3 rounded-control border border-state-waiting-border bg-state-waiting-bg px-4 py-3 text-caption text-state-waiting">
-                  <span className="font-semibold">Góp ý của người phụ trách: </span>
-                  {group.expertReply}
+      {mode === "news" && source ? (
+        facts && facts.length > 0 && (
+          <SegmentsReview
+            rows={segmentRows}
+            flags={segmentFlags}
+            isLoading={isAssessing}
+            error={assessError}
+            canAssess={selectedFacts.size > 0 && !isAssessing}
+            onAssess={runAssess}
+            onChangeStatus={handleChangeSegmentStatus}
+            expertDraft={expertDraft}
+            onExpertDraftChange={setExpertDraft}
+            expertNote={expertNote}
+            onSaveExpertNote={handleSaveExpertNote}
+          />
+        )
+      ) : (
+        <Card title="Gửi riêng cho nhóm nào?">
+          <div className="flex flex-col gap-3">
+            {data.customerGroups.map((group) => (
+              <div
+                key={group.id}
+                className="rounded-control border border-border bg-background p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-body font-semibold text-foreground">
+                    {group.name}
+                  </p>
+                  <Badge
+                    tone={group.tone}
+                    icon={group.tone === "ok" ? "✓" : "⏳"}
+                    label={group.status}
+                  />
                 </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </Card>
+                <p className="mt-2 text-caption text-muted-foreground">
+                  {group.reason}
+                </p>
+                {group.expertReply && (
+                  <div className="mt-3 rounded-control border border-state-waiting-border bg-state-waiting-bg px-4 py-3 text-caption text-state-waiting">
+                    <span className="font-semibold">Góp ý của người phụ trách: </span>
+                    {group.expertReply}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {submitted && (
         <Notice

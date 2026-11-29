@@ -33,6 +33,18 @@ export const ExtractFactsSchema = z.object({
 });
 
 export type Fact = Omit<z.infer<typeof RawFactSchema>, "id"> & { id: string };
+
+/** Kiểm danh sách dữ kiện màn hình gửi lên các bước sau (không tin dữ liệu từ trình duyệt). */
+export const FactListSchema = z
+  .array(
+    RawFactSchema.extend({
+      id: z.string().regex(/^F\d+$/),
+      statement_vi: z.string().min(1).max(2000),
+      quote: z.string().max(4000),
+      qualifiers: z.string().max(2000),
+    }),
+  )
+  .max(60);
 export interface ExtractFactsOutput {
   source: z.infer<typeof ExtractFactsSchema>["source"];
   facts: Fact[];
