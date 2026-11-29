@@ -103,6 +103,8 @@ export interface GenerateVariantsInput {
   brand: BrandProfileDraft;
   /** Nguồn công bố (chế độ Cập nhật). */
   source?: SourceInfo;
+  /** Văn bản nguồn đã làm sạch: số có trong nguồn (kể cả viết bằng chữ, ví dụ "three") không bị coi là bịa. */
+  sourceText?: string;
   /** Dữ kiện người dùng đã chọn ở bước 1. */
   facts: readonly Fact[];
   /** Bảng tệp người dùng đã xác nhận ở bước 2. */
@@ -360,5 +362,6 @@ export async function generateVariants(
     facts: input.facts,
     knowledge: input.knowledge,
     source: input.source,
+    sourceText: input.sourceText,
   });
 }

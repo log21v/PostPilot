@@ -221,6 +221,19 @@ describe("verifyVariants", () => {
     ]);
   });
 
+  it("số có trong nguồn dưới dạng chữ (\"three\") không bị coi là bịa; mâu thuẫn nguồn để bước 4 xét", async () => {
+    const bad = { ...GOOD[0], text: `${GOOD[0].text}
+Smart+ có 3 loại chiến dịch.` };
+    const noSource = await generateVariants(INPUT, {}, mockDeps({ variants: [bad, ...GOOD.slice(1)] }));
+    expect(noSource.flags.map((f) => f.code)).toEqual(["number_not_in_sources"]);
+    const withSource = await generateVariants(
+      { ...INPUT, sourceText: "Smart+ comes with three campaign objectives." },
+      {},
+      mockDeps({ variants: [bad, ...GOOD.slice(1)] }),
+    );
+    expect(withSource.flags).toEqual([]);
+  });
+
   it("bản không có evidence → cờ", () => {
     const bad = { ...GOOD[1], evidence: [] };
     const codes = verifyVariants([GOOD[0], bad, ...GOOD.slice(2)], ctx).flags.map((f) => f.code);
