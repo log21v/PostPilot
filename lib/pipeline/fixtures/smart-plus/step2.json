@@ -1,0 +1,102 @@
+{
+  "note": "Fixture T9: đầu ra THẬT của Gemini bước 2 trên dữ kiện step1.json. Không sửa tay.",
+  "run_date": "2026-11-29T18:09:09.410Z",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "LOW",
+  "duration_ms": 5716,
+  "usage": {
+    "promptTokens": 1698,
+    "outputTokens": 549,
+    "totalTokens": 2247
+  },
+  "segments_input": [
+    {
+      "id": "S1",
+      "name": "Người bán có website riêng",
+      "criteria": "Bán qua website/DTC, thường bán xuyên biên giới"
+    },
+    {
+      "id": "S2",
+      "name": "Người bán TikTok Shop",
+      "criteria": "Bán trực tiếp trên TikTok Shop"
+    },
+    {
+      "id": "S3",
+      "name": "Nhà phát hành game/app",
+      "criteria": "Cần lượt cài đặt và chuyển đổi trong app"
+    },
+    {
+      "id": "S4",
+      "name": "Doanh nghiệp dịch vụ",
+      "criteria": "Làm đẹp, giáo dục, du lịch, bất động sản…; cần khách hàng tiềm năng"
+    },
+    {
+      "id": "S5",
+      "name": "Agency đối tác (white-label)",
+      "criteria": "Chạy quảng cáo TikTok cho khách hàng của chính họ"
+    }
+  ],
+  "output": {
+    "segments": [
+      {
+        "segment_id": "S1",
+        "status": "applies",
+        "reason": "TikTok ra mắt Smart+ Web Campaigns và Smart+ Catalog Ads nhằm thúc đẩy lưu lượng truy cập và doanh số bán hàng trên trang web của nhà quảng cáo.",
+        "fact_ids": [
+          "F5",
+          "F6",
+          "F7"
+        ],
+        "conditions": [],
+        "open_questions": []
+      },
+      {
+        "segment_id": "S2",
+        "status": "applies",
+        "reason": "Giải pháp GMV Max được thiết kế dành riêng cho nhà bán hàng trên TikTok Shop giúp tự động hóa tạo chiến dịch và tối ưu hóa lưu lượng.",
+        "fact_ids": [
+          "F11",
+          "F12",
+          "F13"
+        ],
+        "conditions": [],
+        "open_questions": []
+      },
+      {
+        "segment_id": "S3",
+        "status": "applies",
+        "reason": "Giải pháp Smart+ App Campaigns thúc đẩy lượt cài đặt ứng dụng và chuyển đổi cho các nhà quảng cáo app.",
+        "fact_ids": [
+          "F8"
+        ],
+        "conditions": [],
+        "open_questions": []
+      },
+      {
+        "segment_id": "S4",
+        "status": "applies",
+        "reason": "Giải pháp Smart+ Lead Generation Campaigns phục vụ việc biến đối tượng tương tác thành khách hàng tiềm năng có giá trị cao.",
+        "fact_ids": [
+          "F9"
+        ],
+        "conditions": [],
+        "open_questions": []
+      },
+      {
+        "segment_id": "S5",
+        "status": "unclear",
+        "reason": "Dữ kiện cung cấp các giải pháp quảng cáo tự động và đo lường mới cho nhà quảng cáo, nhưng không đề cập cụ thể mô hình agency đối tác (white-label). Suy luận: Agency có thể sử dụng các công cụ này cho khách hàng của mình, nhưng không có thông tin chi tiết về chính sách hoặc tính năng dành riêng cho agency.",
+        "fact_ids": [
+          "F2",
+          "F4",
+          "F17"
+        ],
+        "conditions": [],
+        "open_questions": [
+          "Các công cụ Smart+, GMV Max và Conversion Lift Studies có hỗ trợ phân quyền và quản lý tài khoản theo mô hình Agency/White-label hay không?"
+        ]
+      }
+    ]
+  },
+  "flags": []
+}

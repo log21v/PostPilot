@@ -230,3 +230,20 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - **Vấn đề còn lại (độ phủ):** lần 4 có 10 dữ kiện, phần lớn là số liệu; **thiếu các dữ kiện sản phẩm** của bảng A2: F1/F2 (Smart+ tự động hóa nhắm mục tiêu, giá thầu, creative; dùng TikTok Symphony), F4–F7 (Web, Catalog, App, Lead Generation), F9 (Advertising Week). Lần 3 có các dữ kiện này nhưng gộp 4 loại chiến dịch vào 1 dữ kiện. Bước 2 cần F4–F7 để xếp S1, S3, S4, nên **chưa chạy bước 2** (chạy bây giờ gần chắc S3, S4 ra "Chưa rõ", tốn tiền vô ích). Đề xuất: thêm chỉ dẫn "mỗi sản phẩm/loại chiến dịch là một dữ kiện riêng, không chỉ số liệu", chạy bước 1 thêm **1 lần**, rồi bước 2 **1 lần**. Chờ Thùy/Long đồng ý chi thêm 2 lần gọi.
 - TC-FACT-01: một phần (quote 100% khớp; số dữ kiện 10 nhưng thiếu dữ kiện sản phẩm). TC-FACT-02: đạt. TC-FACT-05: đạt (statement_vi tiếng Việt, quote tiếng Anh). TC-FACT-09: đạt (có token thật). TC-FACT-03 (cờ "three vs bốn loại"): làm ở T7.
 - `git diff` không có khóa; fixture chỉ có văn bản bài công khai và đầu ra Gemini.
+
+## T9 bổ sung — Chạy lại bước 1 (đủ dữ kiện sản phẩm) và bước 2 — 30/11/2026 (giờ VN)
+- Nhánh: feat/t9-smart-plus-fixture (PR #12) · Thùy đồng ý chi thêm 2 lần gọi.
+- Sửa `extractFacts.ts`: thêm chỉ dẫn "trích đủ, không chỉ số liệu: mỗi sản phẩm, tính năng, loại chiến dịch, ngày/sự kiện công bố là một dữ kiện riêng; nguồn liệt kê nhiều mục thì mỗi mục một dữ kiện".
+
+| Lần | Bước | Mức | Dữ kiện / tệp | Cờ | Thời gian | Token vào / ra / suy nghĩ | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|---|
+| 5 | 1 | LOW | 20 dữ kiện | 0 | 23,1 s | 2.162 / 2.910 / 0 | ~0,0125 |
+| 6 | 2 | LOW | S1–S5 | 0 | 5,7 s | 1.698 / 549 / 0 | ~0,0033 |
+
+- **Bước 1 (lần 5) đạt A2:** có đủ dữ kiện của bảng A2 (Smart+ tự động hóa + TikTok Symphony; Web, Catalog, App, Lead Generation mỗi loại một dữ kiện; GMV Max; Advertising Week); ROAS 52% "Nhà quảng cáo dùng Smart+ Web Campaigns tối ưu theo giá trị; Nguồn: Dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024"; GMV 30% "Thử nghiệm ban đầu với nhà bán hàng TikTok Shop; Nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024"; 0 cờ trích dẫn. Có thêm dữ kiện ngoài bảng A2 (1 tỷ người dùng, 61%, 79%, 73%, 25%, CLS, PETs, Out of Phone), đều có trích dẫn đúng. Fixture `step1.json` là lần 5.
+- **Bước 2 (lần 6) so bảng A3:** S1 Áp dụng ✓; S3 Áp dụng (App) ✓; S4 Áp dụng (Lead Gen) ✓; S5 Chưa rõ + câu hỏi mở về agency ✓; mọi `fact_ids` có thật ✓. **Sai:** S2 ra "Áp dụng" thay vì "Áp dụng sản phẩm khác" (GMV Max); S1 nhắc Catalog Ads nhưng không ghi "Suy luận" (TC-SEG-03). Fixture `step2.json`; 2 điểm sai ghi thành test `it.fails` để thấy rõ, không làm đỏ check.
+- Nguyên nhân S2: bước 2 chỉ nhận danh sách dữ kiện, không biết sản phẩm chính của cập nhật là Smart+, nên GMV Max (cùng bài) bị coi là cùng sản phẩm. **Đề xuất (chưa làm, chưa chạy):** truyền tiêu đề nguồn / sản phẩm chính vào prompt bước 2, định nghĩa rõ `other_product` = tệp chỉ hợp với sản phẩm khác sản phẩm chính; nhắc ghi "Suy luận:" khi gợi ý sản phẩm mà nguồn không gắn với tệp đó. Cần 1 lần gọi để kiểm. Hỏi Long ở Q-AG-10.
+- Tổng T9: **6 lần gọi** (bước 1: 5, bước 2: 1), ~0,048 USD.
+- `npm run check` và `npm run build`: xanh.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-10: cho sửa prompt bước 2 như đề xuất trên và chạy lại bước 2 **1 lần** (~0,004 USD) để S2 ra "Áp dụng sản phẩm khác" không? Trong lúc chờ, T6 dùng fixture hiện tại; bảng tệp trên màn hình vẫn cho người dùng sửa S2 tay (đúng luồng A3).

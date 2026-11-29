@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
 
+import { verifySegments, type SegmentAssessment } from "../assessSegments";
 import { verifyFacts, type Fact } from "../extractFacts";
+import { DEMO_SEGMENTS } from "../segments";
 
 interface Step1Fixture {
   thinking_level: string;
@@ -56,9 +58,54 @@ describe("fixture Smart+ bước 1 (TC-FACT-01, 02, 05)", () => {
     expect(byQuote("52% improvement")?.quote).toMatch(/return on ad spend/);
   });
 
+  it("đủ dữ kiện sản phẩm của bảng A2: mỗi loại chiến dịch Smart+ một dữ kiện, có GMV Max, có Advertising Week", () => {
+    for (const name of ["Smart+ Web Campaigns -", "Smart+ Catalog Ads -", "Smart+ App Campaigns -", "Smart+ Lead Generation Campaigns -"]) {
+      expect(byQuote(name), name).toBeDefined();
+    }
+    expect(byQuote("GMV Max automates")).toBeDefined();
+    expect(byQuote("Advertising Week")).toBeDefined();
+  });
+
   it("ghép được chú thích (2) và (3) với nguồn số liệu", () => {
     const notes = Object.fromEntries(fixture.source.footnotes.map((n) => [n.marker, n.note]));
     expect(notes[2]).toMatch(/Ads Manager Internal Data, Aug - Sept 2024/);
     expect(notes[3]).toMatch(/Shop Ads Internal Data, Aug 2024/);
+  });
+});
+
+interface Step2Fixture {
+  thinking_level: string;
+  output: { segments: SegmentAssessment[] };
+}
+
+const fixture2 = JSON.parse(
+  readFileSync(path.join(__dirname, "smart-plus", "step2.json"), "utf8"),
+) as Step2Fixture;
+const seg = (id: string) => fixture2.output.segments.find((s) => s.segment_id === id);
+
+describe("fixture Smart+ bước 2 (TC-SEG-01, 02, 03)", () => {
+  it("chạy ở mức LOW (D31), đủ S1–S5, mọi fact_ids có thật (0 cờ)", () => {
+    expect(fixture2.thinking_level).toBe("LOW");
+    const checked = verifySegments(fixture2.output.segments, facts, DEMO_SEGMENTS);
+    expect(checked.flags).toEqual([]);
+    expect(checked.segments.map((s) => s.segment_id)).toEqual(["S1", "S2", "S3", "S4", "S5"]);
+  });
+
+  it("S1, S3, S4 Áp dụng; S5 Chưa rõ kèm câu hỏi mở", () => {
+    expect(seg("S1")?.status).toBe("applies");
+    expect(seg("S3")?.status).toBe("applies");
+    expect(seg("S4")?.status).toBe("applies");
+    expect(seg("S5")?.status).toBe("unclear");
+    expect(seg("S5")?.open_questions.length).toBeGreaterThan(0);
+  });
+
+  // ĐANG SAI ở fixture hiện tại (ghi trong báo cáo T9): bước 2 chưa được cho biết sản phẩm chính là Smart+,
+  // nên GMV Max bị xếp "applies". Khi sửa prompt và chạy lại, bỏ `.fails`.
+  it.fails("S2 là Áp dụng sản phẩm khác (GMV Max), theo bảng A3", () => {
+    expect(seg("S2")?.status).toBe("other_product");
+  });
+
+  it.fails("S1 nhắc Catalog Ads thì ghi rõ là suy luận (TC-SEG-03)", () => {
+    expect(seg("S1")?.reason).toMatch(/Suy luận/);
   });
 });
