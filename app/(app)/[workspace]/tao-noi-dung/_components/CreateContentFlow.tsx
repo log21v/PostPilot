@@ -1,15 +1,26 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { useParams } from "next/navigation";
 import { Badge, Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
+import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { StepError } from "@/lib/pipeline/errors";
+import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
+import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
 import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
-import { assessSegmentsAction, extractFactsAction, fetchSourceAction } from "../actions";
+import {
+  assessSegmentsAction,
+  extractFactsAction,
+  fetchSourceAction,
+  generateVariantsAction,
+  reviewDraftsAction,
+} from "../actions";
+import { DraftsReview } from "./DraftsReview";
 import { FactsReview } from "./FactsReview";
 import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
 
@@ -44,6 +55,8 @@ interface CreateContentFlowProps {
 }
 
 export function CreateContentFlow({ data }: CreateContentFlowProps) {
+  const params = useParams<{ workspace: string }>();
+  const workspace = typeof params?.workspace === "string" ? params.workspace : "";
   const [step, setStep] = useState<1 | 2>(1);
   const [mode, setMode] = useState<CreateMode>(data.defaultMode);
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
@@ -154,6 +167,89 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSegmentRows(null);
     setSegmentFlags([]);
     setAssessError(null);
+    resetDrafts();
+  }
+
+  // Bước 3 + 4 (T13): bản nháp và cờ giữ trong bộ nhớ trang (chưa lưu Variant, Check — chờ C04).
+  const [isWriting, startWriting] = useTransition();
+  const [isChecking, startChecking] = useTransition();
+  const [drafts, setDrafts] = useState<VariantDraft[] | null>(null);
+  const [draftFlags, setDraftFlags] = useState<VariantFlag[]>([]);
+  const [matrix, setMatrix] = useState<VariantMatrix | null>(null);
+  const [writeError, setWriteError] = useState<StepError | null>(null);
+  const [reviews, setReviews] = useState<DraftReview[] | null>(null);
+  const [reviewError, setReviewError] = useState<StepError | null>(null);
+  const writeRun = useRef(0);
+
+  /** Đổi dữ kiện, bảng tệp hay góp ý thì bản nháp cũ không còn đúng. */
+  function resetDrafts() {
+    writeRun.current += 1;
+    setDrafts(null);
+    setDraftFlags([]);
+    setMatrix(null);
+    setWriteError(null);
+    setReviews(null);
+    setReviewError(null);
+  }
+
+  function chosenFacts(): Fact[] {
+    return (facts ?? []).filter((f) => selectedFacts.has(f.id));
+  }
+
+  function sourceInfo() {
+    return {
+      title: source?.title ?? "",
+      publisher: source?.publisher ?? "",
+      published_date: source?.published_date ?? "",
+      url: source?.url ?? "",
+    };
+  }
+
+  function runReview(list: VariantDraft[], flags: VariantFlag[], run: number) {
+    setReviewError(null);
+    startChecking(async () => {
+      const result = await reviewDraftsAction({
+        workspace,
+        facts: chosenFacts(),
+        source: sourceInfo(),
+        sourceText: source?.text ?? "",
+        variants: list,
+        variantFlags: flags,
+      });
+      if (run !== writeRun.current) return;
+      if (result.ok) setReviews(result.reviews);
+      else setReviewError(result);
+    });
+  }
+
+  function runWrite() {
+    const run = ++writeRun.current;
+    setDrafts(null);
+    setReviews(null);
+    setWriteError(null);
+    setReviewError(null);
+    startWriting(async () => {
+      const result = await generateVariantsAction({
+        workspace,
+        facts: chosenFacts(),
+        // Bảng tệp người dùng đã xác nhận (kể cả trạng thái đã sửa); server bỏ trường thừa khi kiểm bằng zod.
+        segments: segmentRows ?? [],
+        channels: (["facebook", "instagram"] as const).filter((c) => channels[c]),
+        source: sourceInfo(),
+        sourceText: source?.text ?? "",
+        expertNote: expertNote?.text,
+      });
+      if (run !== writeRun.current) return;
+      if (!result.ok) {
+        setWriteError(result);
+        return;
+      }
+      setDrafts(result.variants);
+      setDraftFlags(result.flags);
+      setMatrix(result.matrix);
+      // Bước 4 là một lần gọi riêng (mỗi bước có thể chờ lâu; gộp chung có thể vượt maxDuration của trang).
+      runReview(result.variants, result.flags, run);
+    });
   }
 
   function runAssess() {
@@ -174,6 +270,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
+    resetDrafts();
     const stamp = { by: CURRENT_EDITOR, at: new Date().toISOString() };
     setSegmentRows((prev) =>
       prev ? prev.map((r) => (r.segment_id === segmentId ? { ...r, status, edited: stamp } : r)) : prev,
@@ -183,6 +280,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   function handleSaveExpertNote() {
     const text = expertDraft.trim();
     if (!text) return;
+    resetDrafts();
     setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
@@ -229,7 +327,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStep(1);
   }
 
+  /** Chế độ Báo tin mới có nguồn thật → luồng thật (T13); chế độ khác giữ luồng mẫu. */
+  const isRealFlow = mode === "news" && !!source;
+  /** Luồng thật chỉ viết được khi đã có dữ kiện và chọn ít nhất 1 ý; chưa đủ thì khóa nút, không rơi về thông báo mẫu. */
+  const canWriteReal = isRealFlow && !!facts && selectedFacts.size > 0;
+
   function handleConfirmWrite() {
+    if (isRealFlow) {
+      if (canWriteReal) runWrite();
+      return;
+    }
     setSubmitted(true);
   }
 
@@ -539,6 +646,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </Card>
       )}
 
+      {canWriteReal && (drafts || isWriting || writeError) && (
+        <DraftsReview
+          drafts={drafts}
+          draftFlags={draftFlags}
+          matrix={matrix}
+          isWriting={isWriting}
+          writeError={writeError}
+          onRetryWrite={runWrite}
+          reviews={reviews}
+          isChecking={isChecking}
+          reviewError={reviewError}
+          onRetryReview={() => drafts && runReview(drafts, draftFlags, writeRun.current)}
+          onShowManual={() => setShowManual(true)}
+          showManual={showManual}
+        />
+      )}
+
       {submitted && (
         <Notice
           tone="ok"
@@ -551,8 +675,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         <Button variant="secondary" onClick={handleBack}>
           Quay lại
         </Button>
-        <Button variant="primary" onClick={handleConfirmWrite}>
-          Đúng rồi, viết bài
+        <Button
+          variant="primary"
+          onClick={handleConfirmWrite}
+          disabled={isWriting || isChecking || isExtracting || isAssessing || (isRealFlow && !canWriteReal)}
+        >
+          {isWriting ? "Đang viết bài…" : isChecking ? "Đang kiểm tra…" : drafts ? "Viết lại" : "Đúng rồi, viết bài"}
         </Button>
       </div>
     </div>
