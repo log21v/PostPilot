@@ -327,11 +327,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStep(1);
   }
 
-  /** Chế độ Báo tin mới có nguồn thật → viết bài thật (T13); chế độ khác giữ luồng mẫu. */
-  const canWriteReal = mode === "news" && !!source && !!facts && selectedFacts.size > 0;
+  /** Chế độ Báo tin mới có nguồn thật → luồng thật (T13); chế độ khác giữ luồng mẫu. */
+  const isRealFlow = mode === "news" && !!source;
+  /** Luồng thật chỉ viết được khi đã có dữ kiện và chọn ít nhất 1 ý; chưa đủ thì khóa nút, không rơi về thông báo mẫu. */
+  const canWriteReal = isRealFlow && !!facts && selectedFacts.size > 0;
 
   function handleConfirmWrite() {
-    if (canWriteReal) return runWrite();
+    if (isRealFlow) {
+      if (canWriteReal) runWrite();
+      return;
+    }
     setSubmitted(true);
   }
 
@@ -670,7 +675,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         <Button variant="secondary" onClick={handleBack}>
           Quay lại
         </Button>
-        <Button variant="primary" onClick={handleConfirmWrite} disabled={isWriting || isChecking || isExtracting || isAssessing}>
+        <Button
+          variant="primary"
+          onClick={handleConfirmWrite}
+          disabled={isWriting || isChecking || isExtracting || isAssessing || (isRealFlow && !canWriteReal)}
+        >
           {isWriting ? "Đang viết bài…" : isChecking ? "Đang kiểm tra…" : drafts ? "Viết lại" : "Đúng rồi, viết bài"}
         </Button>
       </div>

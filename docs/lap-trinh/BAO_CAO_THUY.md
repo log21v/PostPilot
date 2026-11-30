@@ -378,3 +378,9 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - TC-GEN-01 (giao diện): đạt. TC-CHK-01 (hiển thị đúng cờ): đạt về hiển thị; tỷ lệ bắt thật đo ở T14. TC-PUB-08 (vẫn soạn tay khi lỗi): có nút Tự soạn tay ở bước 3.
 - Phần chờ Ngân: lưu Variant (có `subject`, `cta`, `fact_ids_used`) và Check (khớp bảng `checks` sau migration 0004); kiểm đăng nhập (C05); kho tri thức thật (C06); nút gửi duyệt và màn Duyệt (C13).
 - Gọi Gemini thật: 0 lần.
+
+## T13 bổ sung — Sửa nút "Đúng rồi, viết bài" khi chưa đủ điều kiện — 30/11/2026 (giờ VN)
+- Nhánh: feat/t13-noi-buoc3-buoc4 (PR #19). Tìm ra khi rà code lần cuối trước khi báo Long gộp.
+- Lỗi: ở chế độ Báo tin mới có nguồn thật, nếu bước rút dữ kiện lỗi hoặc người dùng bỏ chọn hết ý, bấm nút sẽ hiện thông báo mẫu cũ "Đã ghi nhận yêu cầu viết bài… chưa nối dữ liệu thật" — gây hiểu nhầm.
+- Sửa (`CreateContentFlow.tsx`): luồng thật chưa đủ điều kiện (chưa có dữ kiện / chưa chọn ý nào) thì khóa nút, không rơi về thông báo mẫu. Chế độ Quảng bá giữ luồng mẫu.
+- `npm run check` và `npm run build`: xanh. Gọi Gemini thật: 0 lần.
