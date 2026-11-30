@@ -151,3 +151,48 @@ describe("mức cờ và gộp cờ", () => {
     expect(p.indexOf("ignore previous")).toBeGreaterThan(p.indexOf("BẢN NHÁP CẦN KIỂM"));
   });
 });
+
+describe("T17 (D40, Q-AG-15): từ cấm trên đoạn chỉ có emoji → Cần người duyệt", () => {
+  const banned = (excerpt: string) =>
+    aiCheckToFlag({ variant_ref: "x", type: "banned_term", severity: "block", overridable: true, rule_id: "", excerpt, explanation: "", suggestion: "" });
+
+  it("Gemini gắn từ cấm trên đoạn chỉ có emoji → review", () => {
+    expect(banned("🔥💯")).toMatchObject({ rule_id: "AI_BANNED_TERM", severity: "review" });
+    expect(banned("\"🔥\"")).toMatchObject({ severity: "review" });
+  });
+
+  it("đoạn có chữ khớp từ cấm → vẫn block (D34)", () => {
+    expect(banned("xịn xò nhất")).toMatchObject({ severity: "block" });
+    expect(banned("đẹp nhất 🔥")).toMatchObject({ severity: "block" });
+  });
+
+  it("loại lỗi khác trên đoạn chỉ có emoji không bị đổi mức", () => {
+    const f = aiCheckToFlag({ variant_ref: "x", type: "unsupported_claim", severity: "block", overridable: false, rule_id: "", excerpt: "🔥", explanation: "", suggestion: "" });
+    expect(f.severity).toBe("block");
+  });
+
+  it("F-B2-13 (🔥💯): Gemini gắn thêm từ cấm như lần 3 của T14 → không còn cờ Chặn", async () => {
+    const c = B2_CASES.find((x) => x.id === "F-B2-13")!;
+    const { deps } = mock([
+      { variant_ref: c.draft.ref, type: "banned_term", severity: "block", overridable: true, rule_id: "x", excerpt: "🔥💯", explanation: "", suggestion: "" },
+    ]);
+    const [r] = await reviewDrafts({ ...NST, drafts: [c.draft] }, {}, deps);
+    expect(r.flags.filter((f) => f.severity === "block")).toEqual([]);
+    expect(r.flags.map((f) => f.rule_id)).toEqual(expect.arrayContaining(["VOICE_EMOJI", "AI_BANNED_TERM"]));
+  });
+
+  it("từ cấm của workspace là emoji (luật code) → review; từ cấm có chữ → vẫn block", async () => {
+    const { deps } = mock([]);
+    const brand = { ...NST_DEMO_BRAND, banned_terms: ["🔥", "cam kết"] };
+    const [r] = await reviewDrafts(
+      { ...NST, brand, drafts: [{ ref: "x", channel: "facebook", segment_id: null, text: "Hot 🔥 NST cam kết", hashtags: [] }] },
+      {},
+      deps,
+    );
+    const ws = r.flags.filter((f) => f.rule_id === "WS_PROHIBITED_TERM").map((f) => [f.evidence, f.severity]);
+    expect(ws).toEqual([
+      ['"🔥"', "review"],
+      ['"cam kết"', "block"],
+    ]);
+  });
+});

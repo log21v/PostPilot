@@ -7,7 +7,7 @@ import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
 import { checkInstagramCaption } from "./platform";
-import { findTerms } from "./text";
+import { findTerms, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
 
 /** Một bản cần kiểm. `ref` dạng "facebook:public", "email:S1" (khớp slotRef). */
@@ -63,7 +63,8 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     flags.push({
       rule_id: "WS_PROHIBITED_TERM",
       category: "content",
-      severity: "block",
+      // D34: block, bỏ qua được kèm lý do. T17 (D40): từ cấm chỉ là emoji → Cần người duyệt.
+      severity: isEmojiOnly(term) ? "review" : "block",
       evidence: `"${term}"`,
       explanation: "Có từ/cụm mà thương hiệu đã cấm dùng. Người duyệt chỉ được bỏ qua kèm lý do (lưu nhật ký).",
       suggestion: "Bỏ hoặc thay bằng cách diễn đạt khác theo brand guide.",

@@ -12,7 +12,7 @@ import { callGeminiJson, type GeminiDeps } from "@/lib/pipeline/gemini";
 import { formatDateVi, type SourceInfo, type VariantFlag } from "@/lib/pipeline/generateVariants";
 import { collectAllowedNumbers, extractNumbers } from "@/lib/pipeline/numbers";
 import { codeChecks, fullText, variantFlagToCheck, type DraftToCheck } from "./draftChecks";
-import { foldVietnamese } from "./text";
+import { foldVietnamese, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
 
 /** Loại lỗi bước 4 theo GIC_01 §8. */
@@ -85,10 +85,12 @@ const AI_POLICY: Record<
 
 export function aiCheckToFlag(c: AiCheck): CheckFlag {
   const p = AI_POLICY[c.type];
+  // T17 (D40): "từ cấm" mà đoạn bị bắt chỉ có emoji (không có chữ) → Cần người duyệt, không Chặn.
+  const emojiOnlyBanned = c.type === "banned_term" && isEmojiOnly(c.excerpt);
   return {
     rule_id: p.rule_id,
     category: p.category,
-    severity: p.allowed.includes(c.severity) ? c.severity : p.allowed[0],
+    severity: emojiOnlyBanned ? "review" : p.allowed.includes(c.severity) ? c.severity : p.allowed[0],
     evidence: c.excerpt,
     explanation: c.explanation,
     suggestion: c.suggestion,

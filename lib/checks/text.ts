@@ -50,3 +50,12 @@ export function maskValue(value: string): string {
   if (value.length <= 4) return "*".repeat(value.length);
   return value.slice(0, 2) + "*".repeat(value.length - 4) + value.slice(-2);
 }
+
+/**
+ * T17 (D40, Q-AG-15): đoạn chỉ gồm emoji/ký hiệu, không có chữ hay số (bỏ qua dấu nháy, khoảng trắng, dấu câu).
+ * Dùng để hạ cờ "từ cấm" trên đoạn như vậy từ Chặn xuống Cần người duyệt, tránh chặn nhầm.
+ */
+export function isEmojiOnly(text: string): boolean {
+  const core = text.replace(/[\s"'“”‘’.,;:!?()[\]{}\-–—]/g, "");
+  return core.length > 0 && /\p{Extended_Pictographic}/u.test(core) && !/[\p{L}\p{N}]/u.test(core);
+}
