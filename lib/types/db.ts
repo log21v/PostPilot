@@ -1,5 +1,5 @@
 // Người giữ: Ngân (C04), dùng chung với Thùy (hợp đồng schema DB — sửa phải báo nhau).
-// Khớp 1:1 với supabase/migrations/0001_core_schema.sql và 0002_rag_knowledge.sql.
+// Schema DB: migrations 0001–0004.
 
 /** 8 trạng thái chuẩn theo GIC_01 §8 (không thêm "Đang kiểm"). */
 export type ContentStatus =
@@ -20,7 +20,7 @@ export type MembershipRole = "editor" | "reviewer" | "specialist" | "admin";
 /** Mức cờ kiểm tra theo D24: block chặn gửi duyệt, review chặn đăng, info không chặn. */
 export type CheckSeverity = "block" | "review" | "info";
 
-export type CheckCategory = "platform_spec" | "content";
+export type CheckCategory = "platform_spec" | "content" | "grounding" | "structure" | "voice" | "image";
 
 export type ChannelType = "facebook" | "instagram";
 
@@ -29,7 +29,8 @@ export type VariantChannel = ChannelType | "email" | "message";
 export type SourceType = "url" | "text" | "idea";
 
 export type SegmentAssessmentStatus =
-  | "applicable"
+  | "applies"
+  | "not_applicable"
   | "conditional"
   | "other_product"
   | "unclear";
@@ -82,6 +83,7 @@ export interface BrandProfile {
 }
 
 export interface AudienceSegment {
+  code: string;
   id: string;
   workspace_id: string;
   name: string;
@@ -107,6 +109,9 @@ export interface Source {
   id: string;
   workspace_id: string;
   type: SourceType;
+  title: string;
+  publisher: string;
+  published_date: string | null;
   url: string | null;
   raw_text: string;
   cleaned_text: string;
@@ -119,6 +124,8 @@ export interface Fact {
   workspace_id: string;
   source_id: string;
   fact_code: string;
+  type: "product" | "metric" | "condition" | "date" | "availability" | "other";
+  qualifiers: string;
   claim: string;
   quote: string;
   confidence: string;
@@ -131,6 +138,11 @@ export interface SegmentAssessment {
   source_id: string;
   segment_id: string;
   status: SegmentAssessmentStatus;
+  conditions: string[];
+  open_questions: string[];
+  updated_by: string | null;
+  specialist_note_by: string | null;
+  specialist_note_at: string | null;
   reason: string;
   evidence_fact_ids: string[];
   specialist_note: string | null;
@@ -181,6 +193,9 @@ export interface Variant {
   segment_id: string | null;
   version: number;
   body: string;
+  subject: string;
+  cta: string;
+  fact_ids_used: string[];
   hashtags: string[];
   asset_ids: string[];
   evidence: VariantEvidence[];
@@ -197,6 +212,7 @@ export interface Check {
   variant_id: string;
   rule_id: string;
   category: CheckCategory;
+  detected_by: "code" | "gemini" | "image" | null;
   severity: CheckSeverity;
   evidence: string;
   explanation: string;
