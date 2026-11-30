@@ -421,3 +421,8 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 6 lần, ~0,048 USD. **Tổng chi phí thử theo D37 hôm nay (T11, T12, T14): ~0,078 USD** (< 0,15 USD).
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-15: cờ `banned_term` do Gemini gắn hiện luôn là Chặn. Đề xuất: nếu đoạn bị cờ chỉ có emoji/ký hiệu (không có chữ) thì hạ xuống "Cần người duyệt", vì emoji cấm đã có luật code VOICE_EMOJI ở mức đó (GIC_07 F-B2-13 ghi "Cảnh báo"). Sửa nhỏ trong `aiCheckToFlag`, không cần gọi Gemini thêm. Long đồng ý không?
+## T13 bổ sung — Sửa nút "Đúng rồi, viết bài" khi chưa đủ điều kiện — 30/11/2026 (giờ VN)
+- Nhánh: feat/t13-noi-buoc3-buoc4 (PR #19). Tìm ra khi rà code lần cuối trước khi báo Long gộp.
+- Lỗi: ở chế độ Báo tin mới có nguồn thật, nếu bước rút dữ kiện lỗi hoặc người dùng bỏ chọn hết ý, bấm nút sẽ hiện thông báo mẫu cũ "Đã ghi nhận yêu cầu viết bài… chưa nối dữ liệu thật" — gây hiểu nhầm.
+- Sửa (`CreateContentFlow.tsx`): luồng thật chưa đủ điều kiện (chưa có dữ kiện / chưa chọn ý nào) thì khóa nút, không rơi về thông báo mẫu. Chế độ Quảng bá giữ luồng mẫu.
+- `npm run check` và `npm run build`: xanh. Gọi Gemini thật: 0 lần.
