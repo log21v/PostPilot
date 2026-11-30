@@ -162,7 +162,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const run = ++assessRun.current;
     setAssessError(null);
     startAssessing(async () => {
-      const result = await assessSegmentsAction({ facts: chosen });
+      const result = await assessSegmentsAction({ facts: chosen, source: { title: source?.title, url: source?.url } });
       if (run !== assessRun.current) return;
       if (result.ok) {
         setSegmentRows(result.segments);
