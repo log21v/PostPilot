@@ -1,0 +1,84 @@
+{
+  "note": "Fixture T12: đầu ra THẬT của Gemini bước 3 (Nắng Sân Trường Studio chế độ Chiến dịch). Không sửa tay.",
+  "run_date": "2026-11-30T08:29:26.017Z",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "LOW",
+  "duration_ms": 7875,
+  "usage": {
+    "promptTokens": 1803,
+    "outputTokens": 828,
+    "totalTokens": 2631
+  },
+  "mode": "campaign",
+  "slots": [
+    {
+      "channel": "facebook",
+      "segment_id": null
+    },
+    {
+      "channel": "instagram",
+      "segment_id": null
+    }
+  ],
+  "knowledge_chunk_ids": [
+    "nst-brief-b1",
+    "nst-guide-1",
+    "nst-sample-2",
+    "nst-sample-1"
+  ],
+  "output": {
+    "variants": [
+      {
+        "channel": "facebook",
+        "segment_id": null,
+        "subject": "",
+        "text": "Thanh xuân dưới mái trường luôn đọng lại những nụ cười rạng rỡ nhất. 🌿 Lớp mình đặt cọc từ 08/12/2026 đến 21/12/2026 sẽ được giảm 10% gói chụp concept lớp và tặng 1 video highlight 60 giây. Ưu đãi áp dụng cho lịch chụp từ 05/01/2027 đến 31/05/2027 với sĩ số từ 25 bạn, không cộng dồn ưu đãi khác. Để đăng ký, các bạn chỉ cần nhắn tin Page và gửi tên lớp kèm ngày dự kiến. ✨ Nhắn tin cho NST để giữ lịch chụp cho lớp mình nhé. 📷",
+        "hashtags": [
+          "#NangSanTruongStudio",
+          "#KyYeuDaNang",
+          "#KyYeu2027"
+        ],
+        "cta": "Nhắn tin cho NST để giữ lịch chụp cho lớp mình nhé.",
+        "fact_ids_used": [],
+        "evidence": [
+          {
+            "claim": "Lớp đặt cọc từ 08/12/2026 đến 21/12/2026 được giảm 10% gói chụp concept lớp và tặng 1 video highlight 60 giây.",
+            "fact_id": null,
+            "chunk_id": "nst-brief-b1"
+          },
+          {
+            "claim": "Áp dụng cho lịch chụp từ 05/01/2027 đến 31/05/2027, lớp từ 25 bạn, không cộng dồn ưu đãi khác.",
+            "fact_id": null,
+            "chunk_id": "nst-brief-b1"
+          },
+          {
+            "claim": "Đăng ký bằng cách nhắn tin Page, gửi tên lớp + ngày dự kiến.",
+            "fact_id": null,
+            "chunk_id": "nst-brief-b1"
+          }
+        ]
+      },
+      {
+        "channel": "instagram",
+        "segment_id": null,
+        "subject": "",
+        "text": "Khoảnh khắc thanh xuân rực rỡ chỉ đến một lần trong đời. 🌿 Đặt cọc từ 08/12 đến 21/12/2026 nhận ngay ưu đãi 10% concept lớp và tặng video highlight 60 giây (lớp từ 25 bạn, chụp 05/01 - 31/05/2027). ✨ Nhắn tin cho NST để giữ lịch chụp cho lớp mình nhé. 📷",
+        "hashtags": [
+          "#NangSanTruongStudio",
+          "#KyYeuDaNang",
+          "#KyYeu2027"
+        ],
+        "cta": "Nhắn tin cho NST để giữ lịch chụp cho lớp mình nhé.",
+        "fact_ids_used": [],
+        "evidence": [
+          {
+            "claim": "Đặt cọc từ 08/12 đến 21/12/2026 nhận ngay ưu đãi 10% concept lớp và tặng video highlight 60 giây, lớp từ 25 bạn, chụp 05/01 - 31/05/2027.",
+            "fact_id": null,
+            "chunk_id": "nst-brief-b1"
+          }
+        ]
+      }
+    ]
+  },
+  "flags": []
+}

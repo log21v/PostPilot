@@ -8,16 +8,25 @@
 //       → như trên nhưng ở mức mặc định (chỉ dùng khi LOW làm mất điều kiện, D31), ghi step1-mac-dinh.json
 //   npx tsx --conditions=react-server --env-file=.env.local scripts/chay-smart-plus.ts --buoc2
 //       → đọc step1.json, gọi bước 2 đúng 1 lần ở STEP2_THINKING_LEVEL, ghi step2.json
+//   npx tsx --conditions=react-server --env-file=.env.local scripts/chay-smart-plus.ts --buoc3
+//       → (T12) bước 3 Smart+ chế độ Cập nhật trên step1.json + bảng tệp đã xác nhận (A3), ghi step3.json
+//   npx tsx --conditions=react-server --env-file=.env.local scripts/chay-smart-plus.ts --buoc3-nst
+//       → (T12) bước 3 Nắng Sân Trường Studio chế độ Chiến dịch (brief B1), ghi fixtures/nst/step3.json
 //
 // Mỗi lần chạy tốn 1 lần gọi Gemini (khóa trả phí: chạy ít). Không in và không lưu khóa hay biến môi trường.
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { ThinkingLevel } from "@google/genai";
-import { assessSegments } from "@/lib/pipeline/assessSegments";
+import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
+import { retrieveKnowledge } from "@/lib/knowledge/retrieve";
+import { assessSegments, type SegmentAssessment } from "@/lib/pipeline/assessSegments";
+import { ECOMDY_DEMO_BRAND, NST_DEMO_BRAND } from "@/lib/pipeline/brand";
+import { generateVariants, type GenerateVariantsInput } from "@/lib/pipeline/generateVariants";
+import { buildVariantMatrix } from "@/lib/pipeline/variantMatrix";
 import { extractFacts, type Fact } from "@/lib/pipeline/extractFacts";
 import type { GeminiUsage } from "@/lib/pipeline/gemini";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
-import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL } from "@/lib/pipeline/thinking";
+import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource } from "@/lib/sources/fetchSource";
 
 /** Nguồn kịch bản A (GIC_02 mục 5): TikTok Newsroom, công bố 07/10/2024. */
@@ -120,9 +129,104 @@ async function step2() {
   console.log(`\nĐã ghi ${path.relative(process.cwd(), file)}`);
 }
 
+/** Góp ý chuyên môn của Huy (GIC_02 A3): quyết định quy trình, không phải dữ kiện sản phẩm. */
+const EXPERT_NOTE =
+  "Đội Support sẽ kiểm tra tài khoản của từng khách trước khi hướng dẫn bật. Trong tin nhắn chỉ mời khách liên hệ, không nêu thị trường áp dụng.";
+
+async function runStep3(label: string, input: GenerateVariantsInput, outFile: string) {
+  let usage: GeminiUsage | undefined;
+  console.log(`Đang gọi Gemini bước 3 (${label}, mức ${STEP3_THINKING_LEVEL ?? "mặc định"}), ${input.matrix.slots.length} bản…`);
+  const started = performance.now();
+  const result = await generateVariants(input, { thinkingLevel: STEP3_THINKING_LEVEL }, { cache: false, onUsage: (u) => (usage = u) });
+  const ms = Math.round(performance.now() - started);
+
+  console.log(`\nThời gian: ${ms} ms`);
+  printUsage(usage);
+  console.log(`Cờ: ${result.flags.length ? result.flags.map((f) => `${f.variant_ref} ${f.code}`).join("; ") : "không có"}`);
+  for (const v of result.variants) {
+    console.log(`\n=== ${v.channel}:${v.segment_id ?? "public"} · dữ kiện ${v.fact_ids_used.join(", ") || "—"} · evidence ${v.evidence.length}`);
+    if (v.subject) console.log(`Tiêu đề: ${v.subject}`);
+    console.log(v.text);
+    if (v.hashtags.length) console.log(v.hashtags.join(" "));
+  }
+
+  const fixture = {
+    note: `Fixture T12: đầu ra THẬT của Gemini bước 3 (${label}). Không sửa tay.`,
+    run_date: new Date().toISOString(),
+    model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+    thinking_level: STEP3_THINKING_LEVEL ?? "default",
+    duration_ms: ms,
+    usage: usage ?? null,
+    mode: input.mode,
+    slots: input.matrix.slots,
+    knowledge_chunk_ids: input.knowledge.selected_chunk_ids,
+    output: { variants: result.variants },
+    flags: result.flags,
+  };
+  await mkdir(path.dirname(outFile), { recursive: true });
+  await writeFile(outFile, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
+  console.log(`\nĐã ghi ${path.relative(process.cwd(), outFile)}`);
+}
+
+async function step3SmartPlus() {
+  const f1 = JSON.parse(await readFile(path.join(FIXTURE_DIR, "step1.json"), "utf8")) as {
+    source: { title: string; publisher: string; published_date: string; url: string; text: string };
+    output: { facts: Fact[] };
+  };
+  const f2 = JSON.parse(await readFile(path.join(FIXTURE_DIR, "step2.json"), "utf8")) as {
+    output: { segments: SegmentAssessment[] };
+  };
+  // Bảng tệp người dùng đã xác nhận (A3): Mai giữ S1–S4, để S5 "Chưa rõ" (Gemini T11 ra conditional, xem báo cáo).
+  const segments = f2.output.segments.map((s) =>
+    s.segment_id === "S5" ? { ...s, status: "unclear" as const, conditions: [] } : s,
+  );
+  const knowledge = retrieveKnowledge(DEMO_KNOWLEDGE, {
+    workspaceId: ECOMDY_DEMO_BRAND.workspace_id,
+    query: `${f1.source.title} Smart+ GMV Max TikTok`,
+    today: new Date().toISOString().slice(0, 10),
+  });
+  await runStep3(
+    "Smart+ chế độ Cập nhật",
+    {
+      mode: "update",
+      brand: ECOMDY_DEMO_BRAND,
+      source: { title: f1.source.title, publisher: "TikTok Newsroom", published_date: f1.source.published_date, url: f1.source.url },
+      sourceText: f1.source.text,
+      facts: f1.output.facts,
+      segments,
+      expertNote: EXPERT_NOTE,
+      matrix: buildVariantMatrix(segments, ["facebook", "instagram"]),
+      knowledge,
+    },
+    path.join(FIXTURE_DIR, "step3.json"),
+  );
+}
+
+async function step3Nst() {
+  const knowledge = retrieveKnowledge(DEMO_KNOWLEDGE, {
+    workspaceId: NST_DEMO_BRAND.workspace_id,
+    query: "Mở lịch chụp kỷ yếu mùa 2027 ưu đãi đặt cọc giảm video highlight",
+    today: new Date().toISOString().slice(0, 10),
+  });
+  await runStep3(
+    "Nắng Sân Trường Studio chế độ Chiến dịch",
+    {
+      mode: "campaign",
+      brand: NST_DEMO_BRAND,
+      facts: [],
+      segments: [],
+      matrix: buildVariantMatrix([], ["facebook", "instagram"]),
+      knowledge,
+    },
+    path.join(process.cwd(), "lib", "pipeline", "fixtures", "nst", "step3.json"),
+  );
+}
+
 async function main() {
   const args = process.argv.slice(2);
-  if (args.includes("--buoc2")) await step2();
+  if (args.includes("--buoc3")) await step3SmartPlus();
+  else if (args.includes("--buoc3-nst")) await step3Nst();
+  else if (args.includes("--buoc2")) await step2();
   else await step1(args.includes("--mac-dinh"));
 }
 

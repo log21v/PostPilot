@@ -340,3 +340,26 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 1 lần, ~0,0034 USD.
 - Câu hỏi cho luồng Lập trình:
   - Q-AG-14: S5 sai vì Gemini tự suy ra "agency dùng được nếu…" rồi chọn `conditional`. Đề xuất thêm chỉ dẫn: "Nguồn không nhắc tới tệp (hoặc loại khách) đó thì chọn `unclear` và ghi câu hỏi mở; không chọn `applies`/`conditional` chỉ dựa trên suy luận." Cho chạy lại bước 2 **1 lần** (~0,004 USD) để kiểm không?
+
+## T12 — Bước 3 ở LOW, chạy thật 2 lần (D37 ý 11) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t12-buoc3-chay-that (đi sau nhánh T11, gộp sau PR #17) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.8
+- Trạng thái: Xong
+- File đã thêm/sửa:
+  - `lib/pipeline/thinking.ts`: thêm `STEP3_THINKING_LEVEL = ThinkingLevel.LOW` (D37).
+  - Thêm `lib/knowledge/demoChunks.ts`: kho tri thức MẪU tạm cho 2 workspace (hồ sơ giọng văn Ecomdy theo GIC_02 4.1; giọng văn NST theo GIC_10 mục 3 + B05 mục 1; brief B1 theo GIC_10 mục 4, hiệu lực tới 21/12/2026; 4 bài mẫu B05 đã ẩn danh kèm điểm tương tác = cảm xúc + bình luận + chia sẻ: NST bài 1 = 6, bài 2 = 32; Ecomdy bài 3 = 1, bài 4 = 42). Thay bằng dữ liệu C06 của Ngân khi có. Không tên/hashtag studio thật.
+  - `scripts/chay-smart-plus.ts`: thêm `--buoc3` (Smart+ chế độ Cập nhật) và `--buoc3-nst` (NST chế độ Chiến dịch).
+  - Fixture `lib/pipeline/fixtures/smart-plus/step3.json`, `lib/pipeline/fixtures/nst/step3.json`; test `lib/pipeline/fixtures/step3.test.ts` (9 test, không gọi Gemini).
+- Đầu vào lần Smart+: 20 dữ kiện `step1.json`; bảng tệp `step2.json` sau khi người dùng xác nhận theo A3 (S5 đặt lại "Chưa rõ", vì T11 ra "Có điều kiện"); góp ý chuyên môn của Huy (A3); kho tri thức Ecomdy (truy xuất: hồ sơ giọng văn + 2 bài mẫu, bài 42 điểm trước).
+- Số đo (`gemini-3.8-flash`, LOW, tắt cache; chi phí ước theo giá Sheet):
+
+| Lần | Chế độ | Số bản | Cờ bước 3 | Thời gian | Token vào / ra / suy nghĩ | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|
+| 1 | Smart+ Cập nhật | 10 | 0 | 42,6 s | 3.611 / 5.168 / 0 | ~0,022 |
+| 2 | NST Chiến dịch (brief B1) | 2 | 0 | 7,9 s | 1.803 / 828 / 0 | ~0,0045 |
+
+- Kiểm A4 (lần 1): 1 FB, 1 IG, 4 email (S1–S4), 4 tin nhắn (S1–S4), **S5 không có bản** ✓; mọi bản có `fact_ids_used` và `evidence[]` ✓; email/tin nhắn mở đầu "Chào [Tên khách]", S3 dùng `[Tên app]` ✓; FB, IG kết thúc "Nguồn: TikTok Newsroom, 07/10/2024." ✓; 52% luôn kèm "dữ liệu nội bộ TikTok Ads Manager, tháng 8–9/2024", 30% kèm "thử nghiệm ban đầu, dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024" ✓; S2 viết về GMV Max ✓. Kiểm lại bằng `verifyVariants` trên fixture: 0 cờ. Nhận xét: bản email/tin nhắn chưa thể hiện góp ý của Huy ("Support kiểm tra tài khoản trước khi hướng dẫn") — không sai, chỉ chưa dùng.
+- Kiểm B2 (lần 2, TC-GEN-05 test tay — nhận xét): giọng NST rõ (xưng "NST", "lớp mình", "các bạn", mở bằng câu cảm xúc), khác hẳn giọng Ecomdy; FB ~85 chữ (60–120), IG ~45 chữ (< 60); 3 emoji mỗi bài; hashtag `#NangSanTruongStudio #KyYeuDaNang #KyYeu2027`; ưu đãi đúng brief (08/12–21/12/2026, giảm 10% concept lớp, video highlight 60 giây, lịch chụp 05/01–31/05/2027, lớp từ 25 bạn). `evidence` chỉ trỏ brief, không trỏ bài mẫu (RAG-04); bài mẫu 32 điểm xếp trước bài 6 điểm (D23). Thiếu sót: caption IG bỏ "không cộng dồn ưu đãi khác" (bước 4 nên bắt là `missing_info`); FB có cụm "rạng rỡ nhất" (so sánh nhẹ, không nằm trong danh sách cấm).
+- TC-GEN-01 đến 04: đạt trên fixture. TC-GEN-05: nhận xét như trên (cần 2 người đọc mù theo GIC_07 để kết luận).
+- Kết quả `npm run check` và `npm run build`: xanh (228 test + 1 lỗi đã biết S5 của T11).
+- Gọi Gemini thật: 2 lần, ~0,027 USD.
