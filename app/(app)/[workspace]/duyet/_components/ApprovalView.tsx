@@ -6,9 +6,10 @@ import type { DemoApproval, DemoApprovalPreview } from "../../_demo/data";
 
 interface ApprovalViewProps {
   data: DemoApproval;
+  canApprove: boolean;
 }
 
-export function ApprovalView({ data }: ApprovalViewProps) {
+export function ApprovalView({ data, canApprove }: ApprovalViewProps) {
   const [isFixed, setIsFixed] = useState<boolean>(false);
   const [activeChannel, setActiveChannel] =
     useState<DemoApprovalPreview["channelKey"]>("facebook");
@@ -135,7 +136,7 @@ export function ApprovalView({ data }: ApprovalViewProps) {
         </div>
       </Card>
 
-      <Card
+      {canApprove && <Card
         title="Góc nhìn người duyệt"
         description={`Mô phỏng thao tác của ${data.approverName} khi kiểm tra bài của ${data.writerName}.`}
       >
@@ -147,7 +148,7 @@ export function ApprovalView({ data }: ApprovalViewProps) {
             {`Nhờ ${data.writerName} sửa`}
           </Button>
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }

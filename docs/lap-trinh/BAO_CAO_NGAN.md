@@ -47,3 +47,11 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Nguồn xác nhận: kết quả SQL Editor do Ngân gửi. Chờ ghi giờ chạy và kết quả lượt 2 của 0002, 0004; chưa có kết quả kiểm REST bằng khóa anon cho hai bảng tri thức mới.
 Ngân xác nhận lượt chạy thứ hai của cả 0002 và 0004 đều Success. 
 Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge_documents và knowledge_chunks đều trả HTTP 200 với 0 dòng. Đạt tiêu chí không trả dữ liệu cho hai bảng mới ở mục (c).
+
+## N2 – C05, 30/11/2026, giấy giao việc 1.7
+
+- Nhánh feat/c05-auth-workspace dựa trên main sau PR C04 #21.
+- Nối Supabase Auth vào màn đăng nhập, làm mới phiên qua proxy, đăng xuất. Danh sách thương hiệu lấy từ membership của người dùng đã xác minh. Helper server requireWorkspace(slug, roles?) ở lib/auth/workspaces.ts dành cho các Server Function. Truy cập chéo workspace bị từ chối. Vai trò reviewer/admin thấy phần duyệt trên giao diện mẫu.
+- Thay đổi hợp đồng: bổ sung helper và biến SEED_PASSWORD cho script seed, giữ chữ ký requireMembership. Seed 2 thương hiệu và 5 tài khoản demo bằng node --env-file=.env.local supabase/seed-c05.mjs; chạy lại dùng tài khoản và membership hiện có.
+- Kiểm tra: typecheck, lint, 249 test đạt, 1 expected fail. npm run build mặc định Turbopack đạt, 12/12 trang. Có 3 test mới cho phiên, vai trò và workspace ngoài quyền.
+- Chưa xác minh trên Supabase chung: chạy seed hai lần, đăng nhập Mai/Vy/Tuấn/Hạnh, kiểm màn duyệt và đổi URL. SEED_PASSWORD chưa có lúc kiểm. API duyệt thật thuộc C13; TC-AUTH-02 đầu cuối chờ C13.

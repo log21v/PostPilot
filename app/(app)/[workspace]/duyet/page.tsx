@@ -1,3 +1,5 @@
+import { requireWorkspace } from "@/lib/auth/workspaces";
+import { ForbiddenError } from "@/lib/auth/membership";
 import { Suspense } from "react";
 import { getApproval } from "../_demo/data";
 import { ApprovalView } from "./_components/ApprovalView";
@@ -8,6 +10,11 @@ async function ApprovalBody({
   params: Promise<{ workspace: string }>;
 }) {
   const { workspace } = await params;
+  let membership;
+  try { membership = await requireWorkspace(workspace); } catch (error) {
+    if (error instanceof ForbiddenError) return null;
+    throw error;
+  }
   const data = getApproval(workspace);
 
   return (
@@ -24,7 +31,7 @@ async function ApprovalBody({
         </p>
       </header>
 
-      <ApprovalView data={data} />
+      <ApprovalView data={data} canApprove={membership.role === "reviewer" || membership.role === "admin"} />
     </div>
   );
 }

@@ -1,16 +1,8 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 import { WorkspaceNav } from "./_components/WorkspaceNav";
-import {
-  DEMO_DEFAULT_WORKSPACE,
-  DEMO_WORKSPACES,
-  isDemoWorkspace,
-} from "./_demo/data";
-
-export function generateStaticParams() {
-  return DEMO_WORKSPACES.map((item) => ({ workspace: item.slug }));
-}
-
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
+import { ForbiddenError } from "@/lib/auth/membership";
 async function WorkspaceShell({
   children,
   params,
@@ -19,13 +11,16 @@ async function WorkspaceShell({
   params: Promise<{ workspace: string }>;
 }) {
   const { workspace } = await params;
-  const activeWorkspace = isDemoWorkspace(workspace)
-    ? workspace
-    : DEMO_DEFAULT_WORKSPACE;
-
+  try {
+    await requireWorkspace(workspace);
+  } catch (error) {
+    if (error instanceof ForbiddenError) return <main>Bạn không có quyền truy cập thương hiệu này.</main>;
+    throw error;
+  }
+  const workspaces = await myWorkspaces();
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <WorkspaceNav workspace={activeWorkspace} />
+      <WorkspaceNav workspace={workspace} workspaces={workspaces} />
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
         {children}
       </main>

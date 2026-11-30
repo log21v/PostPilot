@@ -1,15 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useActionState } from "react";
 import { Button, Card, Field, Notice } from "@/components/ui";
 
-export default function LoginPage() {
-  const [submitted, setSubmitted] = useState(false);
+import { signIn } from "./actions";
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSubmitted(true);
-  }
+export default function LoginPage() {
+  const [message, action, pending] = useActionState(signIn, "");
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
@@ -25,15 +22,15 @@ export default function LoginPage() {
 
         <Card
           title="Đăng nhập"
-          description="Mẫu giao diện, chưa nối dữ liệu thật"
+          description="Dùng tài khoản của bạn để tiếp tục"
         >
-          <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+          <form action={action} className="flex flex-col gap-5">
             <Field
               id="email"
               label="Email"
               required
               inputProps={{
-                type: "email",
+                type: "email", name: "email",
                 autoComplete: "email",
                 placeholder: "ban@congty.vn",
               }}
@@ -44,21 +41,21 @@ export default function LoginPage() {
               label="Mật khẩu"
               required
               inputProps={{
-                type: "password",
+                type: "password", name: "password",
                 autoComplete: "current-password",
                 placeholder: "••••••••",
               }}
             />
 
-            {submitted && (
+            {message && (
               <Notice
                 tone="draft"
-                title="Chưa nối đăng nhập thật"
-                description="Đây là mẫu giao diện tĩnh, tính năng đăng nhập sẽ được kết nối ở bước sau."
+                title="Thông báo"
+                description={message}
               />
             )}
 
-            <Button type="submit" variant="primary" fullWidth>
+            <Button disabled={pending} type="submit" variant="primary" fullWidth>
               Đăng nhập
             </Button>
           </form>
