@@ -1,3 +1,6 @@
+// Vercel: Server Function gọi Gemini của màn này có thể chạy tới ~190 giây (4 lần thử × 45 giây).
+export const maxDuration = 300;
+
 import { Suspense } from "react";
 import { getCreateFlow } from "../_demo/data";
 import { CreateContentFlow } from "./_components/CreateContentFlow";
