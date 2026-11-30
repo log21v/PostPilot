@@ -4,11 +4,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   DEMO_PENDING_APPROVAL_COUNT,
-  DEMO_WORKSPACES,
+
 } from "../_demo/data";
+
+import { signOut } from "@/app/dang-nhap/actions";
 
 interface WorkspaceNavProps {
   workspace: string;
+  workspaces: { slug: string; name: string }[];
 }
 
 interface NavItem {
@@ -17,7 +20,7 @@ interface NavItem {
   badgeCount?: number;
 }
 
-export function WorkspaceNav({ workspace }: WorkspaceNavProps) {
+export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -52,7 +55,7 @@ export function WorkspaceNav({ workspace }: WorkspaceNavProps) {
               PostPilot
             </span>
             <span className="text-caption text-muted-foreground">
-              Mẫu giao diện, chưa nối dữ liệu thật
+              Quản lý nội dung
             </span>
           </div>
 
@@ -69,12 +72,13 @@ export function WorkspaceNav({ workspace }: WorkspaceNavProps) {
               onChange={(event) => handleWorkspaceChange(event.target.value)}
               className="min-h-[52px] rounded-control border border-input bg-surface px-3 text-body text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              {DEMO_WORKSPACES.map((item) => (
+              {workspaces.map((item) => (
                 <option key={item.slug} value={item.slug}>
                   {item.name}
                 </option>
               ))}
             </select>
+            <form action={signOut}><button type="submit" className="min-h-[52px] px-3">Đăng xuất</button></form>
           </div>
         </div>
 
