@@ -462,3 +462,18 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Kết quả `npm run check` và `npm run build`: xanh (265 test).
 - Ảnh hưởng tới số đo T14: cờ Chặn thừa duy nhất (F-B2-13, lần 3) nay thành "Cần người duyệt" → 0 Chặn thừa. Không chạy lại T14 (không cần gọi Gemini).
 - Gọi Gemini thật: 0 lần.
+
+## D33 — Khóa đăng nhập + Membership cho 5 Server Function của màn Tạo nội dung — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/d33-khoa-dang-nhap · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.9 (mục "Phần chờ Ngân gộp C04/C05", việc đứng đầu)
+- Trạng thái: Xong phần code. **Chưa thử đăng nhập thật** vì database chưa có tài khoản/workspace (script seed C05 chưa chạy).
+- Căn cứ: C04 (PR #21) và C05 (PR #22) đã gộp; dùng `requireWorkspace(slug)` của Ngân (`lib/auth/workspaces.ts`): chưa đăng nhập → `redirect("/dang-nhap")`; không phải thành viên → `ForbiddenError`.
+- File đã sửa/thêm:
+  - `app/(app)/[workspace]/tao-noi-dung/actions.ts`: thêm `guard(workspace)` chạy **trước mọi việc** ở cả 5 Server Function (`fetchSourceAction`, `extractFactsAction`, `assessSegmentsAction`, `generateVariantsAction`, `reviewDraftsAction`). Slug không đúng dạng (chữ thường, số, gạch nối) → từ chối ngay, không hỏi DB. Không phải thành viên → trả lỗi "Bạn không có quyền với thương hiệu này…", **không tải link, không gọi Gemini**. Chưa đăng nhập → lỗi điều hướng của `requireWorkspace` được ném tiếp để Next.js chuyển về `/dang-nhap`. Mọi vai trò thành viên (editor, reviewer, specialist, admin) đều dùng được màn này. `fetchSourceAction` đổi chữ ký thành `(workspace, url)`; `extractFactsAction`, `assessSegmentsAction` nhận thêm `workspace`. Chú thích đầu file cập nhật. Các giới hạn cũ giữ nguyên.
+  - `_components/CreateContentFlow.tsx`: truyền `workspace` (slug trên URL) vào 3 lời gọi còn thiếu.
+  - Thêm `tao-noi-dung/actions.auth.test.ts` (4 test): thành viên → 5 hàm chạy, kiểm đúng slug; không phải thành viên → 5 hàm báo lỗi, không gọi tải link/Gemini; chưa đăng nhập → lỗi điều hướng được ném tiếp, không gọi gì; slug lạ/thiếu khi gọi POST trực tiếp → từ chối trước khi hỏi DB. Cập nhật 2 file test cũ (giả lập người dùng là thành viên).
+- Không đụng `lib/auth/`, `lib/supabase/`, `lib/types/`, `page.tsx`, `layout.tsx` (của Ngân/Long).
+- Thay đổi "hợp đồng": chữ ký 3 Server Function có thêm `workspace` (chỉ màn Tạo nội dung của Thùy gọi).
+- Kết quả `npm run check` và `npm run build`: xanh (272 test).
+- Kiểm trên app: chưa làm được — Supabase có 0 tài khoản, 0 workspace (đã kiểm chỉ đọc). Cần chạy `supabase/seed-c05.mjs` (việc của Ngân/Long, cần `SEED_PASSWORD`). Sau khi có seed, thử: đăng nhập Mai → `/ecomdy-demo/tao-noi-dung` chạy đủ luồng; Mai gọi `/nang-san-truong-studio/...` → bị từ chối.
+- Gọi Gemini thật: 0 lần.
