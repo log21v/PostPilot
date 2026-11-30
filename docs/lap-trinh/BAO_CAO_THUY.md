@@ -449,3 +449,16 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - TC-SEG-01: đạt 5/5. TC-SEG-03: lý do S1 lần này không nhắc Catalog Ads (Catalog nằm trong `fact_ids` của S1, F7), nên ý "Catalog Ads ghi là suy luận" vẫn chưa kiểm được trên dữ liệu thật; test giữ luật "nhắc Catalog thì phải ghi Suy luận".
 - Kết quả `npm run check` và `npm run build`: xanh (**248 test, không còn lỗi đã biết**).
 - Gọi Gemini thật: 1 lần, ~0,0034 USD. Tổng chi phí thử D37 + D40 tới giờ: ~0,081 USD (< 0,15).
+
+## T17 — Cờ "từ cấm" trên đoạn chỉ có emoji: Chặn → Cần người duyệt (D40, Q-AG-15) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t17-co-emoji-review (đi sau nhánh T16, gộp sau PR #23) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.9
+- Trạng thái: Xong
+- File đã sửa/thêm:
+  - `lib/checks/text.ts`: thêm `isEmojiOnly()` — đoạn chỉ gồm emoji/ký hiệu, không có chữ hay số (bỏ qua dấu nháy, khoảng trắng, dấu câu).
+  - `lib/checks/reviewDrafts.ts` (`aiCheckToFlag`): cờ Gemini loại `banned_term` mà đoạn bị bắt chỉ có emoji → `review` (Cần người duyệt). Có chữ thì giữ `block` (D34). Loại lỗi khác không đổi.
+  - `lib/checks/draftChecks.ts`: áp cùng quy tắc cho cờ code `WS_PROHIBITED_TERM` khi từ cấm của workspace chỉ là emoji (để hai đường cho cùng kết quả). Từ cấm có chữ vẫn `block`, `overridable=true` như D34. Không đổi danh sách từ cấm, không đổi luật khác.
+  - Test: `lib/checks/text.test.ts` (12 ca `isEmojiOnly`); `lib/checks/reviewDrafts.test.ts` (5 test: Gemini gắn từ cấm trên đoạn chỉ emoji → review; đoạn có chữ → vẫn block; loại lỗi khác không đổi; F-B2-13 với cờ Gemini như lần 3 của T14 → 0 Chặn; từ cấm workspace là emoji → review, có chữ → block).
+- Kết quả `npm run check` và `npm run build`: xanh (265 test).
+- Ảnh hưởng tới số đo T14: cờ Chặn thừa duy nhất (F-B2-13, lần 3) nay thành "Cần người duyệt" → 0 Chặn thừa. Không chạy lại T14 (không cần gọi Gemini).
+- Gọi Gemini thật: 0 lần.
