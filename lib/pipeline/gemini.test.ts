@@ -105,11 +105,35 @@ describe("callGeminiJson", () => {
       expect(generate).toHaveBeenCalledTimes(3);
     });
 
-    it("lỗi hủy do máy tự ngắt (không có mã HTTP) → không thử lại (Q-AG-9)", async () => {
-      const abort = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
-      const generate = vi.fn<GenerateFn>().mockRejectedValue(abort);
+    const abort = () => Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+
+    it("D37: lỗi hủy do hết 45 giây rồi thành công → thử lại, gọi 2 lần", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(abort()).mockResolvedValueOnce('{"ok":true}');
+      await expect(callGeminiJson(req, { generate, sleep: noSleep, cache: false })).resolves.toEqual({ ok: true });
+      expect(generate).toHaveBeenCalledTimes(2);
+    });
+
+    it("D37: lỗi hủy rồi 504 → dùng chung lượt, dừng sau 2 lần gọi; màn hình báo quá lâu, cho soạn tay (E10)", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(abort()).mockRejectedValueOnce(apiError(504));
       const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
-      expect(err).toMatchObject({ kind: "api_error", status: undefined });
+      expect(err).toMatchObject({ kind: "api_error", status: 504 });
+      expect(generate).toHaveBeenCalledTimes(2);
+      const shown = toStepError(err);
+      expect(shown.error).toContain("quá lâu");
+      expect(shown.error).toContain("tự soạn tay");
+    });
+
+    it("D37: lỗi hủy hai lần → dừng sau 2 lần gọi, báo quá lâu", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(abort());
+      const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
+      expect(generate).toHaveBeenCalledTimes(2);
+      expect(err.message).toContain("hết 45 giây");
+      expect(toStepError(err)).toMatchObject({ retryable: true });
+    });
+
+    it("lỗi thường không mã HTTP (không phải hủy) → không thử lại", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(new Error("fetch failed"));
+      await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch(() => {});
       expect(generate).toHaveBeenCalledTimes(1);
     });
 

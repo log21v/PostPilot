@@ -11,7 +11,10 @@ import { requireGeminiKey, serverEnv } from "@/lib/env";
 const RETRYABLE_STATUS = new Set([429, 503]);
 /** Tổng số lần gọi tối đa (gồm lần đầu). */
 export const MAX_ATTEMPTS = 4;
-/** D32: Google trả 504 (DEADLINE_EXCEEDED) thì chỉ thử lại 1 lần (tối đa 2 lần gọi bị 504). */
+/**
+ * D32, D37: Google trả 504 (DEADLINE_EXCEEDED) hoặc máy tự ngắt sau REQUEST_TIMEOUT_MS (lỗi hủy, không có mã)
+ * thì chỉ thử lại 1 lần. Hai loại dùng chung lượt: tối đa 2 lần gọi bị 504/hết giờ.
+ */
 export const MAX_504_ATTEMPTS = 2;
 /** Thời gian chờ trước lần thử lại thứ n (ms): 1s, 2s, 4s, cộng ngẫu nhiên tới 25%. */
 const BASE_DELAY_MS = 1000;
@@ -108,6 +111,21 @@ const realGenerate: GenerateFn = async ({ model, prompt, systemInstruction, json
   };
 };
 
+/**
+ * Lỗi hủy do hết giờ phía máy (D37). SDK hủy yêu cầu bằng AbortController khi hết `httpOptions.timeout`
+ * và ném lỗi tên "AbortError" (hoặc "TimeoutError") không có `status`. App không truyền tín hiệu hủy nào khác
+ * cho SDK, nên mọi lỗi hủy ở đây đều là do hết giờ.
+ */
+export function isTimeoutAbort(err: unknown): boolean {
+  return (
+    !!err &&
+    typeof err === "object" &&
+    "name" in err &&
+    (err.name === "AbortError" || err.name === "TimeoutError") &&
+    statusOf(err) === undefined
+  );
+}
+
 function statusOf(err: unknown): number | undefined {
   if (err && typeof err === "object" && "status" in err && typeof err.status === "number") return err.status;
   return undefined;
@@ -122,7 +140,7 @@ export function cacheKey(parts: Record<string, unknown>): string {
 
 /**
  * Gọi Gemini với structured output, tự thử lại khi 429/503 (chờ tăng dần, tối đa
- * MAX_ATTEMPTS lần) và khi 504 (đúng 1 lần, D32), rồi kiểm JSON bằng zod. Khi phát triển, cache kết quả theo hash đầu vào
+ * MAX_ATTEMPTS lần) và khi 504 hoặc hết giờ (đúng 1 lần, D32, D37), rồi kiểm JSON bằng zod. Khi phát triển, cache kết quả theo hash đầu vào
  * ở `.cache/gemini/` (đã gitignore).
  */
 export async function callGeminiJson<T>(req: GeminiJsonRequest<T>, deps: GeminiDeps = {}): Promise<T> {
@@ -192,11 +210,11 @@ async function generateWithRetry(
       return await generate(args);
     } catch (err) {
       const status = statusOf(err);
-      if (status === 504) {
+      if (status === 504 || isTimeoutAbort(err)) {
         deadlineHits++;
         if (deadlineHits >= MAX_504_ATTEMPTS || attempt >= MAX_ATTEMPTS) {
           throw new GeminiError(
-            `Gemini phản hồi quá lâu (HTTP 504); đã thử lại ${deadlineHits - 1} lần.`,
+            `Gemini phản hồi quá lâu (${status === 504 ? "HTTP 504" : `hết ${REQUEST_TIMEOUT_MS / 1000} giây`}); đã thử lại ${deadlineHits - 1} lần.`,
             "api_error",
             status,
           );
