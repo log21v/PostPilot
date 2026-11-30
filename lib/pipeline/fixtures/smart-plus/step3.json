@@ -1,0 +1,458 @@
+{
+  "note": "Fixture T12: đầu ra THẬT của Gemini bước 3 (Smart+ chế độ Cập nhật). Không sửa tay.",
+  "run_date": "2026-11-30T08:29:00.476Z",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "LOW",
+  "duration_ms": 42615,
+  "usage": {
+    "promptTokens": 3611,
+    "outputTokens": 5168,
+    "totalTokens": 8779
+  },
+  "mode": "update",
+  "slots": [
+    {
+      "channel": "facebook",
+      "segment_id": null
+    },
+    {
+      "channel": "instagram",
+      "segment_id": null
+    },
+    {
+      "channel": "email",
+      "segment_id": "S1"
+    },
+    {
+      "channel": "email",
+      "segment_id": "S2"
+    },
+    {
+      "channel": "email",
+      "segment_id": "S3"
+    },
+    {
+      "channel": "email",
+      "segment_id": "S4"
+    },
+    {
+      "channel": "message",
+      "segment_id": "S1"
+    },
+    {
+      "channel": "message",
+      "segment_id": "S2"
+    },
+    {
+      "channel": "message",
+      "segment_id": "S3"
+    },
+    {
+      "channel": "message",
+      "segment_id": "S4"
+    }
+  ],
+  "knowledge_chunk_ids": [
+    "eco-guide-1",
+    "eco-sample-4",
+    "eco-sample-3"
+  ],
+  "output": {
+    "variants": [
+      {
+        "channel": "facebook",
+        "segment_id": null,
+        "subject": "",
+        "text": "TikTok vừa công bố loạt giải pháp quảng cáo hiệu suất tự động hóa mới nhằm hỗ trợ doanh nghiệp tối ưu chiến dịch.\n\nNổi bật trong đó là giải pháp tự động Smart+, giúp tự động hóa quy trình quảng cáo từ nhắm mục tiêu, đặt giá thầu đến nội dung sáng tạo với TikTok Symphony. Cụ thể:\n- Với website: Smart+ Web Campaigns hỗ trợ thúc đẩy lưu lượng và doanh số. Dữ liệu nội bộ TikTok Ads Manager (tháng 8 - 9/2024) ghi nhận các nhà quảng cáo dùng Smart+ Web Campaigns để tối ưu hóa giá trị đạt mức tăng 52% về ROAS.\n- Với ứng dụng: Smart+ App Campaigns thúc đẩy lượt cài đặt và chuyển đổi.\n- Với tìm kiếm khách hàng: Smart+ Lead Generation Campaigns hỗ trợ thu hút khách hàng tiềm năng có giá trị cao.\n- Với nhà bán hàng TikTok Shop: Giải pháp GMV Max giúp tự động hóa việc tạo chiến dịch, tối ưu lưu lượng tự nhiên, quảng cáo trả phí và affiliate. Theo thử nghiệm ban đầu (nguồn: dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024), GMV Max giúp người bán tăng trung bình 30% GMV.\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nNguồn: TikTok Newsroom, 07/10/2024.",
+        "hashtags": [
+          "#Ecomdy",
+          "#TikTokAds",
+          "#SmartPlus",
+          "#GMVMax"
+        ],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F5",
+          "F6",
+          "F8",
+          "F9",
+          "F11",
+          "F13"
+        ],
+        "evidence": [
+          {
+            "claim": "TikTok ra mắt các giải pháp quảng cáo mới tại Advertising Week vào ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo bằng TikTok Symphony",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Nhà quảng cáo dùng Smart+ Web Campaigns tối ưu theo giá trị đạt mức tăng 52% ROAS (Nguồn: Dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024)",
+            "fact_id": "F5",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Web Campaigns thúc đẩy lưu lượng và doanh số trên website",
+            "fact_id": "F6",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ App Campaigns thúc đẩy lượt cài đặt ứng dụng và chuyển đổi",
+            "fact_id": "F8",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Lead Generation Campaigns thu hút khách hàng tiềm năng có giá trị cao",
+            "fact_id": "F9",
+            "chunk_id": null
+          },
+          {
+            "claim": "GMV Max tự động hóa chiến dịch và tối ưu lưu lượng cho TikTok Shop",
+            "fact_id": "F11",
+            "chunk_id": null
+          },
+          {
+            "claim": "Thử nghiệm ban đầu của GMV Max ghi nhận tăng trưởng GMV trung bình 30% (Nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024)",
+            "fact_id": "F13",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "instagram",
+        "segment_id": null,
+        "subject": "",
+        "text": "TikTok ra mắt các giải pháp quảng cáo hiệu suất tự động hóa mới giúp tối ưu chiến dịch của bạn.\n\nGiải pháp Smart+ tự động hóa quy trình nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo qua TikTok Symphony:\n- Smart+ Web Campaigns: Thúc đẩy lưu lượng và doanh số website. Nhà quảng cáo tối ưu theo giá trị đạt mức tăng 52% ROAS (nguồn: dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024).\n- Smart+ App Campaigns: Thúc đẩy lượt cài đặt ứng dụng và chuyển đổi.\n- Smart+ Lead Generation Campaigns: Thu hút khách hàng tiềm năng giá trị cao.\n- GMV Max cho người bán trên TikTok Shop: Tối ưu lưu lượng và tăng GMV trung bình 30% trong thử nghiệm ban đầu (nguồn: dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024).\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nNguồn: TikTok Newsroom, 07/10/2024.",
+        "hashtags": [
+          "#Ecomdy",
+          "#TikTokAds",
+          "#SmartPlus"
+        ],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F5",
+          "F6",
+          "F8",
+          "F9",
+          "F11",
+          "F13"
+        ],
+        "evidence": [
+          {
+            "claim": "TikTok ra mắt các giải pháp quảng cáo mới vào ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình qua TikTok Symphony",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Nhà quảng cáo dùng Smart+ Web Campaigns tối ưu theo giá trị đạt mức tăng 52% ROAS (nguồn: Dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024)",
+            "fact_id": "F5",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Web Campaigns thúc đẩy lưu lượng và doanh số website",
+            "fact_id": "F6",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ App Campaigns thúc đẩy lượt cài đặt và chuyển đổi",
+            "fact_id": "F8",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Lead Generation Campaigns thu hút khách hàng tiềm năng giá trị cao",
+            "fact_id": "F9",
+            "chunk_id": null
+          },
+          {
+            "claim": "GMV Max tối ưu lưu lượng cho TikTok Shop",
+            "fact_id": "F11",
+            "chunk_id": null
+          },
+          {
+            "claim": "Nhà bán hàng thử nghiệm ban đầu ghi nhận tăng trưởng GMV trung bình 30% (nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024)",
+            "fact_id": "F13",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "email",
+        "segment_id": "S1",
+        "subject": "Khám phá giải pháp Smart+ Web Campaigns từ Ecomdy",
+        "text": "Chào [Tên khách],\n\nEcomdy xin chia sẻ thông tin cập nhật mới nhất từ TikTok công bố ngày 07/10/2024 về giải pháp tự động hóa Smart+.\n\nSmart+ tự động hóa quy trình quảng cáo hiệu suất qua các khâu nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo nhờ TikTok Symphony. Trong đó, giải pháp Smart+ Web Campaigns được thiết kế nhằm thúc đẩy lưu lượng truy cập và hành động ở tầng dưới phễu, bao gồm doanh số bán hàng trên website của bạn.\n\nTheo dữ liệu nội bộ TikTok Ads Manager (tháng 8 - 9/2024), các nhà quảng cáo sử dụng Smart+ Web Campaigns để tối ưu hóa giá trị đã đạt mức tăng 52% về lợi tức chi tiêu quảng cáo (ROAS).\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nTrân trọng,\nĐội ngũ Ecomdy",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F5",
+          "F6"
+        ],
+        "evidence": [
+          {
+            "claim": "TikTok công bố thông tin cập nhật vào ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình qua nhắm mục tiêu, đặt giá thầu, nội dung bằng TikTok Symphony",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Web Campaigns tối ưu theo giá trị đạt mức tăng 52% ROAS (Dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024)",
+            "fact_id": "F5",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Web Campaigns thúc đẩy lưu lượng và doanh số trên trang web",
+            "fact_id": "F6",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "email",
+        "segment_id": "S2",
+        "subject": "Tối ưu hóa doanh số TikTok Shop với giải pháp GMV Max từ Ecomdy",
+        "text": "Chào [Tên khách],\n\nBên cạnh các giải pháp Smart+ cho mục tiêu ngoài sàn được công bố ngày 07/10/2024, TikTok đã ra mắt giải pháp GMV Max dành riêng cho người bán hàng trên TikTok Shop.\n\nGMV Max tự động hóa việc tạo chiến dịch gồm nhắm mục tiêu, đặt giá thầu và chọn nội dung sáng tạo, đồng thời tối ưu hóa lưu lượng trên nội dung tự nhiên, quảng cáo trả phí và bài đăng tiếp thị liên kết. Giải pháp này giúp giảm một nửa thời gian thiết lập và hỗ trợ tiếp cận đối tượng trên mọi vị trí mua sắm gồm For You Feed, Shop Tab và Tìm kiếm chỉ bằng một chiến dịch duy nhất.\n\nTheo dữ liệu nội bộ TikTok Shop Ads (tháng 8/2024), trong thử nghiệm ban đầu của GMV Max, các nhà bán hàng ghi nhận mức tăng trưởng GMV trung bình 30%.\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nTrân trọng,\nĐội ngũ Ecomdy",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F11",
+          "F12",
+          "F13"
+        ],
+        "evidence": [
+          {
+            "claim": "Giải pháp công bố ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "GMV Max tự động hóa việc tạo chiến dịch TikTok Shop gồm nhắm mục tiêu, đặt giá thầu, chọn nội dung sáng tạo và tối ưu hóa lưu lượng",
+            "fact_id": "F11",
+            "chunk_id": null
+          },
+          {
+            "claim": "GMV Max giúp giảm một nửa thời gian thiết lập chiến dịch và tiếp cận mọi vị trí mua sắm gồm For You Feed, Shop Tab và Tìm kiếm trong một chiến dịch",
+            "fact_id": "F12",
+            "chunk_id": null
+          },
+          {
+            "claim": "Thử nghiệm ban đầu GMV Max ghi nhận mức tăng trưởng GMV trung bình 30% (Nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024)",
+            "fact_id": "F13",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "email",
+        "segment_id": "S3",
+        "subject": "Thúc đẩy lượt cài đặt ứng dụng với Smart+ App Campaigns từ Ecomdy",
+        "text": "Chào [Tên khách],\n\nEcomdy xin gửi đến bạn cập nhật mới nhất từ TikTok (công bố ngày 07/10/2024) về bộ giải pháp quảng cáo tự động hóa Smart+.\n\nSmart+ hỗ trợ tự động hóa các khâu nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo qua TikTok Symphony. Đối với mục tiêu tăng trưởng ứng dụng [Tên app], Smart+ App Campaigns giúp bạn tận dụng khả năng khám phá trên nền tảng TikTok để thúc đẩy lượt cài đặt ứng dụng và chuyển đổi.\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nTrân trọng,\nĐội ngũ Ecomdy",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F8"
+        ],
+        "evidence": [
+          {
+            "claim": "TikTok công bố giải pháp ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình qua nhắm mục tiêu, đặt giá thầu và nội dung bằng TikTok Symphony",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ App Campaigns tận dụng khả năng khám phá để thúc đẩy lượt cài đặt ứng dụng và chuyển đổi",
+            "fact_id": "F8",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "email",
+        "segment_id": "S4",
+        "subject": "Tối ưu tìm kiếm khách hàng tiềm năng với Smart+ Lead Generation Campaigns",
+        "text": "Chào [Tên khách],\n\nEcomdy xin gửi tới bạn cập nhật từ TikTok công bố ngày 07/10/2024 về giải pháp quảng cáo hiệu suất Smart+.\n\nSmart+ tự động hóa nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo qua công cụ TikTok Symphony. Trong đó, giải pháp Smart+ Lead Generation Campaigns giúp biến đổi đối tượng tương tác thành khách hàng có giá trị cao bằng giải pháp tạo khách hàng tiềm năng thế hệ mới.\n\nLiên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.\n\nTrân trọng,\nĐội ngũ Ecomdy",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F9"
+        ],
+        "evidence": [
+          {
+            "claim": "Giải pháp công bố ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo qua TikTok Symphony",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Lead Generation Campaigns biến đối tượng tương tác thành khách hàng có giá trị cao",
+            "fact_id": "F9",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "message",
+        "segment_id": "S1",
+        "subject": "",
+        "text": "Chào [Tên khách], Ecomdy xin chia sẻ giải pháp Smart+ Web Campaigns từ TikTok (công bố 07/10/2024). Giải pháp hỗ trợ tự động hóa và thúc đẩy lưu lượng, doanh số website. Theo dữ liệu nội bộ TikTok Ads Manager (tháng 8 - 9/2024), nhà quảng cáo tối ưu theo giá trị đạt mức tăng 52% ROAS. Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F5",
+          "F6"
+        ],
+        "evidence": [
+          {
+            "claim": "TikTok công bố giải pháp ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình quảng cáo hiệu suất",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Tăng 52% ROAS cho nhà quảng cáo tối ưu giá trị với Smart+ Web Campaigns (nguồn: TikTok Ads Manager, tháng 8 - 9/2024)",
+            "fact_id": "F5",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Web Campaigns thúc đẩy lưu lượng và doanh số website",
+            "fact_id": "F6",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "message",
+        "segment_id": "S2",
+        "subject": "",
+        "text": "Chào [Tên khách], Ecomdy giới thiệu GMV Max cho TikTok Shop (công bố 07/10/2024). Giải pháp tự động hóa tạo chiến dịch và tối ưu lưu lượng mọi vị trí mua sắm. Thử nghiệm ban đầu cho thấy nhà bán hàng tăng trung bình 30% GMV (nguồn: dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024). Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F11",
+          "F12",
+          "F13"
+        ],
+        "evidence": [
+          {
+            "claim": "Công bố ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "GMV Max tự động hóa chiến dịch TikTok Shop và tối ưu lưu lượng",
+            "fact_id": "F11",
+            "chunk_id": null
+          },
+          {
+            "claim": "Tiếp cận mọi vị trí mua sắm",
+            "fact_id": "F12",
+            "chunk_id": null
+          },
+          {
+            "claim": "Thử nghiệm ban đầu ghi nhận tăng trưởng GMV trung bình 30% (nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024)",
+            "fact_id": "F13",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "message",
+        "segment_id": "S3",
+        "subject": "",
+        "text": "Chào [Tên khách], TikTok đã ra mắt giải pháp Smart+ App Campaigns (công bố 07/10/2024), giúp tự động hóa nhắm mục tiêu, đặt giá thầu và nội dung để thúc đẩy cài đặt [Tên app] cùng chuyển đổi hiệu quả. Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F8"
+        ],
+        "evidence": [
+          {
+            "claim": "Công bố ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình nhắm mục tiêu, đặt giá thầu và nội dung",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ App Campaigns thúc đẩy lượt cài đặt ứng dụng và chuyển đổi",
+            "fact_id": "F8",
+            "chunk_id": null
+          }
+        ]
+      },
+      {
+        "channel": "message",
+        "segment_id": "S4",
+        "subject": "",
+        "text": "Chào [Tên khách], TikTok vừa ra mắt Smart+ Lead Generation Campaigns (công bố 07/10/2024), hỗ trợ tự động hóa chiến dịch nhằm thu hút và biến đổi đối tượng tương tác thành khách hàng tiềm năng giá trị cao. Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "hashtags": [],
+        "cta": "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
+        "fact_ids_used": [
+          "F2",
+          "F4",
+          "F9"
+        ],
+        "evidence": [
+          {
+            "claim": "Công bố ngày 07/10/2024",
+            "fact_id": "F2",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ tự động hóa quy trình",
+            "fact_id": "F4",
+            "chunk_id": null
+          },
+          {
+            "claim": "Smart+ Lead Generation Campaigns thu hút khách hàng tiềm năng giá trị cao",
+            "fact_id": "F9",
+            "chunk_id": null
+          }
+        ]
+      }
+    ]
+  },
+  "flags": []
+}
