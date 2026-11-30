@@ -1,13 +1,15 @@
 "use server";
 // Người giữ: Thùy (C07, C08, C10, C11, C12). Server Function cho màn Tạo nội dung.
 //
-// D33: bật trên Vercel cho 3 thành viên test; khi C05 gộp phải thêm kiểm đăng nhập + `requireMembership`
-// ngay ở CẢ 5 Server Function (gọi được bằng POST trực tiếp, không chỉ qua giao diện).
+// D33 (C05 đã gộp): CẢ 5 Server Function kiểm đăng nhập + Membership của workspace (`requireWorkspace` của Ngân)
+// TRƯỚC mọi việc khác — Server Function gọi được bằng POST trực tiếp, không chỉ qua giao diện. Chưa đăng nhập →
+// chuyển về /dang-nhap; không phải thành viên → báo lỗi, không tải link, không gọi Gemini.
 // T13: bước 3 và bước 4 là 2 Server Function riêng, màn hình gọi lần lượt — mỗi bước có thể chờ ~189 giây
 // khi 429/503 liên tục, gộp chung có thể vượt maxDuration 300 giây của trang.
-// Chưa lưu Variant, Check vào DB (chờ C04).
-// Trong lúc chờ: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng và độ dài
-// nguồn; Long đã đặt hạn mức chi tiêu cho khóa Gemini. Chưa lưu `Source`/`Fact` vào DB (chờ C04).
+// Vẫn giữ các giới hạn: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng, độ dài nguồn.
+// Chưa lưu Source, Fact, Variant, Check vào DB (làm ở việc riêng sau D33).
+import { ForbiddenError } from "@/lib/auth/membership";
+import { requireWorkspace } from "@/lib/auth/workspaces";
 import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
@@ -30,7 +32,27 @@ const FootnotesSchema = z
   .array(z.object({ marker: z.number().int().min(1).max(99), excerpt: z.string().max(300), note: z.string().max(300) }))
   .max(30);
 
-export async function fetchSourceAction(url: string): Promise<FetchSourceResult> {
+const FORBIDDEN_MESSAGE = "Bạn không có quyền với thương hiệu này. Hãy đăng nhập đúng tài khoản rồi thử lại.";
+
+/**
+ * D33: kiểm đăng nhập + Membership của workspace (slug trên URL). Mọi vai trò thành viên đều dùng được màn
+ * Tạo nội dung. Chưa đăng nhập: `requireWorkspace` gọi `redirect("/dang-nhap")` — lỗi điều hướng đó được ném
+ * tiếp để Next.js chuyển trang. Trả `null` nếu được phép.
+ */
+async function guard(workspace: unknown): Promise<string | null> {
+  if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) return FORBIDDEN_MESSAGE;
+  try {
+    await requireWorkspace(workspace);
+    return null;
+  } catch (err) {
+    if (err instanceof ForbiddenError) return FORBIDDEN_MESSAGE;
+    throw err;
+  }
+}
+
+export async function fetchSourceAction(workspace: string, url: string): Promise<FetchSourceResult> {
+  const denied = await guard(workspace);
+  if (denied) return { ok: false, error: denied };
   if (typeof url !== "string" || url.length > 2048) {
     return { ok: false, error: "Link không hợp lệ. Hãy dán nội dung bài vào ô bên dưới." };
   }
@@ -41,10 +63,13 @@ export type ExtractFactsActionResult = ({ ok: true } & ExtractFactsResult) | Ste
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
 export async function extractFactsAction(input: {
+  workspace: string;
   text: string;
   url?: string;
   footnotes?: unknown;
 }): Promise<ExtractFactsActionResult> {
+  const denied = await guard(input?.workspace);
+  if (denied) return { ok: false, retryable: false, error: denied };
   const text = typeof input?.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, retryable: false, error: "Chưa có nội dung nguồn để trích dữ kiện." };
   if (text.length > MAX_SOURCE_CHARS) {
@@ -77,9 +102,12 @@ export type AssessSegmentsActionResult = ({ ok: true } & AssessSegmentsResult) |
  * Danh sách tệp lấy ở server (tạm từ GIC_02 cho tới khi có C06), không nhận từ trình duyệt.
  */
 export async function assessSegmentsAction(input: {
+  workspace: string;
   facts: unknown;
   source?: { title?: unknown; url?: unknown };
 }): Promise<AssessSegmentsActionResult> {
+  const denied = await guard(input?.workspace);
+  if (denied) return { ok: false, retryable: false, error: denied };
   const parsed = FactListSchema.safeParse(input?.facts);
   if (!parsed.success) return { ok: false, retryable: false, error: "Danh sách dữ kiện không hợp lệ. Hãy rút ý chính lại." };
   if (parsed.data.length === 0) {
@@ -202,6 +230,8 @@ export type GenerateVariantsActionResult = ({ ok: true; matrix: VariantMatrix } 
  * Hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace, không nhận từ trình duyệt.
  */
 export async function generateVariantsAction(input: unknown): Promise<GenerateVariantsActionResult> {
+  const denied = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (denied) return { ok: false, retryable: false, error: denied };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
   const { workspace, facts, segments, channels, source, sourceText, expertNote } = parsed.data;
@@ -245,6 +275,8 @@ export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[] } | St
 
 /** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. Không lưu Check (chờ C04). */
 export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsActionResult> {
+  const denied = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (denied) return { ok: false, retryable: false, error: denied };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
   const { workspace, facts, source, sourceText, variants, variantFlags } = parsed.data;

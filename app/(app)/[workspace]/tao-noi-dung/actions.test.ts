@@ -4,6 +4,8 @@ import { ThinkingLevel } from "@google/genai";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
+// D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
+vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
 const { extractFacts, assessSegments } = vi.hoisted(() => ({
   extractFacts: vi.fn(async () => ({
@@ -43,7 +45,7 @@ describe("D31: mức suy nghĩ", () => {
 describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => {
   it("extractFactsAction gọi bước 1 với LOW", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    const r = await extractFactsAction({ text: "Nội dung nguồn." });
+    const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "Nội dung nguồn." });
     expect(r.ok).toBe(true);
     expect(extractFacts).toHaveBeenCalledWith(
       "Nội dung nguồn.",
@@ -54,7 +56,7 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
 
   it("assessSegmentsAction gọi bước 2 với LOW", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    const r = await assessSegmentsAction({ facts: [FACT] });
+    const r = await assessSegmentsAction({ workspace: "ecomdy-demo", facts: [FACT] });
     expect(r.ok).toBe(true);
     expect(assessSegments).toHaveBeenCalledWith(
       [FACT],
@@ -65,7 +67,7 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
   });
 
   it("vẫn giữ giới hạn độ dài nguồn", async () => {
-    const r = await extractFactsAction({ text: "a".repeat(30_001) });
+    const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "a".repeat(30_001) });
     expect(r.ok).toBe(false);
     expect(extractFacts).not.toHaveBeenCalled();
   });

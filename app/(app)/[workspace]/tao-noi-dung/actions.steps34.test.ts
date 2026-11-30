@@ -4,6 +4,8 @@ import { ThinkingLevel } from "@google/genai";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
+// D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
+vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
 const { generateVariants, reviewDrafts } = vi.hoisted(() => ({
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),

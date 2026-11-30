@@ -109,7 +109,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     resetFacts();
     if (looksLikeUrl(sourceText)) {
       startFetching(async () => {
-        const result = await fetchSourceAction(sourceText.trim());
+        const result = await fetchSourceAction(workspace, sourceText.trim());
         if (result.ok) {
           setSource(result.source);
         } else {
@@ -258,7 +258,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const run = ++assessRun.current;
     setAssessError(null);
     startAssessing(async () => {
-      const result = await assessSegmentsAction({ facts: chosen, source: { title: source?.title, url: source?.url } });
+      const result = await assessSegmentsAction({
+        workspace,
+        facts: chosen,
+        source: { title: source?.title, url: source?.url },
+      });
       if (run !== assessRun.current) return;
       if (result.ok) {
         setSegmentRows(result.segments);
@@ -289,7 +293,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     extractPending.current = run;
     setExtractError(null);
     startExtracting(async () => {
-      const result = await extractFactsAction({ text: src.text, url: src.url, footnotes: src.footnotes ?? [] });
+      const result = await extractFactsAction({ workspace, text: src.text, url: src.url, footnotes: src.footnotes ?? [] });
       if (extractPending.current === run) extractPending.current = -1;
       if (run !== extractRun.current) return;
       if (result.ok) {
