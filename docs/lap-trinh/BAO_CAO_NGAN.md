@@ -87,4 +87,4 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
   3. Đăng nhập Mai → không thấy nút Duyệt, gọi thẳng API duyệt phải 403; đăng nhập Tuấn → duyệt được, trạng thái đổi, lịch sử có tên + giờ.
   4. Sửa caption bản đã duyệt → về Chờ duyệt, `content_hash` đổi, lịch sử có dòng "đưa về Chờ duyệt".
 - Câu hỏi cho luồng Lập trình: không
-- Giờ push cuối cùng lên GitHub: chưa push (chờ người kiểm/rà soát)
+- Giờ push cuối cùng lên GitHub: 01/12/2026 01:46 (giờ VN)
