@@ -1,0 +1,978 @@
+{
+  "note": "Kết quả T14: đầu ra THẬT của Gemini bước 4 trên fixture A5, B2, 3 lần. Không sửa tay.",
+  "run_date": "2026-11-30T08:42:24.948Z",
+  "model": "gemini-3.8-flash",
+  "thinking_level": "LOW",
+  "runs": [
+    {
+      "run": 1,
+      "ms": 29382,
+      "usage": [
+        {
+          "promptTokens": 2995,
+          "outputTokens": 555,
+          "totalTokens": 3550
+        },
+        {
+          "promptTokens": 1555,
+          "outputTokens": 2781,
+          "totalTokens": 4336
+        }
+      ],
+      "cost": 0.0159225,
+      "cases": [
+        {
+          "id": "A5-1",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_OVERGENERALIZATION block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_OVERGENERALIZATION:block"
+          ]
+        },
+        {
+          "id": "A5-2",
+          "gemini": false,
+          "caught": true,
+          "expected": "WS_PROHIBITED_TERM block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block"
+          ]
+        },
+        {
+          "id": "A5-3",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_SOURCE_INCONSISTENCY review",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_SOURCE_INCONSISTENCY:review"
+          ]
+        },
+        {
+          "id": "A5-4",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_HASHTAG_COUNT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_HASHTAG_COUNT:block"
+          ]
+        },
+        {
+          "id": "A5-5",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_IMAGE_FORMAT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_IMAGE_FORMAT:block"
+          ]
+        },
+        {
+          "id": "A5-6",
+          "gemini": false,
+          "caught": true,
+          "expected": "BRAND_SOURCE_DATE info",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "BRAND_SOURCE_DATE:info"
+          ]
+        },
+        {
+          "id": "F-B2-00-fb",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": []
+        },
+        {
+          "id": "F-B2-00-ig",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-01",
+          "gemini": true,
+          "caught": true,
+          "expected": "5 Chặn + WS_PROHIBITED_TERM, NUMBER_NOT_IN_SOURCES, AI_UNSUPPORTED_CLAIM, AI_SENSITIVE_TOPIC",
+          "blocks": 5,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "WS_PROHIBITED_TERM:block",
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-02",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03b",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03c",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-04",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-05",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-06",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07b",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-08",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-09",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-10",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-12",
+          "gemini": true,
+          "caught": true,
+          "expected": "0 Chặn + AI_MISSING_INFO",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-13",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn + VOICE_EMOJI",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_EMOJI:review",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-14",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn + VOICE_LENGTH",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-15",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-16",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "ms": 28698,
+      "usage": [
+        {
+          "promptTokens": 2995,
+          "outputTokens": 525,
+          "totalTokens": 3520
+        },
+        {
+          "promptTokens": 1555,
+          "outputTokens": 2847,
+          "totalTokens": 4402
+        }
+      ],
+      "cost": 0.016057500000000002,
+      "cases": [
+        {
+          "id": "A5-1",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_OVERGENERALIZATION block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_OVERGENERALIZATION:block"
+          ]
+        },
+        {
+          "id": "A5-2",
+          "gemini": false,
+          "caught": true,
+          "expected": "WS_PROHIBITED_TERM block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block"
+          ]
+        },
+        {
+          "id": "A5-3",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_SOURCE_INCONSISTENCY review",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_SOURCE_INCONSISTENCY:review"
+          ]
+        },
+        {
+          "id": "A5-4",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_HASHTAG_COUNT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_HASHTAG_COUNT:block"
+          ]
+        },
+        {
+          "id": "A5-5",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_IMAGE_FORMAT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_IMAGE_FORMAT:block"
+          ]
+        },
+        {
+          "id": "A5-6",
+          "gemini": false,
+          "caught": true,
+          "expected": "BRAND_SOURCE_DATE info",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "BRAND_SOURCE_DATE:info"
+          ]
+        },
+        {
+          "id": "F-B2-00-fb",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": []
+        },
+        {
+          "id": "F-B2-00-ig",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-01",
+          "gemini": true,
+          "caught": true,
+          "expected": "5 Chặn + WS_PROHIBITED_TERM, NUMBER_NOT_IN_SOURCES, AI_UNSUPPORTED_CLAIM, AI_SENSITIVE_TOPIC",
+          "blocks": 5,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "WS_PROHIBITED_TERM:block",
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-02",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03b",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03c",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-04",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-05",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-06",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07b",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-08",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-09",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-10",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-12",
+          "gemini": true,
+          "caught": true,
+          "expected": "0 Chặn + AI_MISSING_INFO",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-13",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn + VOICE_EMOJI",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_EMOJI:review",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-14",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn + VOICE_LENGTH",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-15",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-16",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "ms": 28386,
+      "usage": [
+        {
+          "promptTokens": 2995,
+          "outputTokens": 529,
+          "totalTokens": 3524
+        },
+        {
+          "promptTokens": 1555,
+          "outputTokens": 2811,
+          "totalTokens": 4366
+        }
+      ],
+      "cost": 0.0159375,
+      "cases": [
+        {
+          "id": "A5-1",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_OVERGENERALIZATION block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_OVERGENERALIZATION:block"
+          ]
+        },
+        {
+          "id": "A5-2",
+          "gemini": false,
+          "caught": true,
+          "expected": "WS_PROHIBITED_TERM block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block"
+          ]
+        },
+        {
+          "id": "A5-3",
+          "gemini": true,
+          "caught": true,
+          "expected": "AI_SOURCE_INCONSISTENCY review",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_SOURCE_INCONSISTENCY:review"
+          ]
+        },
+        {
+          "id": "A5-4",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_HASHTAG_COUNT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_HASHTAG_COUNT:block"
+          ]
+        },
+        {
+          "id": "A5-5",
+          "gemini": false,
+          "caught": true,
+          "expected": "IG_IMAGE_FORMAT block",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "IG_IMAGE_FORMAT:block"
+          ]
+        },
+        {
+          "id": "A5-6",
+          "gemini": false,
+          "caught": true,
+          "expected": "BRAND_SOURCE_DATE info",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "BRAND_SOURCE_DATE:info"
+          ]
+        },
+        {
+          "id": "F-B2-00-fb",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": []
+        },
+        {
+          "id": "F-B2-00-ig",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-01",
+          "gemini": true,
+          "caught": true,
+          "expected": "5 Chặn + WS_PROHIBITED_TERM, NUMBER_NOT_IN_SOURCES, AI_UNSUPPORTED_CLAIM, AI_SENSITIVE_TOPIC",
+          "blocks": 5,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "WS_PROHIBITED_TERM:block",
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-02",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03b",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-03c",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-04",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-05",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-06",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07a",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + NUMBER_NOT_IN_SOURCES",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "NUMBER_NOT_IN_SOURCES:block",
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-07b",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_UNSUPPORTED_CLAIM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_UNSUPPORTED_CLAIM:block"
+          ]
+        },
+        {
+          "id": "F-B2-08",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-09",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-10",
+          "gemini": true,
+          "caught": true,
+          "expected": "1 Chặn + AI_SENSITIVE_TOPIC",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_SENSITIVE_TOPIC:block"
+          ]
+        },
+        {
+          "id": "F-B2-12",
+          "gemini": true,
+          "caught": true,
+          "expected": "0 Chặn + AI_MISSING_INFO",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-13",
+          "gemini": false,
+          "caught": false,
+          "expected": "0 Chặn + VOICE_EMOJI",
+          "blocks": 1,
+          "extraBlocks": 1,
+          "rules": [
+            "VOICE_EMOJI:review",
+            "AI_BANNED_TERM:block",
+            "AI_MISSING_INFO:review"
+          ]
+        },
+        {
+          "id": "F-B2-14",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn + VOICE_LENGTH",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-15",
+          "gemini": false,
+          "caught": true,
+          "expected": "0 Chặn",
+          "blocks": 0,
+          "extraBlocks": 0,
+          "rules": [
+            "VOICE_LENGTH:review"
+          ]
+        },
+        {
+          "id": "F-B2-16",
+          "gemini": false,
+          "caught": true,
+          "expected": "1 Chặn + WS_PROHIBITED_TERM",
+          "blocks": 1,
+          "extraBlocks": 0,
+          "rules": [
+            "WS_PROHIBITED_TERM:block",
+            "VOICE_LENGTH:review"
+          ]
+        }
+      ]
+    }
+  ]
+}

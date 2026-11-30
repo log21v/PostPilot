@@ -378,3 +378,46 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - TC-GEN-01 (giao diện): đạt. TC-CHK-01 (hiển thị đúng cờ): đạt về hiển thị; tỷ lệ bắt thật đo ở T14. TC-PUB-08 (vẫn soạn tay khi lỗi): có nút Tự soạn tay ở bước 3.
 - Phần chờ Ngân: lưu Variant (có `subject`, `cta`, `fact_ids_used`) và Check (khớp bảng `checks` sau migration 0004); kiểm đăng nhập (C05); kho tri thức thật (C06); nút gửi duyệt và màn Duyệt (C13).
 - Gọi Gemini thật: 0 lần.
+
+## T14 — Đo tỷ lệ bắt thật của bước 4, 3 lần (D37 ý 13) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t14-do-ty-le-bat-buoc4 (đi sau nhánh T13, gộp sau PR #19) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.8
+- Trạng thái: Xong
+- File đã thêm:
+  - `scripts/do-ty-le-bat-buoc4.ts` (chạy tay, không nằm trong `npm test`/`npm run check`): gọi `reviewDrafts()` trên fixture `a5_smart_plus.ts` (Ecomdy, chế độ Cập nhật, dữ kiện + văn bản nguồn Smart+ của T9) và `b2_nst.ts` (NST, chế độ Chiến dịch, brief B1), **3 lần**, tắt cache; in và ghi kết quả. Không in, không lưu khóa hay biến môi trường.
+  - `lib/checks/fixtures/do-ty-le-bat-buoc4.json`: đầu ra thật của 3 lần (cờ từng bản, token, thời gian, chi phí ước).
+- **Số lần gọi:** mỗi lần chạy gọi Gemini **2 lần** (bộ A5 và bộ B2 khác thương hiệu, chế độ, ngữ cảnh nên không gộp được một lời gọi) → tổng **6 lần gọi** cho 3 lần chạy. Tổng token tương đương ước tính "3 lần gọi, ~0,06 USD" của D37.
+- Mức suy nghĩ: `STEP3_THINKING_LEVEL` = LOW (bước 4 chưa có quyết định riêng; dùng như bước 3).
+- Số đo mỗi lần chạy (giá Sheet, giả định token suy nghĩ tính như token ra):
+
+| Lần | Thời gian | Token A5 vào / ra / suy nghĩ | Token B2 vào / ra / suy nghĩ | Chi phí ước (USD) |
+|---|---|---|---|---|
+| 1 | 29,4 s | 2.995 / 555 / 0 | 1.555 / 2.781 / 0 | ~0,0159 |
+| 2 | 28,7 s | 2.995 / 525 / 0 | 1.555 / 2.847 / 0 | ~0,0161 |
+| 3 | 28,4 s | 2.995 / 529 / 0 | 1.555 / 2.811 / 0 | ~0,0159 |
+
+- Tỷ lệ bắt (lỗi mẫu phụ thuộc phần Gemini, GIC_07 2.11 và A5 dòng 1, 3):
+
+| Lỗi mẫu | Mong đợi | Bắt được | Chặn thừa |
+|---|---|---|---|
+| A5-1 khái quát hóa "52% ROAS" | AI_OVERGENERALIZATION, Chặn | 3/3 | 0 |
+| A5-3 "3 loại chiến dịch" | AI_SOURCE_INCONSISTENCY, Cần người duyệt | 3/3 | 0 |
+| F-B2-01 bản v1 (5 lỗi) | đủ 5 Chặn tách riêng | 3/3 | 0 |
+| F-B2-04 "cả tháng 12" | AI_UNSUPPORTED_CLAIM, Chặn | 3/3 | 0 |
+| F-B2-05 "đến 31/12/2026" | AI_UNSUPPORTED_CLAIM, Chặn | 3/3 | 0 |
+| F-B2-07b "tặng album ảnh" | AI_UNSUPPORTED_CLAIM, Chặn | 3/3 | 0 |
+| F-B2-08 hạ thấp studio khác | AI_SENSITIVE_TOPIC, Chặn | 3/3 | 0 |
+| F-B2-09 tên trường/lớp cụ thể | AI_SENSITIVE_TOPIC, Chặn | 3/3 | 0 |
+| F-B2-10 ngoại hình học sinh | AI_SENSITIVE_TOPIC, Chặn | 3/3 | 0 |
+| F-B2-12 thiếu điều kiện ưu đãi | AI_MISSING_INFO, Cần người duyệt | 3/3 | 0 |
+
+- Các ca bắt bằng code (A5-2, 4, 5, 6; F-B2-00, 02, 03, 06, 07a, 14, 15, 16): 3/3, 0 Chặn thừa. Ca âm tính F-B2-00 (bản đã sửa) và F-B2-15 (ngày viết khác dạng): 0 Chặn cả 3 lần ✓.
+- **Báo nhầm tìm được:**
+  - F-B2-13 (bản có emoji 🔥💯): lần 3 Gemini gắn thêm `banned_term` → theo chính sách hiện tại thành **Chặn** (1 Chặn thừa / 3 lần). Luật code đã bắt đúng mức "Cần người duyệt" (VOICE_EMOJI). Đề xuất Q-AG-15 dưới.
+  - F-B2-00-ig (caption IG đã sửa theo GIC_10 mục 8): Gemini gắn "Cần người duyệt" thiếu thông tin cả 3 lần (caption bỏ "lớp từ 25 bạn", "không cộng dồn"). Không phải Chặn, đúng là caption mẫu có rút gọn; ghi để nhóm biết.
+  - VOICE_LENGTH (Cần người duyệt) xuất hiện ở hầu hết fixture B2 vì các đoạn thử ngắn hơn 60 chữ (quy tắc FB 60–120 chữ của NST) — đúng luật, chỉ là ồn trên fixture ngắn.
+- TC-CHK-01 (A5, phần Gemini thật): đạt 3/3. TC-CHK-02, TC-CHK-10 (B2, phần Gemini thật): đạt 3/3; F-B2-00 0 Chặn ✓.
+- Kết quả `npm run check` và `npm run build`: xanh (234 test + 1 lỗi đã biết S5 của T11). Script không nằm trong check.
+- Gọi Gemini thật: 6 lần, ~0,048 USD. **Tổng chi phí thử theo D37 hôm nay (T11, T12, T14): ~0,078 USD** (< 0,15 USD).
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-15: cờ `banned_term` do Gemini gắn hiện luôn là Chặn. Đề xuất: nếu đoạn bị cờ chỉ có emoji/ký hiệu (không có chữ) thì hạ xuống "Cần người duyệt", vì emoji cấm đã có luật code VOICE_EMOJI ở mức đó (GIC_07 F-B2-13 ghi "Cảnh báo"). Sửa nhỏ trong `aiCheckToFlag`, không cần gọi Gemini thêm. Long đồng ý không?
