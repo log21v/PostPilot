@@ -82,13 +82,17 @@ async function step1(useDefault: boolean) {
 
 async function step2() {
   const step1File = path.join(FIXTURE_DIR, "step1.json");
-  const fixture1 = JSON.parse(await readFile(step1File, "utf8")) as { output: { facts: Fact[] } };
+  const fixture1 = JSON.parse(await readFile(step1File, "utf8")) as {
+    source: { title: string; url: string };
+    output: { facts: Fact[] };
+  };
   const facts = fixture1.output.facts;
 
   let usage: GeminiUsage | undefined;
   console.log(`Đang gọi Gemini bước 2 (mức ${STEP2_THINKING_LEVEL ?? "mặc định"}) trên ${facts.length} dữ kiện…`);
   const started = performance.now();
-  const result = await assessSegments(facts, DEMO_SEGMENTS, { thinkingLevel: STEP2_THINKING_LEVEL }, { cache: false, onUsage: (u) => (usage = u) });
+  const result = await assessSegments(facts, DEMO_SEGMENTS, { thinkingLevel: STEP2_THINKING_LEVEL, source: { title: fixture1.source.title, url: fixture1.source.url } },
+    { cache: false, onUsage: (u) => (usage = u) });
   const ms = Math.round(performance.now() - started);
 
   console.log(`\nThời gian: ${ms} ms`);

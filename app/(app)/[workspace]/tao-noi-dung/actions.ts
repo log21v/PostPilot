@@ -67,7 +67,10 @@ export type AssessSegmentsActionResult = ({ ok: true } & AssessSegmentsResult) |
  * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
  * Danh sách tệp lấy ở server (tạm từ GIC_02 cho tới khi có C06), không nhận từ trình duyệt.
  */
-export async function assessSegmentsAction(input: { facts: unknown }): Promise<AssessSegmentsActionResult> {
+export async function assessSegmentsAction(input: {
+  facts: unknown;
+  source?: { title?: unknown; url?: unknown };
+}): Promise<AssessSegmentsActionResult> {
   const parsed = FactListSchema.safeParse(input?.facts);
   if (!parsed.success) return { ok: false, retryable: false, error: "Danh sách dữ kiện không hợp lệ. Hãy rút ý chính lại." };
   if (parsed.data.length === 0) {
@@ -77,7 +80,14 @@ export async function assessSegmentsAction(input: { facts: unknown }): Promise<A
     const result = await assessSegments(
       parsed.data,
       DEMO_SEGMENTS,
-      { thinkingLevel: STEP2_THINKING_LEVEL },
+      {
+        thinkingLevel: STEP2_THINKING_LEVEL,
+        // T11: tiêu đề + URL để bước 2 biết sản phẩm chính (applies vs other_product).
+        source: {
+          title: typeof input.source?.title === "string" ? input.source.title.slice(0, 500) : undefined,
+          url: typeof input.source?.url === "string" ? input.source.url.slice(0, 2048) : undefined,
+        },
+      },
       { onUsage: (u) => logUsage("step2", u) },
     );
     return { ok: true, ...result };
