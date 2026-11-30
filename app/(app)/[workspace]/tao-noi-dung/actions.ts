@@ -1,15 +1,24 @@
 "use server";
-// Người giữ: Thùy (C07, C08, C10). Server Function cho màn Tạo nội dung.
+// Người giữ: Thùy (C07, C08, C10, C11, C12). Server Function cho màn Tạo nội dung.
 //
 // D33: bật trên Vercel cho 3 thành viên test; khi C05 gộp phải thêm kiểm đăng nhập + `requireMembership`
-// ngay ở cả 3 Server Function (gọi được bằng POST trực tiếp, không chỉ qua giao diện).
+// ngay ở CẢ 5 Server Function (gọi được bằng POST trực tiếp, không chỉ qua giao diện).
+// T13: bước 3 và bước 4 là 2 Server Function riêng, màn hình gọi lần lượt — mỗi bước có thể chờ ~189 giây
+// khi 429/503 liên tục, gộp chung có thể vượt maxDuration 300 giây của trang.
+// Chưa lưu Variant, Check vào DB (chờ C04).
 // Trong lúc chờ: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng và độ dài
 // nguồn; Long đã đặt hạn mức chi tiêu cho khóa Gemini. Chưa lưu `Source`/`Fact` vào DB (chờ C04).
-import { assessSegments, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
+import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
+import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
+import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
+import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
+import { DEMO_BRANDS } from "@/lib/pipeline/brand";
+import { generateVariants, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
+import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import { extractFacts, FactListSchema, type ExtractFactsResult } from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
-import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL } from "@/lib/pipeline/thinking";
+import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { z } from "zod";
 
@@ -93,6 +102,180 @@ export async function assessSegmentsAction(input: {
     return { ok: true, ...result };
   } catch (err) {
     console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
+    return toStepError(err);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// T13 (D37 ý 12): bước 3 viết bài, bước 4 kiểm tra. Dữ liệu từ trình duyệt đều kiểm bằng zod.
+
+const SegmentRowsSchema = z
+  .array(
+    z.object({
+      segment_id: z.string().max(20),
+      status: z.enum(SEGMENT_STATUSES),
+      reason: z.string().max(2000),
+      fact_ids: z.array(z.string().max(20)).max(60),
+      conditions: z.array(z.string().max(500)).max(20),
+      open_questions: z.array(z.string().max(500)).max(20),
+    }),
+  )
+  .max(20);
+
+const SourceInfoSchema = z.object({
+  title: z.string().max(500),
+  publisher: z.string().max(200),
+  published_date: z.string().max(10),
+  url: z.string().max(2048),
+});
+
+const WriteInputSchema = z.object({
+  workspace: z.string().max(100),
+  facts: FactListSchema,
+  segments: SegmentRowsSchema,
+  channels: z.array(z.enum(["facebook", "instagram"])).max(2),
+  source: SourceInfoSchema,
+  sourceText: z.string().max(MAX_SOURCE_CHARS),
+  expertNote: z.string().max(2000).optional(),
+});
+
+const VariantDraftSchema = z.object({
+  channel: z.enum(CHANNELS),
+  segment_id: z.string().max(20).nullable(),
+  subject: z.string().max(500),
+  text: z.string().min(1).max(10_000),
+  hashtags: z.array(z.string().max(100)).max(60),
+  cta: z.string().max(1000),
+  fact_ids_used: z.array(z.string().max(20)).max(60),
+  evidence: z
+    .array(
+      z.object({
+        claim: z.string().max(1000),
+        fact_id: z.string().max(20).nullable(),
+        chunk_id: z.string().max(100).nullable(),
+      }),
+    )
+    .max(60),
+});
+
+const VariantFlagSchema = z.object({
+  variant_ref: z.string().max(60),
+  code: z.enum([
+    "missing_variant",
+    "unexpected_variant",
+    "duplicate_variant",
+    "unknown_fact_id",
+    "unknown_chunk_id",
+    "voice_example_as_evidence",
+    "evidence_missing",
+    "placeholder_missing",
+    "missing_source_date",
+    "number_not_in_sources",
+  ]),
+  message: z.string().max(500),
+});
+
+const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true, expertNote: true }).extend({
+  variants: z.array(VariantDraftSchema).min(1).max(20),
+  variantFlags: z.array(VariantFlagSchema).max(100),
+});
+
+const BAD_INPUT: StepError = {
+  ok: false,
+  retryable: false,
+  error: "Dữ liệu gửi lên không hợp lệ. Hãy tải lại trang và làm lại.",
+};
+
+/** Kho tri thức của workspace. Tạm dùng bộ mẫu trong bộ nhớ (C06 chưa có); cùng câu hỏi → cùng kết quả ở bước 3 và 4. */
+function knowledgeFor(workspace: string, sourceTitle: string): RetrievalResult {
+  return retrieveKnowledge(DEMO_KNOWLEDGE, {
+    workspaceId: workspace,
+    query: sourceTitle,
+    today: new Date().toISOString().slice(0, 10),
+  });
+}
+
+export type GenerateVariantsActionResult = ({ ok: true; matrix: VariantMatrix } & GenerateVariantsResult) | StepError;
+
+/**
+ * Bước 3 (C11): dựng ma trận tệp × kênh bằng code (D25) từ bảng tệp người dùng đã xác nhận, rồi viết bài.
+ * Hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace, không nhận từ trình duyệt.
+ */
+export async function generateVariantsAction(input: unknown): Promise<GenerateVariantsActionResult> {
+  const parsed = WriteInputSchema.safeParse(input);
+  if (!parsed.success) return BAD_INPUT;
+  const { workspace, facts, segments, channels, source, sourceText, expertNote } = parsed.data;
+  const brand = DEMO_BRANDS[workspace];
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+  if (facts.length === 0) {
+    return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
+  }
+  const matrix = buildVariantMatrix(segments, channels);
+  if (matrix.slots.length === 0) {
+    return {
+      ok: false,
+      retryable: false,
+      error: "Chưa có kênh hay nhóm khách nào cần viết. Hãy chọn kênh đăng ở bước trước.",
+    };
+  }
+  try {
+    const result = await generateVariants(
+      {
+        mode: "update",
+        brand,
+        source,
+        sourceText,
+        facts,
+        segments,
+        expertNote: expertNote?.trim() || undefined,
+        matrix,
+        knowledge: knowledgeFor(workspace, source.title),
+      },
+      { thinkingLevel: STEP3_THINKING_LEVEL },
+      { onUsage: (u) => logUsage("step3", u) },
+    );
+    return { ok: true, matrix, ...result };
+  } catch (err) {
+    console.error("[gemini] step3 lỗi", err instanceof Error ? err.message : err);
+    return toStepError(err);
+  }
+}
+
+export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[] } | StepError;
+
+/** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. Không lưu Check (chờ C04). */
+export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsActionResult> {
+  const parsed = ReviewInputSchema.safeParse(input);
+  if (!parsed.success) return BAD_INPUT;
+  const { workspace, facts, source, sourceText, variants, variantFlags } = parsed.data;
+  const brand = DEMO_BRANDS[workspace];
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+  try {
+    const reviews = await reviewDrafts(
+      {
+        drafts: variants.map((v) => ({
+          ref: slotRef(v),
+          channel: v.channel,
+          segment_id: v.segment_id,
+          subject: v.subject,
+          text: v.text,
+          hashtags: v.hashtags,
+        })),
+        brand,
+        mode: "update",
+        source,
+        sourceText,
+        facts,
+        chunks: knowledgeFor(workspace, source.title).chunks,
+        variantFlags,
+      },
+      // Bước 4 chưa có quyết định riêng về mức suy nghĩ: dùng như bước 3 (LOW), đo ở T14.
+      { thinkingLevel: STEP3_THINKING_LEVEL },
+      { onUsage: (u) => logUsage("step4", u) },
+    );
+    return { ok: true, reviews };
+  } catch (err) {
+    console.error("[gemini] step4 lỗi", err instanceof Error ? err.message : err);
     return toStepError(err);
   }
 }
