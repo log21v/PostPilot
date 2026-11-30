@@ -184,3 +184,32 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - So nội dung: hai mức ra cùng 7 dữ kiện, cùng thứ tự; mọi `quote` khớp nguyên văn (0 cờ); `qualifiers` của số liệu 18% đều giữ đủ (thử nghiệm kín 08–10/2026, 120 cửa hàng, TP.HCM) và điều kiện ≥ 2.000 người theo dõi. Khác nhỏ: `LOW` xếp giá gói vào loại `other` thay vì `product`, và F5 `qualifiers` ngắn hơn ("Mỗi tháng").
 - **Đề xuất Q-AG-4: dùng `LOW` cho bước 1.** Lý do: cùng số dữ kiện và cùng độ bám nguồn trên mẫu này; nhanh hơn ~2,2 lần (7 s so với 16 s); tốn khoảng một nửa (không có token suy nghĩ). Lưu ý: mới thử 1 nguồn ngắn, mỗi mức 1 lần. Long chốt; Thùy chưa đặt mặc định trong code. Sau khi chốt, T4 chạy Smart+ 1 lần ở mức đã chốt để kiểm F3/F8 (`qualifiers`) và lưu fixture.
 - TC-FACT-09 (một phần): lấy được số token thật (vào, ra, suy nghĩ): đạt.
+
+## T8 — Sửa code theo D31, D32, D33 — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t8-gemini-d31-d33 · PR: mở từ nhánh này vào main (đẩy ngay)
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: Xong phần code. **Còn dòng kiểm trên Vercel** (chờ Long gộp và deploy).
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/pipeline/thinking.ts`: `STEP1_THINKING_LEVEL`, `STEP2_THINKING_LEVEL` = `ThinkingLevel.LOW` (D31). Nếu T9 phải quay về mặc định thì chỉ sửa dòng bước 1 thành `undefined`.
+  - Sửa `lib/pipeline/gemini.ts` (D32): `REQUEST_TIMEOUT_MS` 90 000 → 45 000; 504 thử lại đúng 1 lần (`MAX_504_ATTEMPTS` = 2 lần gọi bị 504); 429/503 giữ tối đa 4 lần gọi; lỗi khác không thử lại. Hết lượt 504 → `GeminiError` (`api_error`, 504) → màn hình báo "phản hồi quá lâu" và vẫn cho soạn tay (E10).
+  - Sửa `app/(app)/[workspace]/tao-noi-dung/actions.ts` (D31, D33): hai action truyền hằng số LOW xuống bước 1, bước 2; bỏ `geminiAllowed()` (chặn `NODE_ENV=production`); chú thích đầu file ghi việc phải làm khi C05 gộp. Giữ giới hạn: chặn địa chỉ nội bộ, 10 giây, 3 MB, 30.000 ký tự nguồn.
+  - Sửa chú thích `extractFacts.ts` (bỏ "chờ Long chốt Q-AG-4"), thêm 2 dòng vào `lib/pipeline/README.md`.
+  - Thêm test: 6 test D32 trong `gemini.test.ts` (504 rồi thành công → 2 lần gọi; 504 hai lần → lỗi sau 2 lần gọi, màn hình báo quá lâu + soạn tay; 503 xen 504; lỗi hủy không mã HTTP không thử lại; 503 liên tục dừng sau 4 lần; hằng số 45 giây). Thêm `tao-noi-dung/actions.test.ts` (4 test): hằng số LOW; hai action truyền LOW và chạy được khi `NODE_ENV=production` (`vi.stubEnv`, mock bước 1, 2); vẫn giữ giới hạn độ dài.
+- Không đụng `lib/env.ts`, `lib/types/`, `app/api/`, cài đặt Vercel.
+- Thay đổi "hợp đồng": không.
+- Kết quả `npm run check` và `npm run build`: xanh (132 test).
+- Kiểm SDK khi hết 45 giây (đọc mã `@google/genai` 3.6.1 trong `node_modules`):
+  - SDK gửi thời hạn cho Google qua header `X-Server-Timeout` (45 giây), nên khi chậm, Google thường trả **504 DEADLINE_EXCEEDED có `status` 504** → được thử lại 1 lần. Lần 504 hôm 29/11 (sau ~89 giây với thời hạn 90 giây) là trường hợp này.
+  - Đồng thời SDK đặt bộ đếm ngắt phía máy (`AbortController`) cùng 45 giây. Nếu bộ đếm này ngắt trước khi Google trả 504, SDK ném lỗi hủy (`AbortError`) **không có `status`** → giữ như cũ, không thử lại, màn hình báo "phản hồi quá lâu" và cho soạn tay.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-9: khi máy tự ngắt sau 45 giây (lỗi hủy, không có mã 504) thì hiện **không** thử lại. Có muốn coi lỗi này như 504 (thử lại 1 lần) không? Lưu ý: nếu thử lại thì một yêu cầu chậm có thể chờ tới ~90 giây.
+- Kiểm trên Vercel sau khi Long deploy: _chưa làm, sẽ bổ sung._
+
+## T8 bổ sung — Thời gian chạy trên Vercel (giấy 1.7 sửa 30/11 01:04) — 30/11/2026 (giờ VN)
+- Nhánh: feat/t8-gemini-d31-d33 (PR #11). Không sửa code, chỉ ghi theo giấy: **không sửa `maxDuration`** (route không thuộc thư mục của Thùy).
+- **Cần kiểm `maxDuration` của route gọi Gemini:** `app/(app)/[workspace]/tao-noi-dung/page.tsx` (file của Long). Ba Server Function trong `app/(app)/[workspace]/tao-noi-dung/actions.ts` (`fetchSourceAction`, `extractFactsAction`, `assessSegmentsAction`) chạy trong hàm của route này, nên dùng giới hạn thời gian của route. Hiện repo chưa đặt `maxDuration` ở đâu.
+- Thời gian xấu nhất một lần bấm, tính từ code hiện tại (chưa tính thời gian Gemini xử lý nhanh hơn hạn):
+  - `extractFactsAction` / `assessSegmentsAction`, gặp 429/503 liên tục: 4 lần gọi × 45 giây + chờ 1 + 2 + 4 giây (cộng tới 25%) ≈ **189 giây**.
+  - Gặp 504 liên tục: 2 lần gọi × 45 giây + chờ ~1 giây ≈ **91 giây**.
+  - `fetchSourceAction`: tối đa 4 lần tải (3 lần chuyển hướng) × 10 giây ≈ **40 giây**.
+- Nếu giới hạn của route trên Vercel thấp hơn ~190 giây, yêu cầu có thể bị Vercel cắt giữa chừng; màn hình khi đó nhận lỗi chung thay vì câu "Gemini đang quá tải…". Long hoặc luồng Lập trình quyết đặt `maxDuration` (hoặc giảm số lần thử lại).

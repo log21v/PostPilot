@@ -7,15 +7,21 @@ import { GoogleGenAI, type ThinkingLevel } from "@google/genai";
 import type { z } from "zod";
 import { requireGeminiKey, serverEnv } from "@/lib/env";
 
-/** Mã HTTP được thử lại: quá tải/hết hạn mức tạm thời. */
+/** Mã HTTP được thử lại tới MAX_ATTEMPTS lần: quá tải/hết hạn mức tạm thời. */
 const RETRYABLE_STATUS = new Set([429, 503]);
 /** Tổng số lần gọi tối đa (gồm lần đầu). */
 export const MAX_ATTEMPTS = 4;
+/** D32: Google trả 504 (DEADLINE_EXCEEDED) thì chỉ thử lại 1 lần (tối đa 2 lần gọi bị 504). */
+export const MAX_504_ATTEMPTS = 2;
 /** Thời gian chờ trước lần thử lại thứ n (ms): 1s, 2s, 4s, cộng ngẫu nhiên tới 25%. */
 const BASE_DELAY_MS = 1000;
 
-/** Thời gian tối đa cho một lần gọi Gemini (ms). */
-export const REQUEST_TIMEOUT_MS = 90_000;
+/**
+ * D32: thời gian tối đa cho một lần gọi Gemini (ms). SDK gửi kèm thời hạn này cho Google
+ * (header X-Server-Timeout), nên quá hạn thường nhận 504 từ Google; nếu máy mình tự ngắt
+ * trước thì SDK ném AbortError không có mã HTTP và không thử lại (Q-AG-9).
+ */
+export const REQUEST_TIMEOUT_MS = 45_000;
 
 export const CACHE_DIR =path.join(process.cwd(), ".cache", "gemini");
 
@@ -116,7 +122,7 @@ export function cacheKey(parts: Record<string, unknown>): string {
 
 /**
  * Gọi Gemini với structured output, tự thử lại khi 429/503 (chờ tăng dần, tối đa
- * MAX_ATTEMPTS lần), rồi kiểm JSON bằng zod. Khi phát triển, cache kết quả theo hash đầu vào
+ * MAX_ATTEMPTS lần) và khi 504 (đúng 1 lần, D32), rồi kiểm JSON bằng zod. Khi phát triển, cache kết quả theo hash đầu vào
  * ở `.cache/gemini/` (đã gitignore).
  */
 export async function callGeminiJson<T>(req: GeminiJsonRequest<T>, deps: GeminiDeps = {}): Promise<T> {
@@ -180,20 +186,28 @@ async function generateWithRetry(
   args: Parameters<GenerateFn>[0],
   sleep: (ms: number) => Promise<void>,
 ): Promise<string | GenerateResult> {
+  let deadlineHits = 0;
   for (let attempt = 1; ; attempt++) {
     try {
       return await generate(args);
     } catch (err) {
       const status = statusOf(err);
-      const retryable = status !== undefined && RETRYABLE_STATUS.has(status);
-      if (!retryable) {
+      if (status === 504) {
+        deadlineHits++;
+        if (deadlineHits >= MAX_504_ATTEMPTS || attempt >= MAX_ATTEMPTS) {
+          throw new GeminiError(
+            `Gemini phản hồi quá lâu (HTTP 504); đã thử lại ${deadlineHits - 1} lần.`,
+            "api_error",
+            status,
+          );
+        }
+      } else if (status === undefined || !RETRYABLE_STATUS.has(status)) {
         throw new GeminiError(
           `Gọi Gemini lỗi${status ? ` (HTTP ${status})` : ""}: ${err instanceof Error ? err.message : String(err)}`,
           "api_error",
           status,
         );
-      }
-      if (attempt >= MAX_ATTEMPTS) {
+      } else if (attempt >= MAX_ATTEMPTS) {
         throw new GeminiError(
           `Gemini đang quá tải hoặc hết hạn mức (HTTP ${status}); đã thử ${MAX_ATTEMPTS} lần. Thử lại sau ít phút.`,
           "rate_limited",

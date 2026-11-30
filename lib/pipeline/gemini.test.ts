@@ -13,7 +13,8 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 
-import { callGeminiJson, GeminiError, MAX_ATTEMPTS, type GenerateFn } from "./gemini";
+import { callGeminiJson, GeminiError, MAX_ATTEMPTS, REQUEST_TIMEOUT_MS, type GenerateFn } from "./gemini";
+import { toStepError } from "./errors";
 
 const schema = z.object({ ok: z.boolean() });
 const req = { prompt: "p", jsonSchema: { type: "object" }, zodSchema: schema };
@@ -72,6 +73,55 @@ describe("callGeminiJson", () => {
     const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
     expect(err.kind).toBe("api_error");
     expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  describe("D32: 504 thử lại đúng 1 lần", () => {
+    it("504 rồi thành công → trả kết quả, gọi 2 lần", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(apiError(504)).mockResolvedValueOnce('{"ok":true}');
+      await expect(callGeminiJson(req, { generate, sleep: noSleep, cache: false })).resolves.toEqual({ ok: true });
+      expect(generate).toHaveBeenCalledTimes(2);
+    });
+
+    it("504 hai lần liên tiếp → ném lỗi sau đúng 2 lần gọi, màn hình báo quá lâu và cho soạn tay", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(apiError(504));
+      const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
+      expect(err).toBeInstanceOf(GeminiError);
+      expect(err).toMatchObject({ kind: "api_error", status: 504 });
+      expect(generate).toHaveBeenCalledTimes(2);
+      const shown = toStepError(err);
+      expect(shown).toMatchObject({ retryable: true });
+      expect(shown.error).toContain("quá lâu");
+      expect(shown.error).toContain("tự soạn tay");
+    });
+
+    it("503 xen 504 → 504 vẫn chỉ được 1 lần thử lại", async () => {
+      const generate = vi
+        .fn<GenerateFn>()
+        .mockRejectedValueOnce(apiError(504))
+        .mockRejectedValueOnce(apiError(503))
+        .mockRejectedValueOnce(apiError(504));
+      const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
+      expect(err).toMatchObject({ status: 504 });
+      expect(generate).toHaveBeenCalledTimes(3);
+    });
+
+    it("lỗi hủy do máy tự ngắt (không có mã HTTP) → không thử lại (Q-AG-9)", async () => {
+      const abort = Object.assign(new Error("This operation was aborted"), { name: "AbortError" });
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(abort);
+      const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch((e) => e);
+      expect(err).toMatchObject({ kind: "api_error", status: undefined });
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it("503 liên tục vẫn dừng sau 4 lần", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(apiError(503));
+      await callGeminiJson(req, { generate, sleep: noSleep, cache: false }).catch(() => {});
+      expect(generate).toHaveBeenCalledTimes(4);
+    });
+
+    it("thời gian chờ mỗi lần gọi là 45 giây", () => {
+      expect(REQUEST_TIMEOUT_MS).toBe(45_000);
+    });
   });
 
   it("không phải JSON → invalid_json", async () => {
