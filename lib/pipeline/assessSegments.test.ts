@@ -107,6 +107,16 @@ describe("assessSegments (mock Gemini)", () => {
     expect(r.flags).toEqual([]);
   });
 
+  it("T16 (D40): chỉ dẫn gửi Gemini bắt buộc chọn unclear khi nguồn không nhắc tới tệp; unclear được giữ nguyên", async () => {
+    const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ segments: FULL }));
+    const r = await assessSegments(FACTS, DEMO_SEGMENTS, {}, { generate, sleep: async () => {}, cache: false });
+    const system = generate.mock.calls[0][0].systemInstruction ?? "";
+    expect(system).toMatch(/không nhắc tới tệp[^\n]*BẮT BUỘC chọn unclear/);
+    expect(system).toMatch(/không chọn applies\/conditional\/other_product chỉ dựa trên suy luận/);
+    // S5 (agency) không được nguồn nhắc tới → unclear kèm câu hỏi mở, không bị đổi.
+    expect(r.segments[4]).toMatchObject({ segment_id: "S5", status: "unclear", open_questions: ["Có hỗ trợ agency không?"] });
+  });
+
   it("status ngoài danh sách → lỗi schema", async () => {
     const bad = { segments: [{ ...FULL[0], status: "maybe" }] };
     await expect(assessSegments(FACTS, DEMO_SEGMENTS, {}, deps(bad))).rejects.toMatchObject({ kind: "schema_mismatch" });

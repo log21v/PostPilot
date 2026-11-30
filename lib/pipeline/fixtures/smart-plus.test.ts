@@ -102,15 +102,15 @@ describe("fixture Smart+ bước 2 (TC-SEG-01, 02, 03)", () => {
     expect(seg("S2")?.reason).toMatch(/GMV Max/);
   });
 
-  it("TC-SEG-03: điều suy ra ghi rõ \"Suy luận\"; S1 nếu nhắc Catalog Ads cũng phải ghi", () => {
-    expect(seg("S5")?.reason).toMatch(/^Suy luận:/);
-    if (/Catalog/i.test(seg("S1")?.reason ?? "")) expect(seg("S1")?.reason).toMatch(/Suy luận/);
+  it("TC-SEG-03: lý do nhắc Catalog Ads (gợi ý nguồn không gắn với tệp) phải ghi \"Suy luận\"", () => {
+    for (const s of fixture2.output.segments) {
+      if (/Catalog/i.test(s.reason)) expect(s.reason, s.segment_id).toMatch(/Suy luận/);
+    }
   });
 
-  // ĐANG SAI ở fixture T11 (ghi trong báo cáo T11): S5 ra "conditional" dựa trên suy luận, bảng A3 cần "unclear".
-  // Lần chạy T9 S5 đúng. Khi sửa prompt và chạy lại (cần Long cho thêm lượt), bỏ `.fails`.
-  it.fails("S5 (agency) là Chưa rõ kèm câu hỏi mở, theo bảng A3", () => {
+  it("T16 (D40): S5 (agency, nguồn không nhắc tới) là Chưa rõ kèm câu hỏi mở, theo bảng A3", () => {
     expect(seg("S5")?.status).toBe("unclear");
     expect(seg("S5")?.open_questions.length).toBeGreaterThan(0);
+    expect(seg("S5")?.fact_ids).toEqual([]);
   });
 });
