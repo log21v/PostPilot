@@ -55,3 +55,36 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Thay đổi hợp đồng: bổ sung helper và biến SEED_PASSWORD cho script seed, giữ chữ ký requireMembership. Seed 2 thương hiệu và 5 tài khoản demo bằng node --env-file=.env.local supabase/seed-c05.mjs; chạy lại dùng tài khoản và membership hiện có.
 - Kiểm tra: typecheck, lint, 249 test đạt, 1 expected fail. npm run build mặc định Turbopack đạt, 12/12 trang. Có 3 test mới cho phiên, vai trò và workspace ngoài quyền.
 - Chưa xác minh trên Supabase chung: chạy seed hai lần, đăng nhập Mai/Vy/Tuấn/Hạnh, kiểm màn duyệt và đổi URL. SEED_PASSWORD chưa có lúc kiểm. API duyệt thật thuộc C13; TC-AUTH-02 đầu cuối chờ C13.
+
+## C13 lõi — màn Duyệt cho 1 bài (N3, việc d2) — 01/12/2026 01:45 (giờ VN)
+- Người giao: Ngân · Nhánh: `feat/c13-approval-core` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Xong phần code, chờ người kiểm chạy migration 0005 + seed + kiểm E2E
+- File đã thêm/sửa/xóa:
+  - Sửa `app/(app)/[workspace]/duyet/page.tsx` (nối dữ liệu thật, giữ khung W3)
+  - Sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` (tab kênh, xem trước FB/IG, nút Duyệt, form sửa caption, lịch sử)
+  - Thêm `app/(app)/[workspace]/duyet/[itemId]/decision/route.ts` + `route.test.ts` (POST duyệt, PATCH sửa caption)
+  - Thêm `lib/approval/status.ts` + `status.test.ts` (state machine 8 trạng thái, `canApprove`/`canEdit`)
+  - Thêm `lib/approval/hash.ts`, `lib/approval/read.ts`
+  - Thêm `supabase/migrations/0005_approval_core.sql` (hàm `approval_hash`, trigger vô hiệu hoá duyệt khi sửa, RPC `approve_content_item`, `edit_variant_caption`)
+  - Thêm `supabase/seed-c13.mjs` + `seed-c13.test.ts`, ảnh `supabase/fixtures/c13-demo.jpg` (JPEG 1080×1350, minh hoạ, không có người)
+  - Sửa comment đầu `lib/types/db.ts` (0001–0005)
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có — thêm migration 0005 với 2 RPC + 1 trigger + 1 hàm hash; không đổi bảng/cột, không thêm biến môi trường (SEED_PASSWORD đã có từ C05); thêm route `/[workspace]/duyet/[itemId]/decision` (POST/PATCH).
+- Kết quả `npm run check` và `npm run build`:
+  - `npm run check`: xanh (typecheck ✓, lint ✓, vitest **27 file / 348 test** qua).
+  - `npm run build`: xanh, 12/12 trang; route `ƒ /[workspace]/duyet/[itemId]/decision` xuất hiện trong bảng route.
+- Cách tự kiểm theo cột "Xong khi":
+  - Unit test: đủ 64 cặp chuyển trạng thái (TC-APR-01); hash đổi khi sửa nội dung/thứ tự ảnh/hashtag; vai trò editor/reviewer/specialist/admin (TC-AUTH-02 phần logic); route trả 403 trước khi ghi DB, 409 khi hash cũ, 400 khi mất dòng chân, 200 khi sửa hợp lệ.
+  - Seed: test chạy lại hai lần vẫn chỉ có 1 ContentItem, 1 asset, 2 Variant, giữ trạng thái đã duyệt, ảnh đúng JPEG 1080×1350.
+  - **Chưa kiểm E2E** vì chưa chạy migration 0005 và seed trên Supabase chung (cần người làm theo mục dưới).
+- Lệch so với `GIAO_VIEC_NGAN.md`:
+  - Giao diện: giữ khung W3 (tab kênh, Card, Badge, lịch sử) nhưng bỏ các phần ngoài phạm vi N3 (cờ kiểm tra/"Sửa giúp tôi", nút gửi duyệt, yêu cầu sửa/từ chối); thêm form sửa caption để làm bước 3.
+  - `lib/approval/status.ts` chỉ là hàm thuần kiểm tra (`canTransition`, `canApprove`, `canEdit`); việc đổi trạng thái + đổi `content_hash` khi sửa được thực thi ở SQL (trigger + RPC) để không có đường ghi nào bỏ qua kiểm tra.
+  - Ảnh seed lưu theo quy ước C04 `{workspace_id}/{asset_id}.jpg` (bản trước dùng `{workspace_id}/c13/{digest}.jpg`).
+- Việc người kiểm cần làm (chưa làm được từ agent):
+  1. Dán `supabase/migrations/0005_approval_core.sql` vào Supabase SQL Editor, chạy 2 lần, cả hai phải Success.
+  2. Thêm `SEED_PASSWORD` vào `.env.local` (không commit), chạy `supabase/seed-c05.mjs` nếu DB còn trống, rồi `supabase/seed-c13.mjs`.
+  3. Đăng nhập Mai → không thấy nút Duyệt, gọi thẳng API duyệt phải 403; đăng nhập Tuấn → duyệt được, trạng thái đổi, lịch sử có tên + giờ.
+  4. Sửa caption bản đã duyệt → về Chờ duyệt, `content_hash` đổi, lịch sử có dòng "đưa về Chờ duyệt".
+- Câu hỏi cho luồng Lập trình: không
+- Giờ push cuối cùng lên GitHub: chưa push (chờ người kiểm/rà soát)

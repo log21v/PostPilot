@@ -1,5 +1,5 @@
 // Người giữ: Ngân (C04), dùng chung với Thùy (hợp đồng schema DB — sửa phải báo nhau).
-// Schema DB: migrations 0001–0004.
+// Schema DB: migrations 0001–0005.
 
 /** 8 trạng thái chuẩn theo GIC_01 §8 (không thêm "Đang kiểm"). */
 export type ContentStatus =

@@ -1,49 +1,34 @@
-import { requireWorkspace } from "@/lib/auth/workspaces";
-import { ForbiddenError } from "@/lib/auth/membership";
 import { Suspense } from "react";
-import { getApproval } from "../_demo/data";
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
+import { ForbiddenError } from "@/lib/auth/membership";
+import { readReview } from "@/lib/approval/read";
+import { canApprove } from "@/lib/approval/status";
 import { ApprovalView } from "./_components/ApprovalView";
 
-async function ApprovalBody({
-  params,
-}: {
-  params: Promise<{ workspace: string }>;
-}) {
+async function ApprovalBody({ params }: PageProps<"/[workspace]/duyet">) {
   const { workspace } = await params;
   let membership;
-  try { membership = await requireWorkspace(workspace); } catch (error) {
-    if (error instanceof ForbiddenError) return null;
+  try {
+    membership = await requireWorkspace(workspace);
+  } catch (error) {
+    if (error instanceof ForbiddenError) return <p>Bạn không có quyền xem bài của thương hiệu này.</p>;
     throw error;
   }
-  const data = getApproval(workspace);
-
-  return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-page font-semibold text-foreground">
-          Chờ duyệt
-        </h1>
-        <p className="mt-2 text-body text-muted-foreground">
-          Xem lại bản nháp của {data.workspaceName} trước khi gửi duyệt.
-        </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
-      </header>
-
-      <ApprovalView data={data} canApprove={membership.role === "reviewer" || membership.role === "admin"} />
-    </div>
-  );
+  const workspaceName = (await myWorkspaces()).find(item => item.slug === workspace)?.name ?? "thương hiệu này";
+  const review = await readReview(membership);
+  return <section className="flex flex-col gap-6">
+    <header>
+      <h1 className="text-page font-semibold">Chờ duyệt</h1>
+      <p className="mt-2 text-body text-muted-foreground">
+        Xem lại bản nháp của {workspaceName} trước khi duyệt.
+      </p>
+    </header>
+    {review ? <ApprovalView key={review.id} workspace={workspace} review={review}
+      canApprove={canApprove(membership.role)} />
+      : <p>Thương hiệu này chưa có bài để duyệt.</p>}
+  </section>;
 }
 
-export default function ApprovalPage({
-  params,
-}: PageProps<"/[workspace]/duyet">) {
-  return (
-    <Suspense
-      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
-    >
-      <ApprovalBody params={params} />
-    </Suspense>
-  );
+export default function ApprovalPage(props: PageProps<"/[workspace]/duyet">) {
+  return <Suspense fallback={<p>Đang tải bài…</p>}><ApprovalBody {...props} /></Suspense>;
 }
