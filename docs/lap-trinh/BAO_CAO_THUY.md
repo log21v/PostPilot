@@ -426,3 +426,26 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Lỗi: ở chế độ Báo tin mới có nguồn thật, nếu bước rút dữ kiện lỗi hoặc người dùng bỏ chọn hết ý, bấm nút sẽ hiện thông báo mẫu cũ "Đã ghi nhận yêu cầu viết bài… chưa nối dữ liệu thật" — gây hiểu nhầm.
 - Sửa (`CreateContentFlow.tsx`): luồng thật chưa đủ điều kiện (chưa có dữ kiện / chưa chọn ý nào) thì khóa nút, không rơi về thông báo mẫu. Chế độ Quảng bá giữ luồng mẫu.
 - `npm run check` và `npm run build`: xanh. Gọi Gemini thật: 0 lần.
+
+## T16 — Bước 2 chọn "Chưa rõ" khi nguồn không nhắc tới tệp (D40, Q-AG-14) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t16-buoc2-chua-ro · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.9
+- Trạng thái: Xong
+- File đã sửa:
+  - `lib/pipeline/assessSegments.ts`: thêm chỉ dẫn "Nguồn (tiêu đề, dữ kiện) không nhắc tới tệp hoặc loại khách đó thì BẮT BUỘC chọn `unclear` và ghi câu hỏi mở; không suy đoán, không chọn applies/conditional/other_product chỉ dựa trên suy luận." Không đổi schema, không đổi mức suy nghĩ.
+  - `lib/pipeline/assessSegments.test.ts`: 1 test mock (chỉ dẫn gửi Gemini có câu mới; S5 `unclear` + câu hỏi mở được giữ nguyên).
+  - Fixture `lib/pipeline/fixtures/smart-plus/step2.json` (lần chạy T16); `lib/pipeline/fixtures/smart-plus.test.ts`: test S5 đổi từ `it.fails` thành test thường; test TC-SEG-03 viết lại theo dữ liệu mới.
+- Số đo (1 lần gọi, `gemini-3.8-flash`, LOW, tắt cache, `scripts/chay-smart-plus.ts --buoc2`): 15,5 giây; token vào 1.973 / ra 509 / suy nghĩ 0; chi phí ước ~0,0034 USD (giá Sheet).
+- Kết quả từng tệp so bảng A3: **đúng 5/5**.
+
+| Tệp | A3 mong đợi | T11 | T16 |
+|---|---|---|---|
+| S1 website | Áp dụng | Áp dụng | Áp dụng ✓ |
+| S2 TikTok Shop | Áp dụng sản phẩm khác (GMV Max) | Áp dụng sản phẩm khác | Áp dụng sản phẩm khác ✓ |
+| S3 game/app | Áp dụng | Áp dụng | Áp dụng ✓ |
+| S4 dịch vụ | Áp dụng | Áp dụng | Áp dụng ✓ |
+| S5 agency | Chưa rõ + câu hỏi mở | Có điều kiện ✗ | **Chưa rõ ✓** ("Dữ kiện nguồn không nhắc tới agency…", câu hỏi mở về hỗ trợ tài khoản agency/white-label) |
+
+- TC-SEG-01: đạt 5/5. TC-SEG-03: lý do S1 lần này không nhắc Catalog Ads (Catalog nằm trong `fact_ids` của S1, F7), nên ý "Catalog Ads ghi là suy luận" vẫn chưa kiểm được trên dữ liệu thật; test giữ luật "nhắc Catalog thì phải ghi Suy luận".
+- Kết quả `npm run check` và `npm run build`: xanh (**248 test, không còn lỗi đã biết**).
+- Gọi Gemini thật: 1 lần, ~0,0034 USD. Tổng chi phí thử D37 + D40 tới giờ: ~0,081 USD (< 0,15).
