@@ -1,0 +1,133 @@
+// Người giữ: Ngân (C04).
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { requireMembership } from "@/lib/auth/membership";
+import { createAdminClient } from "@/lib/supabase/server";
+import type { AllowedImageMimeType } from "@/lib/types/db";
+
+export const MEDIA_BUCKET = "media";
+
+const MIME_TO_EXT: Record<AllowedImageMimeType, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+export class MediaValidationError extends Error {
+  readonly status = 400;
+
+  constructor(message: string) {
+    super(message);
+    this.name = "MediaValidationError";
+  }
+}
+
+export class MediaNotFoundError extends Error {
+  readonly status = 404;
+
+  constructor(message = "Không tìm thấy ảnh") {
+    super(message);
+    this.name = "MediaNotFoundError";
+  }
+}
+
+export function isAllowedImageMime(mime: string): mime is AllowedImageMimeType {
+  return mime === "image/jpeg" || mime === "image/png" || mime === "image/webp";
+}
+
+export interface SignedUploadResult {
+  assetId: string;
+  storagePath: string;
+  signedUrl: string;
+  token: string;
+  path: string;
+}
+
+/**
+ * Cấp signed upload URL để trình duyệt tải ảnh thẳng lên bucket riêng tư `media`.
+ * Đường dẫn cố định `{workspace_id}/{asset_id}.{ext}`, từ chối mọi MIME ngoài JPEG/PNG/WebP.
+ */
+export async function createSignedUpload(
+  userId: string,
+  workspaceId: string,
+  fileName: string,
+  mime: string
+): Promise<SignedUploadResult> {
+  await requireMembership(userId, workspaceId);
+
+  if (!fileName.trim()) {
+    throw new MediaValidationError("Tên file không được để trống");
+  }
+
+  if (!isAllowedImageMime(mime)) {
+    throw new MediaValidationError(
+      "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP (không nhận video hay định dạng khác)"
+    );
+  }
+
+  const assetId = randomUUID();
+  const ext = MIME_TO_EXT[mime];
+  const storagePath = `${workspaceId}/${assetId}.${ext}`;
+
+  const admin = createAdminClient();
+  const { data, error } = await admin.storage
+    .from(MEDIA_BUCKET)
+    .createSignedUploadUrl(storagePath);
+
+  if (error || !data) {
+    throw new Error(`Không tạo được URL tải ảnh lên: ${error?.message ?? "lỗi không xác định"}`);
+  }
+
+  return {
+    assetId,
+    storagePath,
+    signedUrl: data.signedUrl,
+    token: data.token,
+    path: data.path,
+  };
+}
+
+export interface SignedMediaUrlResult {
+  signedUrl: string;
+  expiresIn: number;
+}
+
+/**
+ * Tạo URL ký tạm để đọc ảnh từ bucket riêng tư `media`.
+ * Kiểm Membership theo workspace của ảnh trước khi cấp URL.
+ */
+export async function getSignedMediaUrl(
+  userId: string,
+  assetId: string,
+  ttlSeconds = 3600
+): Promise<SignedMediaUrlResult> {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+    throw new MediaValidationError("Thời hạn URL ký phải lớn hơn 0 giây");
+  }
+
+  const admin = createAdminClient();
+  const { data: asset, error: assetError } = await admin
+    .from("assets")
+    .select("id, workspace_id, storage_path")
+    .eq("id", assetId)
+    .maybeSingle();
+
+  if (assetError || !asset) {
+    throw new MediaNotFoundError();
+  }
+
+  await requireMembership(userId, asset.workspace_id as string);
+
+  const { data, error } = await admin.storage
+    .from(MEDIA_BUCKET)
+    .createSignedUrl(asset.storage_path as string, ttlSeconds);
+
+  if (error || !data) {
+    throw new Error(`Không tạo được URL xem ảnh: ${error?.message ?? "lỗi không xác định"}`);
+  }
+
+  return {
+    signedUrl: data.signedUrl,
+    expiresIn: ttlSeconds,
+  };
+}
