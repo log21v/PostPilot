@@ -299,3 +299,17 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Gặp 504 liên tục: 2 lần gọi × 45 giây + chờ ~1 giây ≈ **91 giây**.
   - `fetchSourceAction`: tối đa 4 lần tải (3 lần chuyển hướng) × 10 giây ≈ **40 giây**.
 - Nếu giới hạn của route trên Vercel thấp hơn ~190 giây, yêu cầu có thể bị Vercel cắt giữa chừng; màn hình khi đó nhận lỗi chung thay vì câu "Gemini đang quá tải…". Long hoặc luồng Lập trình quyết đặt `maxDuration` (hoặc giảm số lần thử lại).
+
+## T10 — Lỗi hủy sau 45 giây tính như 504 (D37 ý 9) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t10-huy-tinh-nhu-504 · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.8
+- Trạng thái: Xong
+- File đã sửa:
+  - `lib/pipeline/gemini.ts`: thêm `isTimeoutAbort()`; trong `generateWithRetry()`, lỗi hủy (tên `AbortError` hoặc `TimeoutError`, không có `status`) xếp chung nhóm với 504, dùng chung lượt `MAX_504_ATTEMPTS` = 2 lần gọi (không cộng riêng). Hết lượt → `GeminiError` (`api_error`) → màn hình báo "phản hồi quá lâu" và vẫn cho soạn tay (E10). 429/503 và `REQUEST_TIMEOUT_MS` không đổi.
+  - `lib/pipeline/gemini.test.ts`: lỗi hủy rồi thành công → 2 lần gọi; lỗi hủy rồi 504 → dừng sau 2 lần, báo quá lâu + soạn tay; lỗi hủy hai lần → dừng sau 2 lần; lỗi thường không mã (không phải hủy) → không thử lại; 503 liên tục vẫn dừng sau 4 lần (test cũ).
+  - `lib/pipeline/README.md`: cập nhật dòng thử lại.
+- Phân biệt lỗi hủy: app không truyền tín hiệu hủy nào khác cho SDK (`abortSignal`), nên mọi lỗi hủy từ SDK đều do hết giờ phía máy. Nếu sau này thêm nút "Hủy" cho người dùng thì phải phân biệt lại (ghi chú trong code).
+- Thời gian xấu nhất: nhóm 504/hết giờ ≈ 2 × 45 giây + chờ ~1 giây ≈ **91 giây**. Trường hợp xấu nhất chung vẫn ≈ 189 giây (4 lần gọi, mỗi lần tối đa 45 giây), dưới `maxDuration = 300` Long đã đặt.
+- Thay đổi "hợp đồng": không.
+- Kết quả `npm run check` và `npm run build`: xanh (215 test + 2 lỗi đã biết của T9).
+- Gọi Gemini thật: 0 lần.
