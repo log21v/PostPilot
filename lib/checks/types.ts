@@ -4,7 +4,11 @@
 /** Mức cờ theo D24: block chặn gửi duyệt, review chặn đăng tới khi người duyệt quyết, info không chặn. */
 export type CheckSeverity = "block" | "review" | "info";
 
-export type CheckCategory = "platform_spec" | "content";
+/**
+ * platform_spec: quy cách nền tảng; content: từ cấm, claim, nhạy cảm; grounding: bám nguồn (số liệu, ngày, ID);
+ * structure: đúng ma trận tệp × kênh, biến cá nhân hóa; voice: giọng văn thương hiệu; image: ảnh (hàm của Ngân).
+ */
+export type CheckCategory = "platform_spec" | "content" | "grounding" | "structure" | "voice" | "image";
 
 /** Một cờ kiểm tra, theo hợp đồng máy kiểm ở FIX_RULE_META_CONTENT.md §5. */
 export interface CheckFlag {
@@ -17,4 +21,6 @@ export interface CheckFlag {
   suggestion: string;
   /** false: không có nút bỏ qua, server từ chối mọi yêu cầu bỏ qua (D24). */
   overridable: boolean;
+  /** Ai phát hiện: luật code, Gemini bước 4, hay hàm kiểm ảnh. Không có = code (TC-2). */
+  detected_by?: "code" | "gemini" | "image";
 }

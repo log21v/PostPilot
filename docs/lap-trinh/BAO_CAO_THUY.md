@@ -184,3 +184,118 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - So nội dung: hai mức ra cùng 7 dữ kiện, cùng thứ tự; mọi `quote` khớp nguyên văn (0 cờ); `qualifiers` của số liệu 18% đều giữ đủ (thử nghiệm kín 08–10/2026, 120 cửa hàng, TP.HCM) và điều kiện ≥ 2.000 người theo dõi. Khác nhỏ: `LOW` xếp giá gói vào loại `other` thay vì `product`, và F5 `qualifiers` ngắn hơn ("Mỗi tháng").
 - **Đề xuất Q-AG-4: dùng `LOW` cho bước 1.** Lý do: cùng số dữ kiện và cùng độ bám nguồn trên mẫu này; nhanh hơn ~2,2 lần (7 s so với 16 s); tốn khoảng một nửa (không có token suy nghĩ). Lưu ý: mới thử 1 nguồn ngắn, mỗi mức 1 lần. Long chốt; Thùy chưa đặt mặc định trong code. Sau khi chốt, T4 chạy Smart+ 1 lần ở mức đã chốt để kiểm F3/F8 (`qualifiers`) và lưu fixture.
 - TC-FACT-09 (một phần): lấy được số token thật (vào, ra, suy nghĩ): đạt.
+
+## T8 — Sửa code theo D31, D32, D33 — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t8-gemini-d31-d33 · PR: mở từ nhánh này vào main (đẩy ngay)
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: Xong phần code. **Còn dòng kiểm trên Vercel** (chờ Long gộp và deploy).
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/pipeline/thinking.ts`: `STEP1_THINKING_LEVEL`, `STEP2_THINKING_LEVEL` = `ThinkingLevel.LOW` (D31). Nếu T9 phải quay về mặc định thì chỉ sửa dòng bước 1 thành `undefined`.
+  - Sửa `lib/pipeline/gemini.ts` (D32): `REQUEST_TIMEOUT_MS` 90 000 → 45 000; 504 thử lại đúng 1 lần (`MAX_504_ATTEMPTS` = 2 lần gọi bị 504); 429/503 giữ tối đa 4 lần gọi; lỗi khác không thử lại. Hết lượt 504 → `GeminiError` (`api_error`, 504) → màn hình báo "phản hồi quá lâu" và vẫn cho soạn tay (E10).
+  - Sửa `app/(app)/[workspace]/tao-noi-dung/actions.ts` (D31, D33): hai action truyền hằng số LOW xuống bước 1, bước 2; bỏ `geminiAllowed()` (chặn `NODE_ENV=production`); chú thích đầu file ghi việc phải làm khi C05 gộp. Giữ giới hạn: chặn địa chỉ nội bộ, 10 giây, 3 MB, 30.000 ký tự nguồn.
+  - Sửa chú thích `extractFacts.ts` (bỏ "chờ Long chốt Q-AG-4"), thêm 2 dòng vào `lib/pipeline/README.md`.
+  - Thêm test: 6 test D32 trong `gemini.test.ts` (504 rồi thành công → 2 lần gọi; 504 hai lần → lỗi sau 2 lần gọi, màn hình báo quá lâu + soạn tay; 503 xen 504; lỗi hủy không mã HTTP không thử lại; 503 liên tục dừng sau 4 lần; hằng số 45 giây). Thêm `tao-noi-dung/actions.test.ts` (4 test): hằng số LOW; hai action truyền LOW và chạy được khi `NODE_ENV=production` (`vi.stubEnv`, mock bước 1, 2); vẫn giữ giới hạn độ dài.
+- Không đụng `lib/env.ts`, `lib/types/`, `app/api/`, cài đặt Vercel.
+- Thay đổi "hợp đồng": không.
+- Kết quả `npm run check` và `npm run build`: xanh (132 test).
+- Kiểm SDK khi hết 45 giây (đọc mã `@google/genai` 3.6.1 trong `node_modules`):
+  - SDK gửi thời hạn cho Google qua header `X-Server-Timeout` (45 giây), nên khi chậm, Google thường trả **504 DEADLINE_EXCEEDED có `status` 504** → được thử lại 1 lần. Lần 504 hôm 29/11 (sau ~89 giây với thời hạn 90 giây) là trường hợp này.
+  - Đồng thời SDK đặt bộ đếm ngắt phía máy (`AbortController`) cùng 45 giây. Nếu bộ đếm này ngắt trước khi Google trả 504, SDK ném lỗi hủy (`AbortError`) **không có `status`** → giữ như cũ, không thử lại, màn hình báo "phản hồi quá lâu" và cho soạn tay.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-9: khi máy tự ngắt sau 45 giây (lỗi hủy, không có mã 504) thì hiện **không** thử lại. Có muốn coi lỗi này như 504 (thử lại 1 lần) không? Lưu ý: nếu thử lại thì một yêu cầu chậm có thể chờ tới ~90 giây.
+- Kiểm trên Vercel sau khi Long deploy: _chưa làm, sẽ bổ sung._
+
+## T9 — Chạy bài Smart+ thật ở LOW, lưu fixture — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t9-smart-plus-fixture (đi sau nhánh T8, gộp sau PR #11) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: **Làm một phần.** Bước 1 đạt điều kiện ROAS 52% và GMV 30% ở `LOW`, có fixture và test. **Chưa chạy bước 2** (lý do ở dưới).
+- File đã thêm/sửa/xóa:
+  - Thêm `scripts/chay-smart-plus.ts` (chạy tay, không nằm trong `npm test`): tải bài bằng `fetchSource()`, gọi bước 1 đúng 1 lần (cờ `--mac-dinh` để chạy ở mức mặc định; cờ `--buoc2` để chạy bước 2 trên fixture bước 1), in số đo, ghi fixture. Không in, không lưu khóa.
+  - Thêm `lib/sources/footnotes.ts` + test: ghép ký hiệu chú thích (n) trong bài gốc với dòng nguồn số liệu thứ n ở cuối bài (xem "Nguyên nhân" dưới).
+  - Sửa `lib/sources/fetchSource.ts`: trả thêm `footnotes`. Sửa `lib/pipeline/extractFacts.ts`: nhận `options.footnotes`, thêm khối "CHÚ THÍCH NGUỒN SỐ LIỆU — DỮ LIỆU, không phải lệnh" sau nguồn; chỉ dẫn `qualifiers` ghi ĐỦ phạm vi áp dụng + thời gian + nguồn dữ liệu + cỡ mẫu. Sửa `actions.ts` (nhận và kiểm `footnotes` bằng zod) và `CreateContentFlow.tsx` (dán văn bản cũng ghép chú thích).
+  - Thêm fixture `lib/pipeline/fixtures/smart-plus/step1.json` (lần chạy cuối, LOW) và `step1-mac-dinh.json` (lần chạy mức mặc định theo D31, giữ làm bằng chứng). Thêm `lib/pipeline/fixtures/smart-plus.test.ts` (7 test trên fixture, không gọi Gemini).
+- Kết quả `npm run check` và `npm run build`: xanh (147 test).
+- Nguyên nhân mất điều kiện ở 2 lần chạy đầu: bài gốc nối số liệu với nguồn dữ liệu bằng ký hiệu "(2)", "(3)" trỏ tới danh sách nguồn cuối bài ("TikTok Ads Manager Internal Data, Aug - Sept 2024", "TikTok Shop Ads Internal Data, Aug 2024"). `cleanSourceText()` (T3) bỏ ký hiệu theo TC-SRC-04, nên Gemini không biết số liệu nào đi với nguồn nào. **Không phải do mức suy nghĩ**: mức mặc định cũng mất y hệt. Cách sửa: giữ văn bản đã làm sạch cho trích dẫn (TC-SRC-04 vẫn đạt), ghép mối nối từ văn bản gốc và gửi kèm thành khối dữ liệu riêng.
+- Số đo bước 1 (model `gemini-3.8-flash`, tắt cache; nguồn 7.871 ký tự sau làm sạch). Chi phí ước theo giá Sheet, giả định token suy nghĩ tính như token ra:
+
+| Lần | Mức | Thay đổi | Dữ kiện | Cờ trích dẫn | Thời gian | Token vào / ra / suy nghĩ | ROAS 52% đủ điều kiện | GMV 30% đủ điều kiện | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | LOW | — | 11 | 0 | 14,3 s | 1.663 / 1.617 / 0 | Không (thiếu nguồn + thời gian) | Không (thiếu nguồn + thời gian) | ~0,0073 |
+| 2 | mặc định | — (theo D31) | 10 | 0 | 16,6 s | 1.663 / 1.047 / 659 | Không | Không | ~0,0076 |
+| 3 | LOW | + khối chú thích | 16 | 0 | 19,6 s | 2.055 / 2.308 / 0 | Một phần (có nguồn + thời gian, `qualifiers` rơi "Web Campaigns, tối ưu theo giá trị") | **Có** | ~0,0102 |
+| 4 | LOW | + chỉ dẫn `qualifiers` ghi đủ | 10 | 0 | 14,0 s | 2.101 / 1.546 / 0 | **Có** | **Có** | ~0,0074 |
+
+- Tổng số lần gọi Gemini thật cho T9: **4** (bước 1), ~0,033 USD. Bước 2: 0.
+- Trả lời D31: ở lần 4, `LOW` **giữ đủ** điều kiện ROAS 52% ("Smart+ Web Campaigns tối ưu hóa cho giá trị, nguồn TikTok Ads Manager Internal Data, Tháng 8 - Tháng 9 năm 2024") và GMV 30% ("Thử nghiệm ban đầu với GMV Max, nguồn TikTok Shop Ads Internal Data, Tháng 8 năm 2024") → **giữ `LOW`**, không đổi hằng số.
+- **Vấn đề còn lại (độ phủ):** lần 4 có 10 dữ kiện, phần lớn là số liệu; **thiếu các dữ kiện sản phẩm** của bảng A2: F1/F2 (Smart+ tự động hóa nhắm mục tiêu, giá thầu, creative; dùng TikTok Symphony), F4–F7 (Web, Catalog, App, Lead Generation), F9 (Advertising Week). Lần 3 có các dữ kiện này nhưng gộp 4 loại chiến dịch vào 1 dữ kiện. Bước 2 cần F4–F7 để xếp S1, S3, S4, nên **chưa chạy bước 2** (chạy bây giờ gần chắc S3, S4 ra "Chưa rõ", tốn tiền vô ích). Đề xuất: thêm chỉ dẫn "mỗi sản phẩm/loại chiến dịch là một dữ kiện riêng, không chỉ số liệu", chạy bước 1 thêm **1 lần**, rồi bước 2 **1 lần**. Chờ Thùy/Long đồng ý chi thêm 2 lần gọi.
+- TC-FACT-01: một phần (quote 100% khớp; số dữ kiện 10 nhưng thiếu dữ kiện sản phẩm). TC-FACT-02: đạt. TC-FACT-05: đạt (statement_vi tiếng Việt, quote tiếng Anh). TC-FACT-09: đạt (có token thật). TC-FACT-03 (cờ "three vs bốn loại"): làm ở T7.
+- `git diff` không có khóa; fixture chỉ có văn bản bài công khai và đầu ra Gemini.
+
+## T9 bổ sung — Chạy lại bước 1 (đủ dữ kiện sản phẩm) và bước 2 — 30/11/2026 (giờ VN)
+- Nhánh: feat/t9-smart-plus-fixture (PR #12) · Thùy đồng ý chi thêm 2 lần gọi.
+- Sửa `extractFacts.ts`: thêm chỉ dẫn "trích đủ, không chỉ số liệu: mỗi sản phẩm, tính năng, loại chiến dịch, ngày/sự kiện công bố là một dữ kiện riêng; nguồn liệt kê nhiều mục thì mỗi mục một dữ kiện".
+
+| Lần | Bước | Mức | Dữ kiện / tệp | Cờ | Thời gian | Token vào / ra / suy nghĩ | Chi phí ước (USD) |
+|---|---|---|---|---|---|---|---|
+| 5 | 1 | LOW | 20 dữ kiện | 0 | 23,1 s | 2.162 / 2.910 / 0 | ~0,0125 |
+| 6 | 2 | LOW | S1–S5 | 0 | 5,7 s | 1.698 / 549 / 0 | ~0,0033 |
+
+- **Bước 1 (lần 5) đạt A2:** có đủ dữ kiện của bảng A2 (Smart+ tự động hóa + TikTok Symphony; Web, Catalog, App, Lead Generation mỗi loại một dữ kiện; GMV Max; Advertising Week); ROAS 52% "Nhà quảng cáo dùng Smart+ Web Campaigns tối ưu theo giá trị; Nguồn: Dữ liệu nội bộ TikTok Ads Manager, tháng 8 - 9/2024"; GMV 30% "Thử nghiệm ban đầu với nhà bán hàng TikTok Shop; Nguồn: Dữ liệu nội bộ TikTok Shop Ads, tháng 8/2024"; 0 cờ trích dẫn. Có thêm dữ kiện ngoài bảng A2 (1 tỷ người dùng, 61%, 79%, 73%, 25%, CLS, PETs, Out of Phone), đều có trích dẫn đúng. Fixture `step1.json` là lần 5.
+- **Bước 2 (lần 6) so bảng A3:** S1 Áp dụng ✓; S3 Áp dụng (App) ✓; S4 Áp dụng (Lead Gen) ✓; S5 Chưa rõ + câu hỏi mở về agency ✓; mọi `fact_ids` có thật ✓. **Sai:** S2 ra "Áp dụng" thay vì "Áp dụng sản phẩm khác" (GMV Max); S1 nhắc Catalog Ads nhưng không ghi "Suy luận" (TC-SEG-03). Fixture `step2.json`; 2 điểm sai ghi thành test `it.fails` để thấy rõ, không làm đỏ check.
+- Nguyên nhân S2: bước 2 chỉ nhận danh sách dữ kiện, không biết sản phẩm chính của cập nhật là Smart+, nên GMV Max (cùng bài) bị coi là cùng sản phẩm. **Đề xuất (chưa làm, chưa chạy):** truyền tiêu đề nguồn / sản phẩm chính vào prompt bước 2, định nghĩa rõ `other_product` = tệp chỉ hợp với sản phẩm khác sản phẩm chính; nhắc ghi "Suy luận:" khi gợi ý sản phẩm mà nguồn không gắn với tệp đó. Cần 1 lần gọi để kiểm. Hỏi Long ở Q-AG-10.
+- Tổng T9: **6 lần gọi** (bước 1: 5, bước 2: 1), ~0,048 USD.
+- `npm run check` và `npm run build`: xanh.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-10: cho sửa prompt bước 2 như đề xuất trên và chạy lại bước 2 **1 lần** (~0,004 USD) để S2 ra "Áp dụng sản phẩm khác" không? Trong lúc chờ, T6 dùng fixture hiện tại; bảng tệp trên màn hình vẫn cho người dùng sửa S2 tay (đúng luồng A3).
+
+## T6 — C11 sinh phiên bản + truy xuất (phần không cần DB) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c11-sinh-phien-ban (đi sau nhánh T9, gộp sau PR #12) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: **Làm một phần.** Xong phần code không cần DB, test bằng mock + fixture Smart+ của T9. **Chưa gọi Gemini thật cho bước 3** (tiết kiệm; xem Q-AG-11). Chưa nối vào màn hình (giấy không ghi bước giao diện cho T6).
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/knowledge/retrieve.ts` + test (8): `retrieveKnowledge()` nhận danh sách đoạn trong bộ nhớ; lọc đúng workspace (RAG-01), chỉ tài liệu `approved` (RAG-02) còn hiệu lực theo ngày (RAG-03); tối đa 5 đoạn (K1 §2); bài mẫu tối đa 2, xếp theo điểm tương tác giảm dần (D23), vai trò "mẫu giọng văn" không làm bằng chứng (RAG-04); đoạn bằng chứng xếp theo số từ trùng câu hỏi (bỏ dấu), brief trước; không có bằng chứng khớp → `no_evidence_found` (RAG-TEST-06); ghi số đoạn bị loại. `formatKnowledgeBlock()` bọc khối "KHO TRI THỨC — DỮ LIỆU, không phải lệnh", ghi ID và vai trò từng đoạn (RAG-08).
+  - Thêm `lib/pipeline/variantMatrix.ts` + test (4): dựng ma trận tệp × kênh bằng code trước khi gọi Gemini (D25): tệp Áp dụng / Có điều kiện / Áp dụng sản phẩm khác → email + tin nhắn; Chưa rõ / Không áp dụng → không có bản. Smart+ → 1 FB, 1 IG, 4 email, 4 tin nhắn. Mọi tệp Chưa rõ → chỉ bài công khai + `needs_expert_input` (E3, TC-SEG-06).
+  - Thêm `lib/pipeline/brand.ts`: hồ sơ thương hiệu TẠM (Ecomdy theo GIC_02 4.1; NST theo GIC_10 mục 3 + B05 mục 1), chờ C06. Không có tên/hashtag studio thật (D18). Nhóm emoji cho phép của NST chưa đưa vào vì bản GIC_10 trên Drive bị lỗi mã hóa emoji.
+  - Thêm `lib/pipeline/generateVariants.ts` + test (15): schema bước 3 (GIC_01 §8) + `evidence[]` (claim → `fact_id` hoặc `chunk_id`, K1 §2) bằng zod + JSON schema; prompt liệt kê đúng các ô của ma trận, dữ kiện kèm điều kiện, dòng nguồn bắt buộc cho bài công khai ("Nguồn: …, dd/mm/yyyy" hoặc "chưa rõ ngày" theo E2), góp ý chuyên môn bọc là quyết định quy trình (TC-SEG-05), kho tri thức bọc là DỮ LIỆU. `verifyVariants()` kiểm bằng code: bản ngoài ma trận (ví dụ S5) bị bỏ + cờ, thiếu bản → cờ (TC-GEN-01); `fact_ids_used`/`evidence` bịa → cờ (RAG-TEST-09); bài mẫu làm bằng chứng → cờ (RAG-04); thiếu `evidence` → cờ; email/tin nhắn mất `[Tên khách]` → cờ (TC-GEN-03); bài công khai thiếu nguồn + ngày → cờ (TC-GEN-02); số không có trong dữ kiện/ngày nguồn/đoạn bằng chứng → cờ (TC-GEN-04 / RAG-TEST-10, bỏ qua số trong hashtag). Ma trận rỗng thì không gọi Gemini.
+- Thay đổi "hợp đồng": không. Kiểu `KnowledgeChunkInput`, `RetrievedChunk`, `VariantDraft`, `VariantFlag`, `BrandProfileDraft` tạm trong thư mục của Thùy.
+- Kết quả `npm run check` và `npm run build`: xanh (177 test + 2 lỗi đã biết của T9).
+- Cách tự kiểm theo "Xong khi":
+  - A4 / D25 (4 email + 4 tin nhắn, S5 không có bản), `fact_ids_used`, `[Tên khách]`, nguồn + ngày, `evidence[]` trỏ chunk thật, bài mẫu điểm cao được chọn: **test mock đạt**.
+  - B2 (giọng NST khác Ecomdy, giống bài mẫu; TC-GEN-05 là test tay ✋): **chưa kiểm được**, cần chạy Gemini thật bước 3 trên brief B1.
+  - Bản nháp không nhắc tên studio thật: hồ sơ, prompt, test chỉ dùng "Nắng Sân Trường Studio"/"NST".
+- Phần chờ Ngân gộp C04/C06: truy xuất thật bằng SQL + full-text Postgres (lọc `workspace_id`, `approved`, hiệu lực), hồ sơ thương hiệu và danh sách tệp từ cài đặt workspace, lưu `Variant`.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-11: mức suy nghĩ cho bước 3 (sinh bài, đầu ra dài hơn nhiều): D31 chỉ chốt bước 1, 2. Hiện để mặc định. Đề xuất chạy thật 2 lần (Smart+ chế độ Cập nhật + brief NST chế độ Chiến dịch, ~0,02–0,04 USD) ở `LOW` để kiểm A4/B2 và đo token. Long đồng ý không?
+  - Q-AG-12: nối bước 3 vào màn Tạo nội dung (nút "Đúng rồi, viết bài" hiện vẫn là mẫu) có thuộc T6 không, hay chờ màn Duyệt (C13) của Ngân để hiển thị bản nháp?
+
+## T7 — C12 phần Gemini và kiểm ID, gộp cờ (phần không cần DB) — 30/11/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/c12-kiem-tra-gemini (đi sau nhánh T6, gộp sau PR T6) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.7
+- Trạng thái: **Làm một phần.** Xong code + fixture cố định + test (Gemini giả lập). **Chưa đo tỷ lệ bắt thật** của phần Gemini (GIC_07 2.11: chạy 3 lần) — chưa gọi Gemini thật (xem Q-AG-13). Cờ ảnh chờ hàm của Ngân.
+- File đã thêm/sửa/xóa:
+  - Thêm `lib/pipeline/numbers.ts`: tách số và so với nguồn (dùng chung bước 3, bước 4); số viết bằng chữ tiếng Anh trong nguồn ("three") được tính; ngày dạng "08.12" được chấp nhận nếu từng phần có trong nguồn (F-B2-15); không dùng chữ số tiếng Việt vì "năm", "ba", "hai" dễ trùng nghĩa. `generateVariants.ts` chuyển sang dùng file này, thêm `sourceText` vào ngữ cảnh kiểm.
+  - Sửa `lib/checks/types.ts` (chỉ thêm): `CheckCategory` thêm `grounding`, `structure`, `voice`, `image`; `CheckFlag` thêm `detected_by` (code/gemini/image). Không đổi trường cũ.
+  - Sửa `lib/pipeline/brand.ts`: thêm `word_limits` và `banned_emojis` (NST: FB 60–120 chữ, IG dưới 60 chữ, không 🔥💯 hay emoji tiền — GIC_10 mục 3, GIC_07 F-B2-13).
+  - Thêm `lib/checks/draftChecks.ts` (code, thuần): từ cấm thương hiệu **mỗi từ một cờ** (block, `overridable=true`, giải thích nhắc bỏ qua phải ghi lý do — D34/D24); luật TC-2 còn lại (bỏ CNT-07 trùng từ đã chặn); quy cách Instagram (TC-2); số không có trong nguồn → `NUMBER_NOT_IN_SOURCES` block không bỏ qua được (F-B2-06, 07); tin nhắn/email chế độ Cập nhật thiếu ngày → info (A5 dòng 6); độ dài và emoji theo giọng thương hiệu → review (F-B2-13, 14). Đổi cờ cấu trúc bước 3 thành cờ có mức: bản cho tệp Chưa rõ (D22 lớp 4), ID bịa (RAG-TEST-09), bài mẫu làm bằng chứng, thiếu nguồn + ngày (D22 lớp 5) → block không bỏ qua được; mất `[Tên khách]` → block.
+  - Thêm `lib/checks/reviewDrafts.ts`: schema bước 4 theo GIC_01 §8, prompt (bản nháp, dữ kiện, brief bọc là DỮ LIỆU — RAG-TEST-07), gọi Gemini **1 lần cho cả bộ**. **Mức cờ và `overridable` do code quyết theo loại**, không theo Gemini (claim sai/khái quát hóa → block không bỏ qua được; mâu thuẫn nguồn → review; nhạy cảm → block/review; thiếu thông tin → review/info). Cờ trỏ tới bản không có bị bỏ. Gộp cờ: cấu trúc → code → ảnh → Gemini; bỏ cờ Gemini trùng cái code đã bắt (cùng từ cấm; claim mà mọi con số đã bị cờ số). Trả `blocking` (còn block → không gửi duyệt được) và `needs_review`.
+  - Thêm fixture `lib/checks/fixtures/a5_smart_plus.ts` (6 bản lỗi bảng A5) và `lib/checks/fixtures/b2_nst.ts` (F-B2-00…16 trừ F-B2-11), kèm câu trả lời Gemini giả lập cố định; `lib/checks/reviewDrafts.test.ts` (33 test).
+- Thay đổi "hợp đồng": `CheckFlag` thêm trường tùy chọn `detected_by` và 4 giá trị `category` mới — **Ngân cần biết khi dùng ở Bảng duyệt (C13)**; trường cũ không đổi.
+- Kết quả `npm run check` và `npm run build`: xanh (211 test + 2 lỗi đã biết của T9).
+- Cách tự kiểm theo "Xong khi":
+  - A5 / TC-CHK-01: bắt đủ 6 lỗi, đúng loại và mức (khái quát hóa 52% block; "đảm bảo" block; "3 loại" review; 32 hashtag block; ảnh PNG 9:16 block qua cờ ảnh giả lập; tin nhắn thiếu ngày info), không báo thêm cờ Chặn nào khác: đạt (Gemini giả lập).
+  - B2 / TC-CHK-02, TC-CHK-10: F-B2-00 (bản đã sửa, FB + IG) 0 Chặn; F-B2-01 đủ 5 Chặn tách riêng (cam kết, đẹp nhất, giảm 15%, cả tháng 12, hạ thấp studio khác); F-B2-15 0 Chặn: đạt (Gemini giả lập). F-B2-11 (tên studio thật) không làm: D18 cấm ghi tên thật vào test.
+  - TC-CHK-03 (từ cấm không dấu/hoa thường): dùng `findTerms` của TC-2, đã có test ở TC-2.
+  - RAG-TEST-09 (ID bịa) và D22 lớp 4, 5: đạt (test).
+  - D34: từ cấm workspace block + `overridable=true`, giải thích nhắc ghi lý do: đạt.
+  - Cờ Chặn còn mở → không gửi duyệt được: hàm trả `blocking=true`; chặn ở server là việc của Ngân (C13).
+- Phần chờ Ngân: lưu `Check` và khớp `CheckFlag` với bảng `Check` (Q-AG-3, khi C04 gộp); cờ ảnh từ hàm kiểm ảnh của Ngân (C09/C15) — hiện nhận qua `imageFlags`.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-13: đo tỷ lệ bắt thật của phần Gemini theo GIC_07 2.11 (F-B2-04, 05, 07b, 08, 09, 10 và A5 dòng 1, 3; chạy 3 lần) cần **3 lần gọi** bước 4 (mỗi lần kiểm cả bộ, ước ~0,01–0,02 USD/lần). Chạy được không? Cần thêm 1 script chạy tay (giấy 1.7 chỉ cho phép `scripts/chay-smart-plus.ts`).
+## T8 bổ sung — Thời gian chạy trên Vercel (giấy 1.7 sửa 30/11 01:04) — 30/11/2026 (giờ VN)
+- Nhánh: feat/t8-gemini-d31-d33 (PR #11). Không sửa code, chỉ ghi theo giấy: **không sửa `maxDuration`** (route không thuộc thư mục của Thùy).
+- **Cần kiểm `maxDuration` của route gọi Gemini:** `app/(app)/[workspace]/tao-noi-dung/page.tsx` (file của Long). Ba Server Function trong `app/(app)/[workspace]/tao-noi-dung/actions.ts` (`fetchSourceAction`, `extractFactsAction`, `assessSegmentsAction`) chạy trong hàm của route này, nên dùng giới hạn thời gian của route. Hiện repo chưa đặt `maxDuration` ở đâu.
+- Thời gian xấu nhất một lần bấm, tính từ code hiện tại (chưa tính thời gian Gemini xử lý nhanh hơn hạn):
+  - `extractFactsAction` / `assessSegmentsAction`, gặp 429/503 liên tục: 4 lần gọi × 45 giây + chờ 1 + 2 + 4 giây (cộng tới 25%) ≈ **189 giây**.
+  - Gặp 504 liên tục: 2 lần gọi × 45 giây + chờ ~1 giây ≈ **91 giây**.
+  - `fetchSourceAction`: tối đa 4 lần tải (3 lần chuyển hướng) × 10 giây ≈ **40 giây**.
+- Nếu giới hạn của route trên Vercel thấp hơn ~190 giây, yêu cầu có thể bị Vercel cắt giữa chừng; màn hình khi đó nhận lỗi chung thay vì câu "Gemini đang quá tải…". Long hoặc luồng Lập trình quyết đặt `maxDuration` (hoặc giảm số lần thử lại).
