@@ -87,10 +87,18 @@
 | D23 | **Học từ bài tương tác cao — bản nhẹ:** người dùng đánh dấu bài mẫu và nhập số tương tác (reach, like, bình luận, lưu, chia sẻ); khi viết, hệ thống ưu tiên bài mẫu điểm cao làm ví dụ (RAG mức 0, `KnowledgeDocument` loại sample_post). Nằm trong 9 bước P0, ước tính ~nửa ngày. Tự lấy số liệu bài đã đăng để chọn mẫu là **lộ trình** | Long chốt 28/11/2026 15:29 (thẻ quyết định); trang test ít tương tác nên demo bằng bài thật của studio (ẩn danh theo D18) |
 | D24 | **Khớp GIC_01 với FIX_RULE (K1 §4):** (1) `Check.severity` = block/review/info, cờ review chặn đăng tới khi người duyệt quyết; (2) không thêm trạng thái "Đang kiểm"; (3) `Check` thêm `rule_id`, `overridable`; `overridable=false` thì server không cho bỏ qua (§8) | Long xác nhận "OK cả 3" 28/11/2026 15:30 (luồng Kiến trúc) |
 | D25 | **Ai nhận bản nháp email/tin nhắn (Q-01):** mọi tệp ở trạng thái **áp dụng**, **có điều kiện**, **áp dụng sản phẩm khác** đều nhận email + tin nhắn; tệp **chưa rõ** chưa có bản nháp, chờ input chuyên môn. Smart+ (GIC_02 A4): 4 email + 4 tin nhắn (S1–S4) | Long chốt 28/11/2026 17:21 (phương án 1, luồng Sơ đồ); khớp ý anh Nguyên "mọi khách nhận thông tin cùng lúc" |
-| D26 | **Không làm OCR chữ trong ảnh** ở MVP; người duyệt xem preview ảnh; Gemini đọc ảnh là lộ trình (Q-17) | Long giao Quản lý chọn phương án "đạt MVP, thuận tiện nhất" (28/11/2026 22:54); tiết kiệm ~0,5 ngày |
+| D26 | **Không làm OCR chữ trong ảnh** ở MVP; người duyệt xem preview ảnh; Gemini đọc ảnh là lộ trình (Q-17) — *sửa một phần bởi D35* | Long giao Quản lý chọn phương án "đạt MVP, thuận tiện nhất" (28/11/2026 22:54); tiết kiệm ~0,5 ngày |
 | D27 | **Không dùng thư viện UI** (shadcn/ui, lucide-react); component tự viết theo `thiet-ke/tokens.css` (Q-08) | Như D26; ít phụ thuộc, khớp D21 |
 | D28 | **Migration Supabase chạy bằng SQL Editor** theo thứ tự tên file, mỗi file chạy lại được, không dùng CLI; Long (chủ repo) nhập repo vào Vercel và điền biến môi trường (Q-18) | Như D26 |
 | D29 | **Giữ đo M1 bản nhỏ:** ~3 thông báo công khai × 5 tệp (~1 giờ), AI gợi ý danh sách, Long duyệt; thay bộ 5–10 thông báo (B04 đã hủy). Số liệu thật, ghi rõ cỡ mẫu nhỏ khi pitch | Long chốt 28/11/2026 23:00 (thẻ quyết định, luồng Quản lý): M1 là số duy nhất chứng minh chia tệp đúng (A6) |
+| D30 | **Thời gian pilot nội bộ (giai đoạn 1) là 2–3 tháng**, thay cho 4–6 tuần; giai đoạn 2 giữ 6–8 tuần, chờ Long xác nhận riêng | Long chọn "Xác nhận 2–3 tháng" trên thẻ quyết định, 29/11/2026 (sau câu trả lời trong luồng Executive Brief: "dự kiến khoảng 2–3 tháng để đạt hiệu quả tốt nhất") |
+| D31 | **Mức suy nghĩ Gemini = `LOW`** cho bước 1 rút dữ kiện; bước 2 phân tệp tạm cũng `LOW`, ghi số đo khi chạy thật. Nếu lần chạy Smart+ thật làm mất điều kiện đi kèm của ROAS 52% hoặc GMV 30% thì quay về mức mặc định (Q-AG-4) | Long chốt 30/11/2026 00:43 (luồng Cập nhật thông tin đội), trả lời báo cáo Thùy 30/11. Thử 29–30/11: cùng 7 dữ kiện, 0 cờ; 7 s so với 16 s; ~0,0039 so với ~0,0077 USD |
+| D32 | **Thử lại khi Gemini trả 504:** đúng 1 lần (429/503 giữ tối đa 4 lần gọi); giảm giới hạn mỗi lần gọi từ 90 s xuống ~45 s (Q-AG-6) | Long chốt 30/11/2026 00:43 (luồng Cập nhật thông tin đội), trả lời báo cáo Thùy 30/11 |
+| D33 | **Bật gọi Gemini và đọc link nguồn trên bản Vercel** trước khi có đăng nhập, để 3 thành viên test; bỏ chặn `NODE_ENV=production`. Long đã đặt hạn mức chi tiêu trên Google API. Khi C05 gộp, thêm kiểm Membership ngay (Q-AG-7, Q-AG-8) | Long chốt 30/11/2026 00:43 (luồng Cập nhật thông tin đội), trả lời báo cáo Thùy 30/11. Link Vercel chỉ 3 thành viên biết; không chia sẻ link ra ngoài trước C05 |
+| D34 | **Từ cấm của workspace:** mức block nhưng `overridable=true`; bỏ qua phải ghi lý do (Q-AG-2, theo D24) | Long chốt 30/11/2026 00:43 (luồng Cập nhật thông tin đội), trả lời báo cáo Thùy 30/11 |
+| D35 | **Đầu vào MVP bắt buộc có ảnh + nội dung** (mô tả hoặc link bài viết). **AI tham gia đổi tỷ lệ ảnh theo nền tảng** để không cắt mất chữ/element khi ép tỷ lệ (đưa P1 "cắt ảnh giữ chủ thể bằng Gemini" vào MVP; sửa một phần D26: Gemini đọc ảnh để tìm vùng cần giữ được làm ở MVP, OCR kiểm chữ vẫn không làm). **Tạo ảnh từ chữ là lộ trình**, làm thêm nếu MVP xong sớm | Long chốt 30/11/2026 01:16 (luồng Lập trình viên). Cách làm đề xuất, chưa chốt: Gemini trả JSON vùng chữ/chủ thể, sharp cắt 4:5 bao trọn vùng đó, không vừa thì thêm viền; người dùng xem trước và chọn. Ảnh hưởng: Ngân (`lib/image`) + 1 lời gọi Gemini (Thùy), ước ~0,5 ngày chưa kiểm chứng |
+| D36 | **Ảnh kịch bản B (Nắng Sân Trường Studio), kể cả ảnh có học sinh, được gửi qua Gemini** để tìm vùng giữ khi đổi tỷ lệ (D35); **chỉ dùng key trả phí** (không dùng key Free tier cho ảnh có người). Ẩn danh D18 vẫn áp dụng cho mọi bài đăng/slide (R28) | Long chọn "Cho gửi, dùng key trả phí" trên thẻ quyết định 30/11/2026 01:22. QA đề xuất không gửi; Long chọn khác |
+| D37 | **Câu hỏi Thùy 30/11 (Q-AG-9…13):** (9) máy tự ngắt sau 45 s (lỗi hủy, không mã) tính như 504, thử lại 1 lần, dùng chung lượt 504; (10) sửa chỉ dẫn bước 2 (truyền sản phẩm chính) để S2 ra `other_product`, chạy lại 1 lần (~0,004 USD); (11) bước 3 viết bài dùng mức `LOW`, chạy thật 2 lần (Smart+ và brief NST, ~0,04 USD); (12) nối bước 3 + bước 4 vào màn Tạo nội dung ngay (hiện bản nháp + cờ), màn Duyệt C13 của Ngân làm riêng; (13) đo tỷ lệ bắt thật của bước 4: 3 lần gọi (~0,06 USD), cho thêm 1 script chạy tay | Long đồng ý cả 5 đề xuất, 30/11/2026 13:18 (luồng Cập nhật thông tin đội). Tổng chi phí thử < 0,15 USD |
 
 Khi nhóm chốt thêm điều gì, ghi thêm dòng D… vào bảng này. Việc chưa chốt gọi bằng số tạm Q-xx (xem `quan-ly/GIC_08_BAN_DO_NGUON_SU_THAT.md` mục 5). D17 = kiến trúc (chốt 28/11).
 
@@ -189,7 +197,7 @@ Phụ: xuất 1 nháp email. Mọi thứ ngoài danh sách này là **lộ trìn
 6. **Bảng tệp khách** (chế độ Cập nhật): áp dụng / có điều kiện / không áp dụng / áp dụng sản phẩm khác / chưa rõ, kèm lý do và dữ kiện dẫn chứng. Mục "chưa rõ" có ô ghi **input chuyên môn**.
 7. **Phiên bản:** Facebook (công khai), Instagram (công khai), bản nháp email + tin nhắn cho từng tệp ở trạng thái áp dụng / có điều kiện / áp dụng sản phẩm khác; tệp chưa rõ không có bản nháp, chờ input chuyên môn (D25).
 8. **Kiểm tra tự động** gắn cờ: ý không có trong nguồn, khái quát hóa số liệu, từ/claim cấm, chủ đề nhạy cảm, quy cách nền tảng, mâu thuẫn ngay trong nguồn. Cờ mức "chặn" phải được xử lý trước khi duyệt.
-9. **Chỉnh ảnh:** phát hiện tỷ lệ/định dạng không hợp lệ cho Instagram (ví dụ 9:16, PNG); tạo bản 4:5 (cắt hoặc thêm viền, người dùng chọn), xuất JPEG; xem trước.
+9. **Chỉnh ảnh (D35):** đầu vào bắt buộc có ảnh. Phát hiện tỷ lệ/định dạng không hợp lệ cho Instagram (ví dụ 9:16, PNG); **AI (Gemini đọc ảnh) tìm vùng chữ/chủ thể cần giữ** rồi tạo bản 4:5 không cắt mất vùng đó (không vừa thì thêm viền), người dùng xem trước và chọn; xuất JPEG. Schema JSON vùng ảnh: chưa chốt.
 10. **Duyệt:** gửi duyệt, duyệt, yêu cầu sửa kèm bình luận, từ chối; sửa sau khi duyệt → phải duyệt lại; lịch sử phiên bản.
 11. **Lịch:** người dùng chọn giờ; tùy chọn "gửi đồng loạt" một giờ cho mọi kênh; gợi ý giờ từ khung giờ đã cấu hình; xem dạng lịch.
 12. **Đăng thật** lên Facebook Page và Instagram test; lưu ID bài; trạng thái và lỗi; chống đăng trùng khi thử lại.
@@ -203,7 +211,7 @@ Phụ: xuất 1 nháp email. Mọi thứ ngoài danh sách này là **lộ trìn
 3. Lưu bản đã duyệt và chỉnh sửa của người dùng làm ví dụ cho lần sau (bản nhẹ từ bài mẫu người dùng nhập đã vào MVP theo D23).
 4. Nhập brief chiến dịch/kế hoạch quý → đề xuất tuyến bài trên lịch.
 5. Gemini tóm tắt bài nào hiệu quả (ghi rõ cỡ mẫu).
-6. Cắt ảnh giữ chủ thể bằng Gemini nhận diện vị trí chủ thể.
+6. ~~Cắt ảnh giữ chủ thể bằng Gemini nhận diện vị trí chủ thể.~~ Đã vào P0 mục 9 (D35). Tạo ảnh từ chữ: lộ trình, làm nếu MVP xong sớm.
 
 ### P2 — lộ trình, không làm trong cuộc thi
 
@@ -228,7 +236,7 @@ Tự đăng không qua duyệt · quản lý quảng cáo trả phí · thay th�
 
 ### Pipeline Gemini
 
-Tách 4 lần gọi để dễ kiểm soát và đo lường. Mọi đầu ra là JSON theo schema.
+Tách 4 lần gọi cho nội dung để dễ kiểm soát và đo lường; thêm 1 lần gọi đọc vùng ảnh cho bước chỉnh ảnh (D35, schema chưa chốt). Mọi đầu ra là JSON theo schema.
 
 **Bước 1 — Trích dữ kiện**
 ```json
@@ -380,14 +388,14 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 
 - **Nội bộ Ecomdy:** giảm thời gian từ khi nhận thông tin tới khi khách nhận đúng nội dung.
 - **Khách hàng Ecomdy:** gói kèm dịch vụ quảng cáo (giữ chân khách) hoặc thuê bao theo workspace.
-- **Chi phí vận hành mỗi bài** = token Gemini (4 lần gọi) + lưu trữ ảnh + hosting. Nhóm điền con số theo bảng giá Gemini hiện hành của model đã chọn.
+- **Chi phí vận hành mỗi bài** = token Gemini (4 lần gọi nội dung + 1 lần gọi vùng ảnh, D35) + lưu trữ ảnh + hosting. Nhóm điền con số theo bảng giá Gemini hiện hành của model đã chọn.
 
 ### Kế hoạch triển khai
 
 | Giai đoạn | Thời gian | Nội dung | Điều kiện |
 |---|---|---|---|
 | 0. PoC cuộc thi | đến 07/12/2026 | FB/IG test, dữ liệu công khai | Đã có |
-| 1. Pilot nội bộ | 4–6 tuần | Team marketing Ecomdy dùng với thông báo công khai; đo độ chính xác phân tệp, thời gian | Gemini trả phí/hạ tầng doanh nghiệp; Ecomdy xác nhận quy định dữ liệu; cấu hình tệp khách thật |
+| 1. Pilot nội bộ | 2–3 tháng | Team marketing Ecomdy dùng với thông báo công khai; đo độ chính xác phân tệp, thời gian | Gemini trả phí/hạ tầng doanh nghiệp; Ecomdy xác nhận quy định dữ liệu; cấu hình tệp khách thật |
 | 2. Pilot khách hàng | 6–8 tuần | 5–10 khách hàng/startup DNES kết nối trang thật | Meta App Review, xác minh doanh nghiệp, chính sách quyền riêng tư |
 | 3. Mở rộng | sau đó | TikTok (cần audit), LinkedIn, Zalo, email; kết nối CRM; trend; video | Đánh giá API từng nền tảng |
 
