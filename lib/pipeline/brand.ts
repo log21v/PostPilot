@@ -14,6 +14,10 @@ export interface BrandProfileDraft {
   /** Quy tắc riêng, ví dụ luôn ghi nguồn + ngày khi nói về cập nhật nền tảng. */
   rules: string[];
   hashtags: { min: number; max: number; suggested: string[] };
+  /** Giới hạn số chữ theo giọng văn (không phải luật Meta). */
+  word_limits?: Partial<Record<"facebook" | "instagram", { min?: number; max?: number }>>;
+  /** Emoji thương hiệu không dùng. */
+  banned_emojis?: string[];
 }
 
 /** GIC_02 mục 4.1 (Ecomdy demo). */
@@ -58,6 +62,9 @@ export const NST_DEMO_BRAND: BrandProfileDraft = {
   default_cta: "Nhắn tin cho NST để giữ lịch chụp cho lớp mình nhé.",
   rules: ["Mọi ngày, mức ưu đãi, quà tặng phải có trong brief đang hiệu lực."],
   hashtags: { min: 3, max: 5, suggested: ["#NangSanTruongStudio", "#KyYeuDaNang", "#KyYeu2027"] },
+  word_limits: { facebook: { min: 60, max: 120 }, instagram: { max: 59 } },
+  // GIC_10 mục 3 và GIC_07 F-B2-13: không dùng 🔥💯 hay emoji tiền.
+  banned_emojis: ["🔥", "💯", "💰", "💵", "💸", "🤑"],
 };
 
 export const DEMO_BRANDS: Readonly<Record<string, BrandProfileDraft>> = {

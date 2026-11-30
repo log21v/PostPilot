@@ -18,13 +18,13 @@ import type { Fact } from "./extractFacts";
 import type { GenerateFn } from "./gemini";
 import {
   buildGenerateVariantsPrompt,
-  extractNumbers,
   generateVariants,
   sourceLine,
   verifyVariants,
   type GenerateVariantsInput,
   type RawVariant,
 } from "./generateVariants";
+import { extractNumbers } from "./numbers";
 import { buildVariantMatrix } from "./variantMatrix";
 
 const step1 = JSON.parse(
@@ -219,6 +219,19 @@ describe("verifyVariants", () => {
     expect(flags).toEqual([
       expect.objectContaining({ variant_ref: "facebook:public", code: "number_not_in_sources", message: expect.stringContaining("3, 15") }),
     ]);
+  });
+
+  it("số có trong nguồn dưới dạng chữ (\"three\") không bị coi là bịa; mâu thuẫn nguồn để bước 4 xét", async () => {
+    const bad = { ...GOOD[0], text: `${GOOD[0].text}
+Smart+ có 3 loại chiến dịch.` };
+    const noSource = await generateVariants(INPUT, {}, mockDeps({ variants: [bad, ...GOOD.slice(1)] }));
+    expect(noSource.flags.map((f) => f.code)).toEqual(["number_not_in_sources"]);
+    const withSource = await generateVariants(
+      { ...INPUT, sourceText: "Smart+ comes with three campaign objectives." },
+      {},
+      mockDeps({ variants: [bad, ...GOOD.slice(1)] }),
+    );
+    expect(withSource.flags).toEqual([]);
   });
 
   it("bản không có evidence → cờ", () => {
