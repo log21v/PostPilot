@@ -502,6 +502,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   3. Dòng "Mẫu giao diện, chưa nối dữ liệu thật" ở đầu màn Tạo nội dung (`page.tsx` dòng 26) không còn đúng vì bước 1–4 đã chạy thật. Chưa sửa vì `page.tsx` có dòng `maxDuration` của Long; hỏi Long có cho sửa dòng chữ này không.
 - Gọi Gemini thật: 4 lần (bước 1, 2, 3, 4) bằng khóa trả phí trên Vercel. Không đọc được token từ Vercel; chi phí ước theo số đo T9–T14: ~0,05 USD. Tổng từ D37 tới giờ ~0,13 USD.
 - Kết quả `npm run check`: không chạy lại (chỉ sửa file báo cáo).
+
 ## T3 + T4 — Bước 1 lưu Source và Fact vào DB — 01/12/2026 (giờ VN)
 - Người giao: Thùy · Nhánh: feat/t3-t4-luu-source-fact · PR: mở từ nhánh này vào main
 - Theo GIAO_VIEC_THUY phiên bản: 1.9 (mục "Phần chờ Ngân gộp C04/C05": T3, T4)
