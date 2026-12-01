@@ -575,3 +575,23 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Nhận định (chưa chắc, chưa xem được log Vercel): ở T15 bước 1 trên đoạn hư cấu ngắn mất ~39 giây. Bài Smart+ dài gấp nhiều lần nên có thể vượt giới hạn 45 giây mỗi lần gọi (`REQUEST_TIMEOUT_MS`), thử lại 1 lần (T10) rồi dừng. Nếu đúng, kịch bản A trên Vercel sẽ hay lỗi ở bước 1.
 - Không chạy lại (giấy cho 1 lần). Gọi Gemini thật: 1 lần bấm bước 1 (có thể 2 lời gọi do thử lại). Chi phí ước ≤ ~0,02 USD; tổng từ D37 ~0,15 USD / mức 0,25 USD.
 - **Q-AG-18 (hỏi Long):** chọn 1 trong 3: (a) cho chạy lại T19 1 lần bằng đoạn văn ngắn (như T15) để kiểm lưu DB, ~0,05 USD; (b) cho mình xem log Vercel / tăng `REQUEST_TIMEOUT_MS` cho bước 1 (đổi giới hạn thời gian, cần Long duyệt vì liên quan `maxDuration` 300 giây); (c) cả hai.
+
+## T19 (lần 2) — Chạy lại bước 1–4 trên Vercel bằng đoạn văn ngắn (D43) — 02/12/2026 02:13–02:16 (giờ VN)
+- Người giao: Thùy · Nhánh: không (chỉ chạy thử, ghi báo cáo cùng nhánh T20)
+- Theo GIAO_VIEC_THUY phiên bản: 2.4 (Việc T19)
+- Trạng thái: **Xong.** Bản deploy `main` c120860 (đã gộp #29, #30, chưa có T20). Thùy tự đăng nhập tài khoản Mai (biên tập viên, Ecomdy demo); agent không nhập mật khẩu.
+- Nguồn: đoạn trích ngắn từ bài Smart+ (TikTok Newsroom, 07/10/2024): tiêu đề + đoạn "Performance Automation Solution" (909 ký tự sau làm sạch). Chế độ "Báo tin mới", kênh Facebook + Instagram.
+- Thời gian (đo từ trình duyệt, là cận trên vì đo lúc kiểm màn hình; bản deploy chưa có T20 nên chưa có số từng lần gọi):
+
+  | Bước | Bấm lúc (giờ VN) | Kết quả | Thời gian |
+  |---|---|---|---|
+  | 1 Trích dữ kiện | 02:14:21 | 6 ý (F1–F6), ngày 07/10/2024 | ≤ 38 giây |
+  | 2 Đánh giá tệp | 02:15:09 | S1 Áp dụng, S2 Chưa rõ, S3 Áp dụng, … | ≤ 24 giây |
+  | 3 + 4 Viết bài + kiểm | 02:15:41 | 6 bản nháp + cờ trên màn hình | ≤ 50 giây (cả hai) |
+
+- Không có cảnh báo "Chưa lưu được" ở bước nào.
+- DB (Supabase, chỉ đọc, dòng tạo sau 02:13): `sources` 1, `facts` 6, `content_items` 1, `variants` 6, `checks` 7. Kiểm nối: `content_items.source_id` trỏ đúng nguồn mới, cùng `workspace_id`; 6 variant thuộc content item đó; 7 check thuộc các variant đó. Nguồn có `published_date` 2024-10-07.
+- Chưa lưu (đúng giấy): phân nhóm khách (`SegmentAssessment`, T5 chờ C06).
+- **Phát hiện:** 4 bản email/tin nhắn có `variants.segment_id` rỗng. Lý do: bảng `audience_segments` đang trống (0 dòng ở mọi workspace), nên `saveDraftItem` không đổi được mã S1/S3… sang uuid. Liên quan Q-AG-17 (mã `audience_segments` có phải S1–S5). Bảng này là phần seed/migration của Ngân, mình không tự thêm.
+- So với lần 1: lần 1 dùng cả bài Smart+ (7.871 ký tự) thì bước 1 báo quá lâu; lần này đoạn ngắn thì chạy được. Điều này hợp với nhận định giới hạn 45 giây mỗi lần gọi quá chặt cho nguồn dài (T20 sửa).
+- Gọi Gemini thật: 4 lần (mỗi bước 1, không thấy thử lại). Chi phí ước ~0,02–0,03 USD (D44: không còn mức trần).
