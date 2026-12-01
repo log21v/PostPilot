@@ -34,6 +34,36 @@ const actions: Record<string, string> = {
   reopen: "đưa về Chờ duyệt",
 };
 
+// Kết quả đăng theo kênh (lib/publish trả về sau khi bấm Đăng ngay).
+type ChannelOutcome = {
+  channel: string;
+  status: string;
+  postId?: string | null;
+  message?: string | null;
+  error?: string | null;
+};
+
+// publish_records lưu 'unknown' khi Meta có thể đã nhận bài: hiện lời thường, không lộ mã kỹ thuật.
+function outcomeMessage(result: ChannelOutcome): string {
+  const message = result.message ?? result.error;
+  if (!message) return "Kiểm tra kết nối kênh đăng rồi thử lại.";
+  if (message === "unknown") return "Chưa rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.";
+  return message;
+}
+// read.ts đọc thêm publish_records để giữ kết quả sau khi tải lại trang.
+type StoredPublishResult = { channel: string; status: string; postId: string | null; error: string | null };
+
+const publishChannels = ["facebook", "instagram"];
+
+// Một kênh có thể có nhiều lượt đăng khi thử lại: chỉ hiện kết quả cuối, ưu tiên lượt thành công.
+function latestStoredResults(results: StoredPublishResult[]): StoredPublishResult[] {
+  const byChannel = new Map<string, StoredPublishResult>();
+  for (const result of results) {
+    if (byChannel.get(result.channel)?.status !== "success") byChannel.set(result.channel, result);
+  }
+  return [...byChannel.values()];
+}
+
 interface Props {
   workspace: string;
   review: Review;
@@ -44,10 +74,52 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState("");
+  const [publishStatus, setPublishStatus] = useState("");
+  const [publishChannelsResult, setPublishChannelsResult] = useState<ChannelOutcome[] | null>(null);
+  const [publishError, setPublishError] = useState("");
   const [activeChannel, setActiveChannel] = useState(review.variants[0]?.channel ?? "facebook");
   const current = review.variants.find(variant => variant.channel === activeChannel) ?? review.variants[0];
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
+
+  // Khi chưa bấm Đăng ngay trong phiên này, hiện kết quả đã lưu từ lần đăng trước.
+  const storedResults = latestStoredResults(review.publishResults);
+  const channelResults: ChannelOutcome[] = publishChannelsResult ??
+    storedResults.map(result => ({ ...result, message: result.error }));
+  const overallStatus = publishStatus || (channelResults.length
+    ? channelResults.every(result => result.status === "success") ? "success"
+      : channelResults.some(result => result.status === "success") ? "partial" : "failed"
+    : publishError ? "failed" : "");
+  const overallBadge: { tone: "ok" | "waiting" | "action"; icon: string; label: string } | null =
+    overallStatus === "success" ? { tone: "ok", icon: "✓", label: "Đã đăng" }
+      : overallStatus === "partial" ? { tone: "waiting", icon: "!", label: "Đăng một phần" }
+        : overallStatus === "failed" ? { tone: "action", icon: "!", label: "Chưa đăng được" } : null;
+
+  async function publishNow() {
+    setMessage("");
+    setPublishStatus("");
+    setPublishChannelsResult(null);
+    setPublishError("");
+    try {
+      const response = await fetch(`/${encodeURIComponent(workspace)}/duyet/${review.id}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+        credentials: "same-origin",
+      });
+      const result = await response.json().catch(() => null) as
+        { status?: string; channels?: ChannelOutcome[]; message?: string } | null;
+      if (!response.ok) {
+        setPublishError(result?.message ?? "Chưa đăng được bài. Vui lòng thử lại sau.");
+        return;
+      }
+      setPublishStatus(result?.status ?? "");
+      setPublishChannelsResult(Array.isArray(result?.channels) ? result.channels : []);
+      if (result?.status === "success") router.refresh();
+    } catch {
+      setPublishError("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
+    }
+  }
 
   function submit(method: "POST" | "PATCH", payload: object) {
     setMessage("");
@@ -67,6 +139,11 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
   }
 
   if (!current) return <p>Bài này chưa có phiên bản nào.</p>;
+
+  const showApprove = canApprove && review.variants.some(variant => variant.status === "pending_review");
+  // Chỉ đăng khi bài đã duyệt và có ít nhất một phiên bản Facebook/Instagram đã duyệt (server kiểm lại).
+  const showPublish = canApprove && review.status === "approved" &&
+    review.variants.some(variant => variant.status === "approved" && publishChannels.includes(variant.channel));
 
   return <div className="flex flex-col gap-6">
     <header className="flex flex-col gap-2">
@@ -124,7 +201,58 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
       </details>}
     </Card>
 
-    {canApprove && review.variants.some(variant => variant.status === "pending_review") &&
+    {(channelResults.length > 0 || publishError) && <Card title="Kết quả đăng bài" aria-live="polite">
+      {overallBadge && <div className="mb-4"><Badge {...overallBadge} /></div>}
+      <ul className="flex flex-col gap-3">
+        {channelResults.map(result => {
+          const channelName = label(result.channel);
+          if (result.status === "success") return <li key={`${result.channel}-ok`}
+            className="rounded-control border border-border bg-state-ok-bg p-4 text-state-ok">
+            <p className="text-body font-semibold">✓ Đã đăng lên {channelName}</p>
+            {result.postId && <p className="mt-1 text-caption">ID bài viết: {result.postId}</p>}
+          </li>;
+          if (result.status === "busy" || result.status === "publishing") return <li key={`${result.channel}-busy`}
+            className="rounded-control border border-state-waiting-border bg-state-waiting-bg p-4 text-state-waiting">
+            <p className="text-body font-semibold">⏳ {channelName} đang được đăng</p>
+            <p className="mt-1 text-caption">
+              {result.message ?? "Bài đang được đăng hoặc cần đối soát trước khi thử lại."}
+            </p>
+          </li>;
+          return <li key={`${result.channel}-fail`}
+            className="rounded-control border border-state-action-border bg-state-action-bg p-4 text-state-action">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Badge tone="action" icon="!" label="Lỗi – cần xử lý" />
+              <span className="text-body font-semibold">{channelName}</span>
+            </div>
+            <details>
+              <summary className="cursor-pointer text-body font-semibold">
+                ! Chưa đăng được, bấm để xem cách sửa
+              </summary>
+              <p className="mt-2 text-body">{outcomeMessage(result)}</p>
+            </details>
+          </li>;
+        })}
+        {publishError && <li className="rounded-control border border-state-action-border bg-state-action-bg p-4 text-state-action">
+          <details>
+            <summary className="cursor-pointer text-body font-semibold">
+              ! Chưa đăng được, bấm để xem cách sửa
+            </summary>
+            <p className="mt-2 text-body">{publishError}</p>
+          </details>
+        </li>}
+      </ul>
+    </Card>}
+
+    {showPublish && <div className="flex flex-col gap-2">
+      <Button variant={showApprove ? "secondary" : "primary"} type="button" disabled={pending}
+        onClick={() => startTransition(publishNow)}>
+        Đăng ngay
+      </Button>
+      <p className="text-caption text-muted-foreground">
+        Bài đã duyệt. Bấm Đăng ngay để đăng lên các kênh đã duyệt.
+      </p>
+    </div>}
+    {showApprove &&
       <Button variant="primary" type="button" disabled={pending}
         onClick={() => submit("POST", {
           expectedHashes: Object.fromEntries(review.variants.map(variant => [variant.id, variant.hash])),

@@ -1,0 +1,561 @@
+// Test lõi đăng bài (C15/N4): DB giả + connector Meta giả, không gọi Supabase/Meta thật.
+// Ảnh chỉ là bytes tổng hợp (xem image.test.ts); token trong test là chuỗi giả.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { contentHash } from "@/lib/approval/hash";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/env", () => ({ serverEnv: () => ({ META_GRAPH_VERSION: "v27.0" }) }));
+
+const mockRequireMembership = vi.fn();
+vi.mock("@/lib/auth/membership", () => {
+  class ForbiddenError extends Error {
+    readonly status = 403;
+    constructor(message = "Bạn không có quyền truy cập thương hiệu này") {
+      super(message);
+      this.name = "ForbiddenError";
+    }
+  }
+  return {
+    ForbiddenError,
+    requireMembership: (...args: unknown[]) => mockRequireMembership(...args),
+  };
+});
+
+const mockDecryptToken = vi.fn();
+vi.mock("@/lib/supabase/crypto", () => ({
+  decryptToken: (value: string) => mockDecryptToken(value),
+}));
+
+const mockValidateInstagramImage = vi.fn();
+const mockSignedImageForPublish = vi.fn();
+vi.mock("./image", () => {
+  class PublishImageError extends Error {
+    readonly overridable = false;
+    constructor(message: string) {
+      super(message);
+      this.name = "PublishImageError";
+    }
+  }
+  return {
+    PublishImageError,
+    validateInstagramImage: (...args: unknown[]) => mockValidateInstagramImage(...args),
+    signedImageForPublish: (...args: unknown[]) => mockSignedImageForPublish(...args),
+  };
+});
+
+const mockPublishFacebookPhoto = vi.fn();
+const mockPublishInstagramPhoto = vi.fn();
+vi.mock("./facebook", () => {
+  class MetaInputError extends Error {
+    readonly channel: string;
+    constructor(channel: string, message: string) {
+      super(message);
+      this.name = "MetaInputError";
+      this.channel = channel;
+    }
+  }
+  class MetaRejectionError extends Error {
+    readonly channel: string;
+    readonly status: number;
+    constructor(channel: string, status: number, message: string) {
+      super(message);
+      this.name = "MetaRejectionError";
+      this.channel = channel;
+      this.status = status;
+    }
+  }
+  class MetaUnknownError extends Error {
+    readonly channel: string;
+    constructor(channel: string, message: string) {
+      super(message);
+      this.name = "MetaUnknownError";
+      this.channel = channel;
+    }
+  }
+  return {
+    MetaInputError,
+    MetaRejectionError,
+    MetaUnknownError,
+    publishFacebookPhoto: (...args: unknown[]) => mockPublishFacebookPhoto(...args),
+  };
+});
+vi.mock("./instagram", () => ({
+  publishInstagramPhoto: (...args: unknown[]) => mockPublishInstagramPhoto(...args),
+}));
+
+const db = {
+  from: (table: string) => createQuery(table),
+  rpc: (name: string, args: Row) => {
+    if (name !== "claim_publish") return Promise.resolve({ data: null, error: null });
+    scenario.claimArgs.push(args);
+    return Promise.resolve(scenario.claim());
+  },
+};
+
+vi.mock("@/lib/supabase/server", () => ({ createAdminClient: () => db }));
+
+import { ForbiddenError } from "@/lib/auth/membership";
+import { MetaRejectionError, MetaUnknownError } from "./facebook";
+import { PublishImageError } from "./image";
+import { PublishGateError, publishApprovedItem } from "./publish";
+
+type Row = Record<string, unknown>;
+type Channel = "facebook" | "instagram";
+
+interface DbResult {
+  data: unknown;
+  error: unknown;
+}
+type QueryKind = "maybeSingle" | "single" | "in" | "then";
+
+interface Query {
+  select: () => Query;
+  eq: (column: string, value: unknown) => Query;
+  in: (column: string, values: unknown[]) => Promise<DbResult>;
+  order: () => Query;
+  limit: () => Query;
+  update: (payload: Row) => Query;
+  maybeSingle: () => Promise<DbResult>;
+  single: () => Promise<DbResult>;
+  then: (
+    onFulfilled: (value: DbResult) => unknown,
+    onRejected?: (reason: unknown) => unknown
+  ) => Promise<unknown>;
+}
+
+const WORKSPACE = "w-1";
+const ITEM = "item-1";
+const ACTOR = "u-reviewer";
+const SIGNED_IMAGE_URL = "https://media.example.test/w-1/anh.jpg?token=chu-ky";
+
+const scenario = {
+  item: null as Row | null,
+  variants: [] as Row[],
+  approvals: {} as Record<string, Row | null>,
+  connections: {} as Record<string, Row | null>,
+  assets: {} as Record<string, Row | null>,
+  claim: (): DbResult => ({
+    data: [{ claim: "claimed", record_id: "rec-1", previous_post_id: null }],
+    error: null,
+  }),
+  save: { data: { id: "rec-1" }, error: null } as DbResult,
+  updates: [] as { payload: Row; filters: Row }[],
+  queries: [] as string[],
+  claimArgs: [] as Row[],
+};
+
+/** Trả kết quả theo bảng, giống các terminal của Supabase; update publish_records thì ghi lại. */
+function resolveTable(
+  table: string,
+  filters: Row,
+  kind: QueryKind,
+  payload: Row | null
+): DbResult {
+  scenario.queries.push(table);
+  if (table === "content_items") return { data: scenario.item, error: null };
+  if (table === "variants") return { data: scenario.variants, error: null };
+  if (table === "approval_events") {
+    return { data: scenario.approvals[String(filters.variant_id)] ?? null, error: null };
+  }
+  if (table === "channel_connections") {
+    return { data: scenario.connections[String(filters.channel)] ?? null, error: null };
+  }
+  if (table === "assets") return { data: scenario.assets[String(filters.id)] ?? null, error: null };
+  if (table === "publish_records" && payload) {
+    scenario.updates.push({ payload, filters: { ...filters } });
+    return kind === "single" ? scenario.save : { data: null, error: null };
+  }
+  return { data: null, error: null };
+}
+
+/** Chain giả được cả await trực tiếp (then) lẫn .maybeSingle()/.single(). */
+function createQuery(table: string): Query {
+  const filters: Row = {};
+  let payload: Row | null = null;
+  const query: Query = {
+    select: () => query,
+    eq: (column, value) => {
+      filters[column] = value;
+      return query;
+    },
+    in: () => Promise.resolve(resolveTable(table, filters, "in", payload)),
+    order: () => query,
+    limit: () => query,
+    update: (value) => {
+      payload = value;
+      return query;
+    },
+    maybeSingle: () => Promise.resolve(resolveTable(table, filters, "maybeSingle", payload)),
+    single: () => Promise.resolve(resolveTable(table, filters, "single", payload)),
+    then: (onFulfilled, onRejected) =>
+      Promise.resolve(resolveTable(table, filters, "then", payload)).then(onFulfilled, onRejected),
+  };
+  return query;
+}
+
+function makeVariant(
+  channel: Channel,
+  options: { body?: string; hash?: string; status?: string; assetIds?: string[]; id?: string } = {}
+): Row {
+  const body = options.body ?? `Bài ${channel} của thương hiệu\n#mẫu`;
+  const assetIds = options.assetIds ?? [`asset-${channel}`];
+  const hashtags = ["#mẫu"];
+  return {
+    id: options.id ?? `var-${channel}`,
+    workspace_id: WORKSPACE,
+    content_item_id: ITEM,
+    channel,
+    status: options.status ?? "approved",
+    content_hash: options.hash ?? contentHash(body, assetIds, hashtags),
+    body,
+    asset_ids: assetIds,
+    hashtags,
+  };
+}
+
+function setupApproved(variants: Row[]): Row[] {
+  scenario.item = { id: ITEM, status: "approved" };
+  scenario.variants = variants;
+  scenario.approvals = Object.fromEntries(
+    variants.map((variant): [string, Row] => [
+      String(variant.id),
+      { content_hash_snapshot: String(variant.content_hash) },
+    ])
+  );
+  scenario.connections = {
+    facebook: {
+      page_id: "1010",
+      ig_id: null,
+      token_encrypted: "fb-enc",
+      token_expires_at: null,
+      status: "active",
+    },
+    instagram: {
+      page_id: null,
+      ig_id: "1784",
+      token_encrypted: "ig-enc",
+      token_expires_at: null,
+      status: "active",
+    },
+  };
+  scenario.assets = Object.fromEntries(
+    variants.flatMap((variant) =>
+      (variant.asset_ids as string[]).map((assetId): [string, Row] => [
+        assetId,
+        { storage_path: `${WORKSPACE}/${assetId}.jpg` },
+      ])
+    )
+  );
+  return variants;
+}
+
+beforeEach(() => {
+  mockRequireMembership.mockReset();
+  mockRequireMembership.mockResolvedValue({ role: "reviewer" });
+  mockDecryptToken.mockReset();
+  mockDecryptToken.mockImplementation((value: string) => `token-${value}`);
+  mockValidateInstagramImage.mockReset();
+  mockValidateInstagramImage.mockResolvedValue(undefined);
+  mockSignedImageForPublish.mockReset();
+  mockSignedImageForPublish.mockResolvedValue(SIGNED_IMAGE_URL);
+  mockPublishFacebookPhoto.mockReset();
+  mockPublishFacebookPhoto.mockResolvedValue({ platformPostId: "fb_post_1", photoId: "photo_1" });
+  mockPublishInstagramPhoto.mockReset();
+  mockPublishInstagramPhoto.mockResolvedValue({
+    platformPostId: "ig_media_1",
+    containerId: "container_1",
+  });
+
+  scenario.item = null;
+  scenario.variants = [];
+  scenario.approvals = {};
+  scenario.connections = {};
+  scenario.assets = {};
+  scenario.claim = () => ({
+    data: [{ claim: "claimed", record_id: "rec-1", previous_post_id: null }],
+    error: null,
+  });
+  scenario.save = { data: { id: "rec-1" }, error: null };
+  scenario.updates = [];
+  scenario.queries = [];
+  scenario.claimArgs = [];
+});
+
+describe("publishApprovedItem — quyền và cổng chặn", () => {
+  it("chặn người không đủ quyền trước khi đọc DB hay gọi Meta", async () => {
+    setupApproved([makeVariant("facebook")]);
+    mockRequireMembership.mockRejectedValueOnce(
+      new ForbiddenError("Vai trò của bạn không đủ quyền thực hiện thao tác này")
+    );
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, "u-editor")).rejects.toThrow(
+      "không đủ quyền"
+    );
+
+    expect(mockRequireMembership).toHaveBeenCalledWith("u-editor", WORKSPACE, [
+      "reviewer",
+      "admin",
+    ]);
+    expect(scenario.queries).toEqual([]);
+    expect(scenario.claimArgs).toEqual([]);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+  });
+
+  it("chặn khi bài chưa được duyệt", async () => {
+    setupApproved([makeVariant("facebook")]);
+    scenario.item = { id: ITEM, status: "draft" };
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toBeInstanceOf(
+      PublishGateError
+    );
+    expect(scenario.queries).toEqual(["content_items"]);
+    expect(scenario.claimArgs).toEqual([]);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+  });
+
+  it("chặn khi nội dung đã đổi sau khi duyệt (content_hash không khớp)", async () => {
+    const variant = makeVariant("facebook");
+    setupApproved([variant]);
+    variant.body = `${String(variant.body)} (sửa sau khi duyệt)`;
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toBeInstanceOf(
+      PublishGateError
+    );
+    expect(scenario.claimArgs).toEqual([]);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+  });
+
+  it("chặn khi bản ghi duyệt có hash khác bản đang đăng", async () => {
+    const [variant] = setupApproved([makeVariant("facebook")]);
+    scenario.approvals[String(variant.id)] = { content_hash_snapshot: "hash-cua-ban-khac" };
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toBeInstanceOf(
+      PublishGateError
+    );
+    expect(scenario.claimArgs).toEqual([]);
+  });
+
+  it("claim bị từ chối vì chưa duyệt (40001) và chưa kênh nào đăng thì ném cổng 409, không gọi Meta", async () => {
+    setupApproved([makeVariant("facebook")]);
+    scenario.claim = () => ({ data: null, error: { code: "40001", message: "not approved" } });
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toBeInstanceOf(
+      PublishGateError
+    );
+
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(scenario.updates).toEqual([]);
+  });
+
+  it("Facebook đã đăng xong rồi IG bị cổng chặn (40001) thì trả Đăng một phần", async () => {
+    setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    const claims: DbResult[] = [
+      { data: [{ claim: "claimed", record_id: "rec-fb", previous_post_id: null }], error: null },
+      { data: null, error: { code: "40001", message: "not approved" } },
+    ];
+    scenario.claim = () => claims.shift() ?? { data: null, error: null };
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    expect(result.channels.find((c) => c.channel === "facebook")?.status).toBe("success");
+    const instagram = result.channels.find((c) => c.channel === "instagram");
+    expect(instagram?.status).toBe("failed");
+    expect(instagram?.message).toMatch(/duyệt|thay đổi/i);
+    expect(mockPublishFacebookPhoto).toHaveBeenCalledTimes(1);
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+  });
+
+  it("đang có lượt đăng khác (race) thì báo bận, không gọi Meta", async () => {
+    setupApproved([makeVariant("facebook")]);
+    scenario.claim = () => ({
+      data: [{ claim: "busy", record_id: "rec-1", previous_post_id: null }],
+      error: null,
+    });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].status).toBe("busy");
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(scenario.updates).toEqual([]);
+  });
+});
+
+describe("publishApprovedItem — đăng thật qua connector giả", () => {
+  it("đăng thành công cả Facebook và Instagram, lưu ID bài", async () => {
+    const [fb, ig] = setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("success");
+    expect(result.channels.map((c) => [c.channel, c.status, c.postId])).toEqual([
+      ["facebook", "success", "fb_post_1"],
+      ["instagram", "success", "ig_media_1"],
+    ]);
+    expect(mockRequireMembership).toHaveBeenCalledWith(ACTOR, WORKSPACE, ["reviewer", "admin"]);
+    expect(mockPublishFacebookPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageId: "1010",
+        accessToken: "token-fb-enc",
+        imageUrl: SIGNED_IMAGE_URL,
+        caption: String(fb.body),
+        version: "v27.0",
+      })
+    );
+    expect(mockPublishInstagramPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({
+        igId: "1784",
+        accessToken: "token-ig-enc",
+        imageUrl: SIGNED_IMAGE_URL,
+        caption: String(ig.body),
+        version: "v27.0",
+      })
+    );
+
+    const saved = scenario.updates.filter((update) => update.payload.status === "success");
+    expect(saved.map((update) => update.payload.platform_post_id)).toEqual([
+      "fb_post_1",
+      "ig_media_1",
+    ]);
+    // Khoá idempotency phải đúng công thức của claim_publish (migration 0006), nếu lệch là 22023.
+    const expectedKey = createHash("sha256")
+      .update(`${String(fb.id)}:${String(fb.content_hash)}:facebook`, "utf8")
+      .digest("hex");
+    expect(scenario.claimArgs[0]?.p_key).toBe(expectedKey);
+  });
+
+  it("thử lại bài đã đăng thì trả kết quả cũ, không gọi Meta lần hai", async () => {
+    setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    scenario.claim = () => ({
+      data: [{ claim: "success", record_id: "rec-old", previous_post_id: "fb_old_1" }],
+      error: null,
+    });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("success");
+    expect(result.channels.every((c) => c.postId === "fb_old_1")).toBe(true);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+    expect(mockSignedImageForPublish).not.toHaveBeenCalled();
+    expect(scenario.queries).not.toContain("channel_connections");
+    expect(scenario.updates).toEqual([]);
+  });
+
+  it("một kênh bị Meta từ chối thì kênh kia vẫn đăng (Đăng một phần)", async () => {
+    setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    const rejection = new MetaRejectionError(
+      "instagram",
+      400,
+      "Instagram không nhận nội dung khi đăng bài (mã 400). Kiểm tra lại ảnh và nội dung bài."
+    );
+    mockPublishInstagramPhoto.mockRejectedValueOnce(rejection);
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    expect(result.channels.find((c) => c.channel === "facebook")?.status).toBe("success");
+    const instagram = result.channels.find((c) => c.channel === "instagram");
+    expect(instagram?.status).toBe("failed");
+    expect(instagram?.message).toBe(rejection.message);
+    // Meta trả lời rõ thì ghi lỗi thật (không phải "unknown") để được phép thử lại.
+    const failed = scenario.updates.find((update) => update.payload.status === "failed");
+    expect(failed?.payload.error).toBe(rejection.message);
+  });
+
+  it("token hỏng thì kênh đó 'Lỗi – cần xử lý' và không gọi Meta", async () => {
+    setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    scenario.connections.instagram = {
+      page_id: null,
+      ig_id: "1784",
+      token_encrypted: "token-hong",
+      token_expires_at: null,
+      status: "active",
+    };
+    mockDecryptToken.mockImplementation((value: string) => {
+      if (value === "token-hong") throw new Error("Unsupported state or unable to authenticate data");
+      return `token-${value}`;
+    });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    const instagram = result.channels.find((c) => c.channel === "instagram");
+    expect(instagram?.status).toBe("failed");
+    expect(instagram?.message).toMatch(/^Lỗi – cần xử lý: /);
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+    expect(scenario.updates.some((update) => update.payload.error === "unknown")).toBe(false);
+  });
+
+  it("ảnh Instagram sai quy cách bị chặn trước khi tạo container", async () => {
+    setupApproved([makeVariant("instagram")]);
+    mockValidateInstagramImage.mockRejectedValueOnce(
+      new PublishImageError("Ảnh Instagram cần ở định dạng JPEG.")
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].message).toBe("Ảnh Instagram cần ở định dạng JPEG.");
+    expect(mockValidateInstagramImage).toHaveBeenCalledWith(
+      `${WORKSPACE}/asset-instagram.jpg`,
+      WORKSPACE
+    );
+    expect(mockSignedImageForPublish).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+    const failed = scenario.updates.find((update) => update.payload.status === "failed");
+    expect(failed?.payload.error).toBe("Ảnh Instagram cần ở định dạng JPEG.");
+  });
+
+  it("URL ký chưa mở được (HEAD khác 200) thì dừng trước Meta", async () => {
+    setupApproved([makeVariant("facebook")]);
+    mockSignedImageForPublish.mockRejectedValueOnce(
+      new PublishImageError("Liên kết ảnh chưa mở được (cần HTTP 200).")
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].message).toBe("Liên kết ảnh chưa mở được (cần HTTP 200).");
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+  });
+
+  it("Meta không trả lời rõ thì giữ 'unknown', lần sau không đăng lại", async () => {
+    setupApproved([makeVariant("facebook")]);
+    mockPublishFacebookPhoto.mockRejectedValueOnce(
+      new MetaUnknownError(
+        "facebook",
+        "Chưa rõ Facebook đã đăng ảnh lên Page xong hay chưa (mất kết nối hoặc phản hồi không đọc được). Kiểm tra trên Facebook trước khi thử lại để tránh đăng trùng."
+      )
+    );
+    const claims: DbResult[] = [
+      { data: [{ claim: "claimed", record_id: "rec-1", previous_post_id: null }], error: null },
+      // Lần sau DB trả "busy" vì bản ghi còn error = 'unknown' (migration 0006).
+      { data: [{ claim: "busy", record_id: "rec-1", previous_post_id: null }], error: null },
+    ];
+    scenario.claim = () => claims.shift() ?? { data: null, error: null };
+
+    const first = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(first.status).toBe("failed");
+    expect(first.channels[0].status).toBe("failed");
+    expect(first.channels[0].message).toBe(
+      "Không rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại."
+    );
+    const failed = scenario.updates.filter((update) => update.payload.status === "failed");
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.payload.error).toBe("unknown");
+    expect(mockPublishFacebookPhoto).toHaveBeenCalledTimes(1);
+
+    const second = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(second.status).toBe("failed");
+    expect(second.channels[0].status).toBe("busy");
+    expect(second.channels[0].message).toMatch(/đối soát/);
+    expect(mockPublishFacebookPhoto).toHaveBeenCalledTimes(1);
+    expect(scenario.updates).toHaveLength(1);
+  });
+});

@@ -105,3 +105,63 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
   - Next 16 `cacheComponents` chặn `Date.now()` khi prerender vì Supabase Auth gọi hàm này lúc tải phiên; thêm `await connection()` ở `WorkspaceShell`, `WorkspaceRedirect` và `ApprovalBody`.
 - `npm run check`: typecheck và lint sạch; 27 file / 348 test qua. Dev server chạy lại không còn lỗi trong log.
 - Lưu ý còn lại: ảnh seed trong DB đang ở đường dẫn cũ `{workspace_id}/c13/{sha256}.jpg` (seed chạy trước khi đổi quy ước C04). Chạy lại seed sẽ tải thêm object theo đường dẫn mới nhưng không cập nhật dòng `assets` cũ; không ảnh hưởng hiển thị, chỉ dư 1 object trong Storage.
+
+## N4 + C15 — công cụ đăng bài Meta (script token, cổng đăng, connector) — 01/12/2026 09:10 (giờ VN) (N4)
+
+- Người giao: Ngân · Nhánh: `feat/c15-publish` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Đang test đăng thật (DB đã cập nhật tới `0006_publish_claim.sql`, đang xử lý lỗi HTTP 403 khi đăng Facebook)
+- File đã thêm/sửa/xóa (theo `git status` thực tế):
+  - Thêm `supabase/migrations/0006_publish_claim.sql`
+  - Thêm `lib/publish/publish.ts` (cổng đăng: kiểm duyệt + hash + claim rồi mới gọi Meta)
+  - Thêm `lib/publish/facebook.ts` (POST `/{page_id}/photos`, lớp lỗi dùng chung), `lib/publish/instagram.ts` (`/{ig_id}/media` → `/{ig_id}/media_publish`)
+  - Thêm `lib/publish/image.ts` (kiểm bytes ảnh IG bằng sharp, tạo URL ký mới hạn 2 giờ và kiểm HEAD 200)
+  - Thêm `lib/publish/publish.test.ts`, `connectors.test.ts`, `image.test.ts` (mock HTTP, không gọi Meta)
+  - Thêm `app/(app)/[workspace]/duyet/[itemId]/publish/route.ts` + `route.test.ts` (POST đăng, chỉ reviewer/admin)
+  - Thêm `scripts/import-page-token.mjs` + `scripts/import-page-token.test.ts` (nhập Page token vào `channel_connections`, mã hóa trước khi lưu)
+  - Sửa `lib/types/db.ts` (`PublishRecordStatus` thêm `publishing`, comment schema 0001–0006)
+  - Sửa `lib/approval/read.ts` (đọc `publish_records` trả `publishResults` cho màn Duyệt)
+  - Sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` (nút "Đăng ngay" chỉ khi bài đã duyệt + thẻ "Kết quả đăng bài" theo kênh, giữ kết quả sau khi tải lại)
+  - Sửa `tsconfig.json` (`allowImportingTsExtensions: true`) và `lib/supabase/crypto.ts` (import `../env.ts`) để script `.mjs` dùng chung hàm mã hóa
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có
+  - Migration 0006: nới CHECK `publish_records.status` thêm `publishing`, thêm RPC `claim_publish` (SECURITY INVOKER, chỉ `service_role` được EXECUTE) và trigger `block_edit_during_publish` (chặn sửa body/asset_ids/hashtags khi đang đăng hoặc còn `unknown`). Không tắt RLS, không thêm policy, không đổi bảng/cột.
+  - `lib/types/db.ts`: thêm trạng thái `publishing` cho `PublishRecordStatus` — file dùng chung, cần Long/Thùy rà.
+  - Route mới `POST /[workspace]/duyet/[itemId]/publish`.
+  - Không thêm biến môi trường vào `.env.example`: script nhập token dùng `META_PAGE_TOKEN`, `PUBLISH_WORKSPACE_SLUG`, `META_PAGE_ID`, `META_IG_ID` do người chạy cấp trong môi trường của tiến trình (không ghi file, không đặt trên dòng lệnh); `META_GRAPH_VERSION` đã có từ trước.
+- Kết quả `npm run check` và `npm run build`:
+  - `npm run check`: xanh (typecheck ✓, lint ✓, vitest **32 file / 426 test** qua).
+  - `npm run build`: xanh, 12/12 trang; route `ƒ /[workspace]/duyet/[itemId]/publish` có trong bảng route.
+- Cách tự kiểm theo cột "Xong khi":
+  - Cổng chặn ở server: 403 trước khi đọc DB khi người gọi không phải reviewer/admin; chặn khi bài/variant chưa duyệt; chặn khi `content_hash` khác bản đã duyệt hoặc khác `content_hash_snapshot` của lần duyệt cuối; claim bị từ chối (40001/22023) thì trả 409 `overridable=false` và không gọi Meta; sai origin/thiếu JSON/id sai → 400.
+  - Đăng và chống trùng: đăng thành công cả Facebook và Instagram, lưu `platform_post_id`; bấm lại cùng `idempotency_key` trả kết quả cũ, không gọi Meta lần hai; đang có lượt đăng khác thì báo bận; một kênh lỗi kênh kia vẫn đăng (Đăng một phần).
+  - Lỗi Meta: 400/401/403/429/5xx là từ chối đã biết (câu lỗi không lộ token/phản hồi thô); lỗi mạng, quá hạn 30 giây, 2xx không có `id` là "chưa rõ" → ghi `failed` + `error='unknown'`, lần sau không đăng lại.
+  - Ảnh IG: kiểm bytes thật (không tin MIME/tên file): JPEG, ≤ 8 MB, rộng 320–1440 px, tỷ lệ 4:5–1.91:1; URL ký mới hạn 2 giờ phải mở được HTTP 200 trước khi gửi Meta.
+  - Script token: đọc đủ biến và cắt khoảng trắng; thiếu biến chỉ báo **tên** biến; ghi 2 dòng facebook/instagram riêng, chạy lại không tạo dòng trùng; token mã hóa trước khi lưu; lỗi DB chỉ in bước làm + mã lỗi, không in payload.
+  - **Chưa kiểm:** chưa gọi Meta thật, chưa chạy SQL 0006 trên Supabase SQL Editor, chưa chạy script token thật (không có token của đội). Đây là các bước người kiểm làm ở mục dưới.
+- Mốc N4: **script sẵn sàng** (01/12/2026 09:10 giờ VN) — Long có thể chuẩn bị Page token để chạy; token do Long tự cấp cho môi trường phiên chạy, không gửi qua chat hay file.
+- Việc người kiểm cần làm (chưa làm được từ agent):
+  1. **Long:** dán `supabase/migrations/0006_publish_claim.sql` vào SQL Editor, chạy **2 lần**, cả hai phải Success, áp **sau** 0005.
+  2. **Long:** cấp `META_PAGE_TOKEN`, `PUBLISH_WORKSPACE_SLUG`, `META_PAGE_ID`, `META_IG_ID` cho môi trường của tiến trình rồi chạy `node --conditions=react-server --env-file=.env.local scripts/import-page-token.mjs`. Không dán token vào lệnh, chat, báo cáo; `.env.local` chỉ giữ cấu hình Supabase + khóa mã hóa.
+  3. **Tuấn** đăng nhập, bấm Duyệt; **sau đó Long** bấm "Đăng ngay". Kiểm: app hiện ID bài từng kênh; bấm lại không sinh bài trùng; tắt 1 kênh thì kênh kia vẫn đăng.
+  4. **Long/Thùy** rà phần dùng chung: `lib/types/db.ts` (`PublishRecordStatus` thêm `publishing`), `tsconfig.json` và import `.ts` trong `lib/supabase/crypto.ts`, cùng CHECK `publish_records.status` ở 0006.
+- Cảnh báo:
+  - **ID bài trên giao diện:** N4 mục 7 yêu cầu "hiện ID bài từng kênh", nhưng rules (mục Giao diện) cấm hiện mã kỹ thuật/ID bài. Code đang hiện "ID bài viết: …" theo N4 — xin xác nhận đây là ngoại lệ (xem Q-AG-4).
+  - **Trạng thái `unknown`:** bài ở trạng thái này bị khóa, không có nút thử lại; người dùng phải **đối soát thủ công** trên nền tảng rồi mới xử lý. Script/route không tự mở khóa.
+  - Ảnh IG phải đúng JPEG và tỷ lệ theo quy cách; ảnh WebP/PNG từ kho sẽ bị chặn trước khi gọi IG cho tới khi C09 xuất JPEG.
+- Lệch so với `GIAO_VIEC_NGAN.md`:
+  - Thêm trạng thái `publishing` cho `publish_records` + RPC `claim_publish` + trigger khóa sửa để giữ lượt đăng nguyên tử và chống sửa nội dung giữa lúc đăng; giấy giao việc chỉ nói "mỗi lần đăng một PublishRecord với idempotency_key".
+  - Thêm `allowImportingTsExtensions` và đổi import trong `lib/supabase/crypto.ts` sang `../env.ts` để script chạy bằng Node đọc chung được hàm mã hóa (không nhân bản code crypto).
+  - `readReview` đọc thêm `publish_records` để màn Duyệt giữ kết quả đăng sau khi tải lại trang.
+  - Không thêm biến môi trường vào `.env.example` cho 4 biến riêng của script; chúng chỉ sống trong phiên chạy của người nhập token.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-4: N4 mục 7 yêu cầu hiện ID bài từng kênh trên màn Duyệt, trái rules cấm hiện ID bài. Chọn (a) cho phép ngoại lệ này, hay (b) chỉ hiện "Đã đăng" kèm liên kết mở bài, không hiện ID?
+  - Q-AG-5: Việc thêm `publishing` vào `publish_records.status` và `PublishRecordStatus` (file dùng chung) chưa có trong giấy giao việc. Xác nhận giữ, hay cần cách khóa khác không đổi schema chung?
+- Cập nhật test thực tế (01/12/2026):
+  - DB đã chạy xong tới migration `0006_publish_claim.sql`.
+  - **Lỗi đăng bài Facebook (Task N4 - C15):** Luồng gọi Graph API (`POST /{page_id}/photos` trong `lib/publish/facebook.ts`) đã tới server Meta nhưng nhận HTTP 403: `(#200) The permission(s) publish_actions are not available. It has been deprecated.`
+  - **Đã xác minh:** Page Access Token kiểm tra trên Meta Access Token Debugger hợp lệ, loại `PAGE`, không hết hạn, có đủ quyền `pages_manage_posts`, `pages_read_engagement`.
+  - **Hướng xử lý tiếp theo:**
+    1. Kiểm tra dữ liệu bảng `channel_connections` (Supabase): đối chiếu `page_id` / `external_id` có đang lưu đúng ID của Page (`843275...`) hay nhầm sang User ID (`228490...`), và bản ghi đang chọn có phải bản ghi vừa nạp token mới nhất không.
+    2. Kiểm tra khâu đọc & giải mã (`lib/publish/publish.ts`): đảm bảo lấy đúng `pageId` của Page và giải mã đúng token từ DB (trùng `ENCRYPTION_KEY` giữa local và DB).
+    3. Dọn dẹp trước khi merge: sau khi test đăng thành công, xóa log debug tạm thời trong `lib/publish/facebook.ts` để không in phản hồi thô ra server log.
+- Giờ push cuối cùng lên GitHub: (chưa push, người làm điền khi đẩy)

@@ -21,6 +21,11 @@ export async function readReview(membership: Membership) {
       .eq("workspace_id", workspace_id).eq("content_item_id", item.id).order("created_at", { ascending: false }),
   ]);
   if (versions.error || history.error) throw new Error("Không tải được phiên bản hoặc lịch sử duyệt.");
+  const publications = versions.data.length
+    ? await db.from("publish_records").select("variant_id,channel,status,platform_post_id,error")
+        .eq("workspace_id", workspace_id).in("variant_id", versions.data.map(row => row.id))
+    : { data: [], error: null };
+  if (publications.error) throw new Error("Không tải được kết quả đăng.");
   const assetIds = [...new Set(versions.data.flatMap(row => row.asset_ids as string[]))];
   const links = new Map<string, string>();
   if (assetIds.length) {
@@ -45,6 +50,11 @@ export async function readReview(membership: Membership) {
       id: String(row.id), channel: String(row.channel), body: String(row.body), hash: String(row.content_hash),
       status: String(row.status), hashtags: row.hashtags as string[],
       images: (row.asset_ids as string[]).map(id => links.get(id)!),
+    })),
+    publishResults: publications.data.map(row => ({
+      channel: String(row.channel), status: String(row.status),
+      postId: row.platform_post_id ? String(row.platform_post_id) : null,
+      error: row.error ? String(row.error) : null,
     })),
     history: history.data.map(row => ({
       id: String(row.id), actor: names.get(row.actor_id), action: String(row.action),
