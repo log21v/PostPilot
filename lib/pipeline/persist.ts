@@ -1,10 +1,20 @@
-// Người giữ: Thùy (T3, T4). Lưu Source và Fact của bước 1 vào DB (bảng của C04, cột thêm ở migration 0004).
+// Người giữ: Thùy (T3, T4, T6, T7). Lưu Source, Fact (bước 1), ContentItem + Variant (bước 3), Check (bước 4) vào DB (bảng của C04, cột thêm ở migration 0004).
 // Gọi SAU khi đã kiểm Membership (D33): mọi dòng ghi đều mang workspace_id của Membership, không lấy từ trình duyệt.
 // Dùng client service role (`createAdminClient`, D17: RLS bật, không policy) do hàm gọi truyền vào.
 import "server-only";
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Fact as FactRow, Membership, Source as SourceRow, SourceType } from "@/lib/types/db";
+import type { CheckFlag } from "@/lib/checks/types";
+import type {
+  Check as CheckRow,
+  Fact as FactRow,
+  Membership,
+  Source as SourceRow,
+  SourceType,
+  Variant as VariantRow,
+} from "@/lib/types/db";
 import type { Fact, FactFlag } from "./extractFacts";
+import type { VariantDraft } from "./generateVariants";
 
 export interface SourceInput {
   /** Văn bản đã làm sạch đưa vào bước 1. */
@@ -96,4 +106,163 @@ export async function saveSourceAndFacts(
     throw new Error(`Không lưu được dữ kiện: ${factError.message}`);
   }
   return sourceId;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// T6 (phần lưu Variant) + T7 (lưu Check).
+
+/**
+ * Khớp `contentHash()` của C13 (lib/approval/hash.ts, Ngân) và hàm SQL `approval_hash` (migration 0005):
+ * sha256 của JSON [body, asset_ids, hashtags]. Duyệt (RPC `approve_content_item`) so cột này với hash tính lại,
+ * nên phải tính đúng công thức này khi tạo Variant.
+ */
+export function variantContentHash(body: string, assetIds: readonly string[], hashtags: readonly string[]): string {
+  return createHash("sha256").update(JSON.stringify([body, assetIds, hashtags]), "utf8").digest("hex");
+}
+
+export interface DraftItemInput {
+  /** Source của bước 1 (T3); chỉ gắn nếu thuộc đúng workspace. */
+  sourceId: string | null;
+  title: string;
+}
+
+type VariantInsert = Pick<
+  VariantRow,
+  | "workspace_id"
+  | "content_item_id"
+  | "channel"
+  | "segment_id"
+  | "body"
+  | "subject"
+  | "cta"
+  | "fact_ids_used"
+  | "hashtags"
+  | "asset_ids"
+  | "evidence"
+  | "content_hash"
+  | "status"
+>;
+
+/**
+ * Map bản nháp bước 3 thành dòng `variants`. `segment_id` của DB là uuid của `audience_segments`; bản nháp dùng mã
+ * S1…S5 → tra theo `code` của workspace (bảng đang trống tới khi có C06 thì để null).
+ */
+export function toVariantRows(
+  membership: Membership,
+  contentItemId: string,
+  variants: readonly VariantDraft[],
+  segmentIdByCode: ReadonlyMap<string, string>,
+): VariantInsert[] {
+  return variants.map((v) => ({
+    workspace_id: membership.workspace_id,
+    content_item_id: contentItemId,
+    channel: v.channel,
+    segment_id: v.segment_id ? (segmentIdByCode.get(v.segment_id) ?? null) : null,
+    body: v.text,
+    subject: v.subject,
+    cta: v.cta,
+    fact_ids_used: v.fact_ids_used,
+    hashtags: v.hashtags,
+    asset_ids: [],
+    // Kiểu DB (`lib/types/db.ts`) dùng trường tùy chọn thay cho null: bỏ trường null, không sửa kiểu dùng chung.
+    evidence: v.evidence.map((e) => ({
+      claim: e.claim,
+      ...(e.fact_id ? { fact_id: e.fact_id } : {}),
+      ...(e.chunk_id ? { chunk_id: e.chunk_id } : {}),
+    })),
+    content_hash: variantContentHash(v.text, [], v.hashtags),
+    status: "draft",
+  }));
+}
+
+/**
+ * Tạo 1 ContentItem (trạng thái draft) và các Variant của lần viết bài này. Trả id theo đúng thứ tự `variants`.
+ * Ghi Variant lỗi thì xóa ContentItem vừa tạo (variants xóa theo, ON DELETE CASCADE).
+ */
+export async function saveDraftItem(
+  db: SupabaseClient,
+  membership: Membership,
+  item: DraftItemInput,
+  variants: readonly VariantDraft[],
+): Promise<{ contentItemId: string; variantIds: string[] }> {
+  const ws = membership.workspace_id;
+
+  let sourceId: string | null = null;
+  if (item.sourceId) {
+    const { data } = await db.from("sources").select("id").eq("id", item.sourceId).eq("workspace_id", ws).maybeSingle();
+    sourceId = data ? item.sourceId : null;
+  }
+
+  const codes = [...new Set(variants.map((v) => v.segment_id).filter((c): c is string => !!c))];
+  const segmentIdByCode = new Map<string, string>();
+  if (codes.length) {
+    const { data } = await db.from("audience_segments").select("id, code").eq("workspace_id", ws).in("code", codes);
+    for (const row of (data ?? []) as { id: string; code: string }[]) segmentIdByCode.set(row.code, row.id);
+  }
+
+  const { data: created, error } = await db
+    .from("content_items")
+    .insert({ workspace_id: ws, source_id: sourceId, mode: "update", title: item.title.trim().slice(0, 500), status: "draft", created_by: membership.user_id })
+    .select("id")
+    .single();
+  if (error || !created) throw new Error(`Không lưu được bài: ${error?.message ?? "không có id"}`);
+  const contentItemId = (created as { id: string }).id;
+
+  if (variants.length === 0) return { contentItemId, variantIds: [] };
+  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode);
+  // RETURNING của một lệnh INSERT nhiều dòng trả theo thứ tự VALUES; vẫn kiểm số dòng để chắc.
+  const { data: inserted, error: vErr } = await db.from("variants").insert(rows).select("id");
+  const ids = ((inserted ?? []) as { id: string }[]).map((r) => r.id);
+  if (vErr || ids.length !== rows.length) {
+    await db.from("content_items").delete().eq("id", contentItemId).eq("workspace_id", ws);
+    throw new Error(`Không lưu được bản nháp: ${vErr?.message ?? "thiếu dòng"}`);
+  }
+  return { contentItemId, variantIds: ids };
+}
+
+type CheckInsert = Pick<
+  CheckRow,
+  "workspace_id" | "variant_id" | "rule_id" | "category" | "detected_by" | "severity" | "evidence" | "explanation" | "suggestion" | "overridable"
+>;
+
+export function toCheckRows(membership: Membership, variantId: string, flags: readonly CheckFlag[]): CheckInsert[] {
+  return flags.map((f) => ({
+    workspace_id: membership.workspace_id,
+    variant_id: variantId,
+    rule_id: f.rule_id,
+    category: f.category,
+    detected_by: f.detected_by ?? "code",
+    severity: f.severity,
+    evidence: f.evidence,
+    explanation: f.explanation,
+    suggestion: f.suggestion,
+    overridable: f.overridable,
+  }));
+}
+
+/**
+ * T7: lưu cờ bước 4 cho các Variant đã lưu. Chỉ nhận Variant thuộc đúng workspace (id gửi từ trình duyệt không tin).
+ * Kiểm lại cùng bản → thay toàn bộ cờ cũ của các Variant đó (chưa có bỏ qua cờ nào để giữ: nút bỏ qua thuộc C13).
+ * Trả số cờ đã lưu.
+ */
+export async function saveChecks(
+  db: SupabaseClient,
+  membership: Membership,
+  items: readonly { variantId: string; flags: readonly CheckFlag[] }[],
+): Promise<number> {
+  const ws = membership.workspace_id;
+  const ids = items.map((i) => i.variantId);
+  if (ids.length === 0) return 0;
+  const { data, error } = await db.from("variants").select("id").eq("workspace_id", ws).in("id", ids);
+  if (error) throw new Error(`Không đọc được bản nháp: ${error.message}`);
+  const owned = new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+  if (ids.some((id) => !owned.has(id))) throw new Error("Bản nháp không thuộc thương hiệu này.");
+
+  const { error: delErr } = await db.from("checks").delete().eq("workspace_id", ws).in("variant_id", ids);
+  if (delErr) throw new Error(`Không xóa được cờ cũ: ${delErr.message}`);
+  const rows = items.flatMap((i) => toCheckRows(membership, i.variantId, i.flags));
+  if (rows.length === 0) return 0;
+  const { error: insErr } = await db.from("checks").insert(rows);
+  if (insErr) throw new Error(`Không lưu được cờ: ${insErr.message}`);
+  return rows.length;
 }

@@ -519,3 +519,24 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Cách kiểm thật sau khi gộp + deploy: đăng nhập Mai, chạy bước 1 trên đoạn hư cấu → Supabase có 1 dòng `sources` (workspace Ecomdy demo, `created_by` = Mai, có ngày) và N dòng `facts` cùng `source_id`. Không có chữ "Chưa lưu được…" trên màn hình. (1 lần gọi Gemini bước 1, ~0,004 USD ước.)
 - Chưa làm (việc riêng): T5 lưu đánh giá nhóm khách + góp ý chuyên môn; T6 lưu Variant + truy xuất kiến thức thật (cần C06); T7 lưu Check. Các bước sau sẽ dùng `sourceId` này.
 - Gọi Gemini thật: 0 lần.
+
+## T6 (phần lưu Variant) + T7 — Bước 3 lưu ContentItem + Variant, bước 4 lưu Check — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t6-t7-luu-variant-check (đi sau nhánh T3/T4, gộp sau PR #27) · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.9 (mục "Phần chờ Ngân gộp C04/C05": T6 phần lưu `Variant`, T7)
+- Trạng thái: Xong phần code + test mock. **Chưa làm phần truy xuất kiến thức thật của T6** (SQL + full-text, chờ dữ liệu C06 của Ngân). **Chưa kiểm ghi DB thật** (kiểm trên Vercel sau khi gộp).
+- File đã sửa/thêm:
+  - `lib/pipeline/persist.ts`:
+    - `saveDraftItem()`: tạo 1 `content_items` (trạng thái `draft`, `mode = update`, tiêu đề nguồn, `created_by`) rồi các `variants` (`body`, `subject`, `cta`, `fact_ids_used`, `hashtags`, `evidence`, `status = draft`). `source_id` chỉ gắn khi Source thuộc đúng workspace (id từ trình duyệt không tin). Ghi Variant lỗi → xóa ContentItem vừa tạo.
+    - `content_hash` tính đúng công thức của C13 (Ngân): sha256 JSON `[body, asset_ids, hashtags]`, khớp hàm SQL `approval_hash` ở migration 0005 — RPC duyệt so cột này, tính sai thì không duyệt được. Không import file của Ngân (nhánh C13 chưa gộp), chép công thức và có test so công thức.
+    - `segment_id` của DB là uuid `audience_segments`; bản nháp dùng mã S1…S5 → tra theo cột `code` của workspace. **Bảng `audience_segments` đang 0 dòng (chờ C06)** nên hiện email/tin nhắn lưu `segment_id = null`. Câu hỏi Q-AG-17 bên dưới.
+    - `evidence`: kiểu DB dùng trường tùy chọn thay cho null → bỏ trường null khi lưu, không sửa `lib/types/`.
+    - `saveChecks()` (T7, Q-AG-3): kiểm mọi `variant_id` thuộc workspace (không thì từ chối, không ghi gì), xóa cờ cũ của các bản đó rồi ghi cờ mới (kiểm lại = thay cờ). Lưu đủ `rule_id`, `category` (6 loại), `detected_by` (thiếu thì `code`), `severity`, `evidence`, `explanation`, `suggestion`, `overridable`.
+  - `tao-noi-dung/actions.ts`: bước 3 nhận `sourceId` (uuid, tùy chọn), lưu xong trả `contentItemId`, `variantIds` (cùng thứ tự bản nháp). Bước 4 nhận `variantIds`; đủ số lượng thì lưu cờ theo `ref` của từng bản. Lưu lỗi ở bước nào cũng **vẫn trả kết quả Gemini** + cảnh báo "Chưa lưu được vào hệ thống…".
+  - `_components/CreateContentFlow.tsx`: giữ `sourceId` của bước 1 gửi kèm bước 3; giữ `variantIds` để bước 4 (kể cả "Thử lại") lưu đúng bản; hiện cảnh báo lưu nếu có.
+  - Test: `lib/pipeline/persist.test.ts` thêm 9 test (hash, map Variant/Check, ContentItem gắn Source đúng workspace, Source lạ → không gắn, Variant lỗi → xóa ContentItem, Check: kiểm workspace, xóa cũ ghi mới, từ chối bản lạ); `actions.persist.test.ts` thêm 6 test (bước 3 lưu + trả id; `sourceId` sai dạng → từ chối; lưu lỗi vẫn trả bản nháp; bước 4 lưu cờ đúng bản theo ref; thiếu/lệch `variantIds` → không lưu; lưu cờ lỗi vẫn trả kết quả).
+- Không đụng thư mục của Ngân/Long, không đổi schema, `lib/types/`.
+- Kết quả `npm run check` và `npm run build`: xanh (**299 test**).
+- Lưu ý: mỗi lần bấm "Viết lại" tạo 1 ContentItem mới (bản cũ vẫn ở `draft`). Chưa dọn bản nháp cũ; nếu cần, đề xuất làm cùng nút "Gửi duyệt" (C13).
+- **Q-AG-17 (hỏi Long/Ngân):** khi C06 seed `audience_segments`, cột `code` có đúng là `S1`…`S5` như GIC_02 không? Nếu đúng thì không cần sửa gì, email/tin nhắn sẽ tự gắn đúng nhóm khách. Trước C06, bản email S1 và S2 trong DB chưa phân biệt được nhóm (màn hình vẫn đúng).
+- Cách kiểm thật sau khi gộp + deploy: chạy đủ bước 1–4 trên Vercel (4 lần gọi, ~0,05 USD ước, cần Long đồng ý) → Supabase có 1 `content_items` (draft, gắn `source_id`), N `variants` có `content_hash`, các `checks` khớp số cờ trên màn hình.
+- Gọi Gemini thật: 0 lần.
