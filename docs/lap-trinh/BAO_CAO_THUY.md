@@ -563,3 +563,15 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Không đổi schema bước 3, mức suy nghĩ, `lib/types/`.
 - Kết quả `npm run check` và `npm run build`: xanh (**303 test**).
 - Gọi Gemini thật: 0 lần.
+
+## T19 — Chạy lại bước 1–4 trên Vercel, kiểm lưu DB thật (D41) — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: không (chỉ chạy thử, ghi báo cáo cùng nhánh T18)
+- Theo GIAO_VIEC_THUY phiên bản: 2.1 (Việc T19)
+- Trạng thái: **Kẹt ở bước 1.** Bản deploy sau khi gộp #26–#28 (`main` 8b0343e), tài khoản thử Ecomdy (demo), nguồn Smart+ (link newsroom).
+- Kết quả:
+  - Đọc link: được (7.871 ký tự, ngày 07/10/2024), không gọi Gemini.
+  - Bước 1 (trích dữ kiện): màn hình báo "Chưa rút được ý chính — Gemini phản hồi quá lâu hoặc đang lỗi", sau hơn 1 phút. Có nút soạn tay (E10) đúng như thiết kế.
+  - DB (Supabase, chỉ đọc): `sources` 0, `facts` 0 → không có dòng mới, đúng vì bước 1 chưa trả dữ kiện. Bước 2–4 chưa chạy.
+- Nhận định (chưa chắc, chưa xem được log Vercel): ở T15 bước 1 trên đoạn hư cấu ngắn mất ~39 giây. Bài Smart+ dài gấp nhiều lần nên có thể vượt giới hạn 45 giây mỗi lần gọi (`REQUEST_TIMEOUT_MS`), thử lại 1 lần (T10) rồi dừng. Nếu đúng, kịch bản A trên Vercel sẽ hay lỗi ở bước 1.
+- Không chạy lại (giấy cho 1 lần). Gọi Gemini thật: 1 lần bấm bước 1 (có thể 2 lời gọi do thử lại). Chi phí ước ≤ ~0,02 USD; tổng từ D37 ~0,15 USD / mức 0,25 USD.
+- **Q-AG-18 (hỏi Long):** chọn 1 trong 3: (a) cho chạy lại T19 1 lần bằng đoạn văn ngắn (như T15) để kiểm lưu DB, ~0,05 USD; (b) cho mình xem log Vercel / tăng `REQUEST_TIMEOUT_MS` cho bước 1 (đổi giới hạn thời gian, cần Long duyệt vì liên quan `maxDuration` 300 giây); (c) cả hai.
