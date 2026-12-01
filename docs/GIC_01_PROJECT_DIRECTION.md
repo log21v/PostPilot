@@ -17,7 +17,7 @@
 - **Cuộc thi:** Greenwich Industry Challenge 2026, đối tác doanh nghiệp Ecomdy.
 - **Đề đã chọn:** #3 Multi-Channel Content Tool. Yêu cầu chung của mọi đề: **working demo** và **measurable value**.
 - **Final Pitching:** thứ Hai **07/12/2026**, 13:30–17:00. Mỗi đội 10 phút trình bày + demo, 7 phút Q&A.
-- **Bài nộp:** brief cuộc thi liệt kê Executive Brief; Pitch Deck 10–12 slide; Working Prototype/PoC + Implementation Plan; AI Usage Declaration. **Cập nhật 28/11 [Xác nhận: BTC, qua Long]:** hạn **06/12**; không yêu cầu định dạng nộp, chỉ cần trình chiếu sản phẩm; **không cần AI Usage Declaration** (mâu thuẫn với brief, theo BTC vì mới hơn). Hội trường có màn LED và Wi-Fi.
+- **Bài nộp:** brief cuộc thi liệt kê Executive Brief; Pitch Deck 10–12 slide; Working Prototype/PoC + Implementation Plan; AI Usage Declaration. **Hạn 06/12** [Xác nhận: BTC, qua Long 28/11]. **D38 (30/11):** vẫn nộp đủ 4 bài theo đề, kể cả AI Usage Declaration (ghi chú 28/11 "không cần định dạng nộp, không cần AI Declaration" không còn áp dụng). Hội trường có màn LED và Wi-Fi.
 - **Thang điểm:** Innovation & Solution Quality 20 · Business Feasibility & Impact 20 · Problem Understanding 15 · Technology 15 · Design 15 · Interdisciplinary Integration 10 · Final Pitch & Q&A 5.
 - **Quy tắc đạo đức của brief:** không đưa dữ liệu mật lên nền tảng AI công khai; ghi nguồn; xin phép trước khi khảo sát/phỏng vấn; nhóm chịu trách nhiệm về độ chính xác và bản quyền dù có dùng AI.
 
@@ -99,6 +99,10 @@
 | D35 | **Đầu vào MVP bắt buộc có ảnh + nội dung** (mô tả hoặc link bài viết). **AI tham gia đổi tỷ lệ ảnh theo nền tảng** để không cắt mất chữ/element khi ép tỷ lệ (đưa P1 "cắt ảnh giữ chủ thể bằng Gemini" vào MVP; sửa một phần D26: Gemini đọc ảnh để tìm vùng cần giữ được làm ở MVP, OCR kiểm chữ vẫn không làm). **Tạo ảnh từ chữ là lộ trình**, làm thêm nếu MVP xong sớm | Long chốt 30/11/2026 01:16 (luồng Lập trình viên). Cách làm đề xuất, chưa chốt: Gemini trả JSON vùng chữ/chủ thể, sharp cắt 4:5 bao trọn vùng đó, không vừa thì thêm viền; người dùng xem trước và chọn. Ảnh hưởng: Ngân (`lib/image`) + 1 lời gọi Gemini (Thùy), ước ~0,5 ngày chưa kiểm chứng |
 | D36 | **Ảnh kịch bản B (Nắng Sân Trường Studio), kể cả ảnh có học sinh, được gửi qua Gemini** để tìm vùng giữ khi đổi tỷ lệ (D35); **chỉ dùng key trả phí** (không dùng key Free tier cho ảnh có người). Ẩn danh D18 vẫn áp dụng cho mọi bài đăng/slide (R28) | Long chọn "Cho gửi, dùng key trả phí" trên thẻ quyết định 30/11/2026 01:22. QA đề xuất không gửi; Long chọn khác |
 | D37 | **Câu hỏi Thùy 30/11 (Q-AG-9…13):** (9) máy tự ngắt sau 45 s (lỗi hủy, không mã) tính như 504, thử lại 1 lần, dùng chung lượt 504; (10) sửa chỉ dẫn bước 2 (truyền sản phẩm chính) để S2 ra `other_product`, chạy lại 1 lần (~0,004 USD); (11) bước 3 viết bài dùng mức `LOW`, chạy thật 2 lần (Smart+ và brief NST, ~0,04 USD); (12) nối bước 3 + bước 4 vào màn Tạo nội dung ngay (hiện bản nháp + cờ), màn Duyệt C13 của Ngân làm riêng; (13) đo tỷ lệ bắt thật của bước 4: 3 lần gọi (~0,06 USD), cho thêm 1 script chạy tay | Long đồng ý cả 5 đề xuất, 30/11/2026 13:18 (luồng Cập nhật thông tin đội). Tổng chi phí thử < 0,15 USD |
+| D38 | **Vẫn nộp đủ 4 bài theo đề:** Executive Brief; Pitch Deck 10–12 slide; Working Prototype/PoC + Implementation Plan; **AI Usage Declaration**. Đảo lại ghi chú 28/11 ("không cần định dạng nộp, không cần AI Declaration"). Hạn nộp 06/12 giữ nguyên; AI Declaration làm trước G5 (05/12) từ `tien-do/AI_USAGE_LOG.md` | Long xác nhận 30/11/2026 15:39 khi chốt `00_GEMINI_AUDIT/01_NORTH_STAR_BASELINE.md` (qua luồng Tổng quản lý) |
+| D39 | **Mở rộng người dùng:** ngoài team marketing Ecomdy và thương hiệu Ecomdy hỗ trợ (A7), còn **chủ doanh nghiệp, team marketing của thương hiệu khác và cá nhân** (người làm nội dung một mình) | Long xác nhận 30/11/2026 15:39 khi chốt `00_GEMINI_AUDIT/01_NORTH_STAR_BASELINE.md` (qua luồng Tổng quản lý). Ảnh hưởng §6, §10, Executive Brief, deck |
+| D40 | Q-AG-14, Q-AG-15: (14) bước 2 (phân nhóm) thêm chỉ dẫn "nguồn không nhắc tới tệp nào thì chọn Chưa rõ, không suy luận ra Có điều kiện", chạy lại **1 lần** (~0,004 USD) để S5 ra đúng; (15) cờ "từ cấm" do Gemini gắn trên đoạn chỉ có emoji hạ từ Chặn xuống **Cần người duyệt**, khớp GIC_07 F-B2-13 và luật code VOICE_EMOJI; sửa code, không gọi Gemini | Long chọn trên thẻ quyết định 30/11/2026 18:22, từ báo cáo Thùy T10–T14 (PR #16–#20) |
+| D41 | Q-AG-16 và chi phí thử: (1) bước 3 (viết bài) **bỏ việc tự chèn tên nhóm khách** vào nội dung bài (tên nhóm là nhãn nội bộ); (2) cho Thùy chạy lại bước 1–4 trên Vercel **1 lần** sau khi gộp PR #26–#28 để kiểm lưu DB thật (~0,05 USD); **nâng mức chi thử Gemini của D37 từ 0,15 lên 0,25 USD** | Long chọn trên thẻ quyết định 01/12/2026 18:19, từ báo cáo Thùy 01/12 (T15, T3/T4, T6, T7) |
 
 Khi nhóm chốt thêm điều gì, ghi thêm dòng D… vào bảng này. Việc chưa chốt gọi bằng số tạm Q-xx (xem `quan-ly/GIC_08_BAN_DO_NGUON_SU_THAT.md` mục 5). D17 = kiến trúc (chốt 28/11).
 
@@ -123,7 +127,7 @@ Khi nhóm chốt thêm điều gì, ghi thêm dòng D… vào bảng này. Việ
 
 ### Problem statement
 
-> **Team marketing của Ecomdy và các doanh nghiệp/thương hiệu cá nhân mà Ecomdy hỗ trợ** cần biến một thông tin mới (cập nhật từ nền tảng, tin của doanh nghiệp, ý tưởng chiến dịch) thành nội dung **đúng với từng nhóm người đọc và từng kênh**. Hiện họ phải tự đọc nguồn, tự xác định ai bị ảnh hưởng, hỏi thêm nhân sự chuyên môn, rồi soạn lại câu chữ và chỉnh ảnh cho từng nền tảng. Đây là khâu tốn công nhất, dễ sai thông tin hoặc sót nhóm khách, trong khi một thương hiệu lớn như Ecomdy không được phép đăng sai.
+> **Team marketing của Ecomdy, các thương hiệu Ecomdy hỗ trợ, chủ doanh nghiệp, team marketing của thương hiệu khác và cá nhân tự làm nội dung** *(ba nhóm cuối: `[Giả định khóa]`)* cần biến một thông tin mới thành nội dung đúng người đọc và đúng kênh. Hiện họ phải tự đọc nguồn, tự đoán ai bị ảnh hưởng, hỏi thêm người có chuyên môn, rồi soạn lại câu chữ và chỉnh ảnh cho từng nền tảng — khâu tốn công nhất và dễ sai nhất. Sai một claim hoặc sót một nhóm khách là mất uy tín thương hiệu, trong khi một thương hiệu lớn không được phép đăng sai.
 
 Ghi chú khi trình bày: dựa trên 2 nguồn từ Ecomdy (cấp quản lý và kỹ thuật) và kiểm thử với người dùng thay thế; chưa phỏng vấn nhân viên Ecomdy làm hằng ngày.
 
@@ -153,6 +157,8 @@ Hai chế độ dùng chung phần chỉnh ảnh, duyệt, lịch, đăng và đ
 | **Biên tập viên** | Nhân viên marketing Ecomdy hoặc nhân viên content của thương hiệu khách | Nhập nguồn, chỉnh bản nháp, gửi duyệt, lên lịch |
 | **Người duyệt** | Marketing Lead; (P1) người Sale/Support phụ trách tệp | Duyệt / yêu cầu sửa / từ chối |
 | **Quản trị workspace** | Chủ thương hiệu hoặc quản lý | Cấu hình hồ sơ thương hiệu, tệp khách, kết nối kênh, mời thành viên |
+
+**Nhóm người dùng (D39):** team marketing Ecomdy; thương hiệu Ecomdy hỗ trợ (A7); **chủ doanh nghiệp**; **team marketing của thương hiệu khác**; **cá nhân** làm nội dung một mình (một người giữ cả 3 vai trò trên).
 
 Workspace = một thương hiệu. Một người có thể thuộc nhiều workspace (phù hợp với agency như Ecomdy quản lý nhiều khách).
 
@@ -369,6 +375,7 @@ Kiểm tra quy cách nền tảng (độ dài caption, số hashtag, định d�
 
 - **Giai đoạn 1:** team Marketing và Sale/Support của Ecomdy.
 - **Giai đoạn 2:** khách hàng của Ecomdy (người bán, doanh nghiệp B2B, thương hiệu cá nhân) và startup trong hệ sinh thái DNES.
+- **Mở rộng (D39):** chủ doanh nghiệp, team marketing của thương hiệu khác và cá nhân làm nội dung, ngoài hệ sinh thái Ecomdy.
 - **Kênh phân phối:** TikTok for Business công bố Ecomdy Media đã hỗ trợ hơn 8.000 nhà quảng cáo SMB qua nền tảng của Ecomdy. Công cụ có thể là giá trị cộng thêm giữ chân khách quảng cáo (giả thuyết).
 
 ### Khác biệt
@@ -423,7 +430,7 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 - **Nhật ký:** ai tạo, phần nào do AI sinh, ai sửa, ai duyệt.
 - Bật `is_ai_generated` trên Instagram khi phù hợp.
 - Bộ lọc nhạy cảm lấy từ GitHub (nếu dùng): kiểm tra giấy phép, độ phù hợp tiếng Việt, ghi nguồn.
-- **AI Usage Declaration:** BTC xác nhận 28/11 không yêu cầu nộp. Vẫn giữ nhật ký dùng AI (`tien-do/AI_USAGE_LOG.md`) để trả lời Q&A nếu giám khảo hỏi.
+- **AI Usage Declaration (D38):** **có nộp**, soạn từ nhật ký `tien-do/AI_USAGE_LOG.md`, xong trước G5 (05/12). Không ghi tên/logo studio thật (D18).
 
 ---
 
@@ -436,7 +443,7 @@ Kiểm tra lại cột đối thủ trước khi đưa lên slide.
 | **CN 29/11 – T3 01/12** | Gán đáp án bộ đánh giá; viết kịch bản demo | Pipeline Gemini 4 bước; chỉnh ảnh | Màn tạo nội dung, phân tích nguồn, bảng duyệt |
 | **T4 02/12 – T5 03/12** | Executive Brief nháp; kế hoạch triển khai và chi phí | Duyệt, lịch, scheduler, đăng FB/IG, lấy số liệu, xuất nháp email/tin nhắn | Lịch, dashboard, cài đặt |
 | **T6 04/12** | Chạy bộ đánh giá M1–M2 | Ghép nối, sửa lỗi, nạp dữ liệu demo | **Kiểm thử 3–5 người** (M3, M5) |
-| **T7 05/12** | Deck (hạn nộp BTC 06/12) | **Khóa tính năng**; quay video demo dự phòng | Hoàn thiện slide |
+| **T7 05/12** | Deck; **AI Usage Declaration** (D38) (hạn nộp BTC 06/12) | **Khóa tính năng**; quay video demo dự phòng | Hoàn thiện slide |
 | **CN 06/12** | Tập pitch 3 lần, luyện Q&A | Kiểm tra token, tài khoản demo | Chỉnh slide |
 | **T2 07/12** | **Final Pitching** | | |
 
