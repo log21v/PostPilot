@@ -595,3 +595,31 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - **Phát hiện:** 4 bản email/tin nhắn có `variants.segment_id` rỗng. Lý do: bảng `audience_segments` đang trống (0 dòng ở mọi workspace), nên `saveDraftItem` không đổi được mã S1/S3… sang uuid. Liên quan Q-AG-17 (mã `audience_segments` có phải S1–S5). Bảng này là phần seed/migration của Ngân, mình không tự thêm.
 - So với lần 1: lần 1 dùng cả bài Smart+ (7.871 ký tự) thì bước 1 báo quá lâu; lần này đoạn ngắn thì chạy được. Điều này hợp với nhận định giới hạn 45 giây mỗi lần gọi quá chặt cho nguồn dài (T20 sửa).
 - Gọi Gemini thật: 4 lần (mỗi bước 1, không thấy thử lại). Chi phí ước ~0,02–0,03 USD (D44: không còn mức trần).
+
+## T20 — Ngân sách thời gian bước 1 + ghi thời gian từng lần gọi Gemini (D43 sửa, Q-AG-18 (c)) — 02/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/t20-ngan-sach-thoi-gian` · PR: (điền khi mở)
+- Theo GIAO_VIEC_THUY phiên bản: 2.4 (Việc T20)
+- Trạng thái: **Phần code xong, chờ Long gộp + deploy** để làm mục 4 (chạy trên Vercel, ghi bảng thời gian).
+- Đã làm (mỗi phần một commit):
+  1. `lib/pipeline/gemini.ts`: bỏ `REQUEST_TIMEOUT_MS` = 45 giây. Thay bằng hằng số có tên, để Long chỉnh ở một chỗ:
+     - `ACTION_BUDGET_MS` = 270 000 (ngân sách tổng mỗi Server Function, chừa 30 giây dưới `maxDuration` 300).
+     - `MAX_CALL_TIMEOUT_MS` = 90 000 (mỗi lần gọi tối đa 90 giây).
+     - `MIN_CALL_MS` = 15 000 (còn ít hơn thì không gọi/thử lại nữa).
+     - Trước mỗi lần gọi: mốc ngắt = min(90 giây, thời gian còn lại). Trước khi chờ để thử lại: nếu chờ xong không còn đủ 15 giây thì dừng ngay, báo "Gemini phản hồi quá lâu: đã dùng hết thời gian cho phép…" → màn hình vẫn báo quá lâu + cho soạn tay (E10).
+     - Giữ luật cũ: 504 và lỗi hủy dùng chung 1 lần thử lại (D37); 429/503 tối đa 4 lần (nay thêm giới hạn ngân sách).
+     - Ngắt lần gọi bằng 2 lớp: SDK (`httpOptions.timeout`) và một bộ đếm trong `callGeminiJson` (lưới an toàn, test được bằng mock chậm).
+     - Ngân sách tạo ở **đầu** mỗi Server Function (tính cả thời gian kiểm đăng nhập), dùng chung cho mọi lần gọi trong action đó.
+  2. Ghi thời gian từng lần gọi: `lib/pipeline/timing.ts` (kiểu + `formatTimings`), `startStepTimer()` trong `gemini.ts`.
+     - Mỗi lần thử ghi: bước, lần thứ mấy, mili-giây, mốc ngắt, kết quả (`ok`, `http_504`, `timeout`, `http_429`, `http_503`, `error`).
+     - `console.info` một dòng gọn: `[gemini] step1 lần 1: 23456ms, ngắt ở 90000ms, ok`. Không in nội dung nguồn hay phản hồi.
+     - 4 action (`extractFactsAction`, `assessSegmentsAction`, `generateVariantsAction`, `reviewDraftsAction`) trả `timings`, kể cả khi lỗi (`StepError.timings`).
+     - Màn `tao-noi-dung/`: dòng nhỏ "Thời gian gọi Gemini: Bước 1 lần 1: 23,5 giây (xong) · …" (giữ lần chạy gần nhất của mỗi bước) để người chạy chụp lại.
+     - Không lưu DB (cần migration của Ngân, chưa nhờ).
+  3. Test mock (`gemini.test.ts`, +7, bỏ 1 test cũ "45 giây"): hằng số; mốc 90 giây truyền cho hàm gọi model; mock chậm bị ngắt đúng 90 giây, thử lại 1 lần rồi dừng; lần sau chỉ được phần ngân sách còn lại (90 → 30 giây); hết ngân sách thì không thử lại, vẫn báo quá lâu + soạn tay; ngân sách cạn thì không gọi; có ghi thời gian mọi lần thử (429, 504, ok) và chuỗi hiển thị.
+- Áp cho cả 4 bước (cùng một hàm gọi Gemini), không chỉ bước 1. Bước 3, 4 cũng được nâng từ 45 lên 90 giây mỗi lần gọi.
+- Thời gian xấu nhất mới: 504/hết giờ 90 + ~1 + 90 ≈ 181 giây; 429/503 liên tục bị chặn ở 270 giây. Cả hai dưới 300.
+- Không đổi: dòng `maxDuration`, mức suy nghĩ `LOW`, `lib/types/`, migration.
+- `npm run check`: xanh (**309 test**). `npm run build`: xanh.
+- Chưa kiểm trên trình duyệt dòng hiển thị thời gian (sẽ thấy ở lần chạy Vercel mục 4).
+- Gọi Gemini thật: 0 lần (chỉ test mock).
+- Còn lại (mục 4): sau khi Long gộp + deploy, chạy trên Vercel bằng đoạn ngắn và cả bài Smart+ dài (link newsroom), ghi bảng thời gian.
