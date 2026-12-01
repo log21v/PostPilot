@@ -129,12 +129,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     applyTextSource(pastedText, { url: looksLikeUrl(sourceText) ? sourceText.trim() : "" });
   }
 
-  // Bước 1 (C08): dữ kiện giữ trong bộ nhớ trang cho tới khi Ngân gộp C04.
+  // Bước 1 (C08): dữ kiện giữ trong bộ nhớ trang; T3/T4: server lưu Source + Fact (lỗi lưu chỉ hiện cảnh báo).
   const [isExtracting, startExtracting] = useTransition();
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
   const [selectedFacts, setSelectedFacts] = useState<Set<string>>(new Set());
   const [extractError, setExtractError] = useState<StepError | null>(null);
+  const [saveWarning, setSaveWarning] = useState<string | null>(null);
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
 
@@ -151,6 +152,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setFactFlags([]);
     setSelectedFacts(new Set());
     setExtractError(null);
+    setSaveWarning(null);
     resetSegments();
   }
 
@@ -300,6 +302,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         setFacts(result.facts);
         setFactFlags(result.flags);
         setSelectedFacts(new Set(result.facts.map((f) => f.id)));
+        setSaveWarning(result.saveWarning ?? null);
       } else {
         setExtractError(result);
       }
@@ -556,6 +559,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           nháp.
         </p>
       </div>
+
+      {saveWarning ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {saveWarning}
+        </p>
+      ) : null}
 
       {mode === "news" && source ? (
         <FactsReview

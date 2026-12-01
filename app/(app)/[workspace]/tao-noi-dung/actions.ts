@@ -7,9 +7,13 @@
 // T13: bước 3 và bước 4 là 2 Server Function riêng, màn hình gọi lần lượt — mỗi bước có thể chờ ~189 giây
 // khi 429/503 liên tục, gộp chung có thể vượt maxDuration 300 giây của trang.
 // Vẫn giữ các giới hạn: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng, độ dài nguồn.
-// Chưa lưu Source, Fact, Variant, Check vào DB (làm ở việc riêng sau D33).
+// T3/T4: bước 1 lưu Source + Fact vào DB (workspace_id lấy từ Membership); lưu lỗi thì vẫn trả dữ kiện, kèm thông báo.
+// Chưa lưu SegmentAssessment, Variant, Check (T5–T7).
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
+import { createAdminClient } from "@/lib/supabase/server";
+import type { Membership } from "@/lib/types/db";
+import { saveSourceAndFacts } from "@/lib/pipeline/persist";
 import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
@@ -37,13 +41,13 @@ const FORBIDDEN_MESSAGE = "Bạn không có quyền với thương hiệu này. 
 /**
  * D33: kiểm đăng nhập + Membership của workspace (slug trên URL). Mọi vai trò thành viên đều dùng được màn
  * Tạo nội dung. Chưa đăng nhập: `requireWorkspace` gọi `redirect("/dang-nhap")` — lỗi điều hướng đó được ném
- * tiếp để Next.js chuyển trang. Trả `null` nếu được phép.
+ * tiếp để Next.js chuyển trang. Trả Membership nếu được phép (T3/T4 dùng `workspace_id`, `user_id` để lưu),
+ * trả chuỗi lỗi nếu bị từ chối.
  */
-async function guard(workspace: unknown): Promise<string | null> {
+async function guard(workspace: unknown): Promise<Membership | string> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) return FORBIDDEN_MESSAGE;
   try {
-    await requireWorkspace(workspace);
-    return null;
+    return await requireWorkspace(workspace);
   } catch (err) {
     if (err instanceof ForbiddenError) return FORBIDDEN_MESSAGE;
     throw err;
@@ -51,15 +55,23 @@ async function guard(workspace: unknown): Promise<string | null> {
 }
 
 export async function fetchSourceAction(workspace: string, url: string): Promise<FetchSourceResult> {
-  const denied = await guard(workspace);
-  if (denied) return { ok: false, error: denied };
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
   if (typeof url !== "string" || url.length > 2048) {
     return { ok: false, error: "Link không hợp lệ. Hãy dán nội dung bài vào ô bên dưới." };
   }
   return fetchSource(url);
 }
 
-export type ExtractFactsActionResult = ({ ok: true } & ExtractFactsResult) | StepError;
+export type ExtractFactsActionResult =
+  | ({
+      ok: true;
+      /** T3: id của Source đã lưu; `null` nếu lưu DB lỗi (dữ kiện vẫn dùng được ở các bước sau). */
+      sourceId: string | null;
+      /** Thông báo cho người dùng khi lưu DB lỗi (không kèm chi tiết kỹ thuật). */
+      saveWarning?: string;
+    } & ExtractFactsResult)
+  | StepError;
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
 export async function extractFactsAction(input: {
@@ -68,8 +80,8 @@ export async function extractFactsAction(input: {
   url?: string;
   footnotes?: unknown;
 }): Promise<ExtractFactsActionResult> {
-  const denied = await guard(input?.workspace);
-  if (denied) return { ok: false, retryable: false, error: denied };
+  const member = await guard(input?.workspace);
+  if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const text = typeof input?.text === "string" ? input.text.trim() : "";
   if (!text) return { ok: false, retryable: false, error: "Chưa có nội dung nguồn để trích dữ kiện." };
   if (text.length > MAX_SOURCE_CHARS) {
@@ -88,10 +100,26 @@ export async function extractFactsAction(input: {
       { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes },
       { onUsage: (u) => logUsage("step1", u) },
     );
-    return { ok: true, ...result };
+    const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
+    return { ok: true, ...result, ...saved };
   } catch (err) {
     console.error("[gemini] step1 lỗi", err instanceof Error ? err.message : err);
     return toStepError(err);
+  }
+}
+
+/** T3/T4: lưu Source + Fact. Lỗi DB không làm hỏng bước 1 — người dùng vẫn đi tiếp, chỉ thấy cảnh báo. */
+async function saveStep1(
+  member: Membership,
+  source: { text: string; url: string; title: string; publisher: string; published_date: string },
+  result: ExtractFactsResult,
+): Promise<{ sourceId: string | null; saveWarning?: string }> {
+  try {
+    const sourceId = await saveSourceAndFacts(createAdminClient(), member, source, result.facts, result.flags);
+    return { sourceId };
+  } catch (err) {
+    console.error("[db] lưu nguồn/dữ kiện lỗi", err instanceof Error ? err.message : err);
+    return { sourceId: null, saveWarning: "Chưa lưu được nguồn và dữ kiện vào hệ thống. Bạn vẫn đi tiếp được." };
   }
 }
 
@@ -106,8 +134,8 @@ export async function assessSegmentsAction(input: {
   facts: unknown;
   source?: { title?: unknown; url?: unknown };
 }): Promise<AssessSegmentsActionResult> {
-  const denied = await guard(input?.workspace);
-  if (denied) return { ok: false, retryable: false, error: denied };
+  const member = await guard(input?.workspace);
+  if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = FactListSchema.safeParse(input?.facts);
   if (!parsed.success) return { ok: false, retryable: false, error: "Danh sách dữ kiện không hợp lệ. Hãy rút ý chính lại." };
   if (parsed.data.length === 0) {
@@ -230,8 +258,8 @@ export type GenerateVariantsActionResult = ({ ok: true; matrix: VariantMatrix } 
  * Hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace, không nhận từ trình duyệt.
  */
 export async function generateVariantsAction(input: unknown): Promise<GenerateVariantsActionResult> {
-  const denied = await guard((input as { workspace?: unknown } | null)?.workspace);
-  if (denied) return { ok: false, retryable: false, error: denied };
+  const member = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
   const { workspace, facts, segments, channels, source, sourceText, expertNote } = parsed.data;
@@ -275,8 +303,8 @@ export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[] } | St
 
 /** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. Không lưu Check (chờ C04). */
 export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsActionResult> {
-  const denied = await guard((input as { workspace?: unknown } | null)?.workspace);
-  if (denied) return { ok: false, retryable: false, error: denied };
+  const member = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
   const { workspace, facts, source, sourceText, variants, variantFlags } = parsed.data;

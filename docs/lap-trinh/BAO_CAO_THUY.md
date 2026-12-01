@@ -477,3 +477,20 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Kết quả `npm run check` và `npm run build`: xanh (272 test).
 - Kiểm trên app: chưa làm được — Supabase có 0 tài khoản, 0 workspace (đã kiểm chỉ đọc). Cần chạy `supabase/seed-c05.mjs` (việc của Ngân/Long, cần `SEED_PASSWORD`). Sau khi có seed, thử: đăng nhập Mai → `/ecomdy-demo/tao-noi-dung` chạy đủ luồng; Mai gọi `/nang-san-truong-studio/...` → bị từ chối.
 - Gọi Gemini thật: 0 lần.
+
+## T3 + T4 — Bước 1 lưu Source và Fact vào DB — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t3-t4-luu-source-fact · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 1.9 (mục "Phần chờ Ngân gộp C04/C05": T3, T4)
+- Trạng thái: Xong phần code + test mock. **Chưa kiểm ghi DB thật** (kiểm trên Vercel sau khi Long gộp, xem dưới).
+- File đã sửa/thêm:
+  - Thêm `lib/pipeline/persist.ts`: `saveSourceAndFacts()` ghi 1 dòng `sources` (type `url`/`text`, `url`, `raw_text`, `cleaned_text`, `title`, `publisher`, `published_date`, `created_by`) rồi các dòng `facts` (`fact_code` F1…Fn, `claim` = statement_vi, `quote`, `type`, `qualifiers`, `confidence`). `workspace_id`, `created_by` lấy từ Membership (D33), không lấy từ trình duyệt. Ngày không đúng dạng YYYY-MM-DD hoặc không có thật → `null` (không đoán). Ghi `facts` lỗi → xóa `sources` vừa tạo (lọc cả `id` và `workspace_id`) để không để lại nguồn thiếu dữ kiện.
+  - Q-AG-5 (khớp `FactFlag`): C04 không có bảng cờ dữ kiện. Cách làm: dữ kiện bị cờ (trích dẫn không có trong nguồn, trống, trùng ID) lưu `confidence = 'low'`, còn lại `'high'`. Danh sách cờ vẫn trả màn hình như cũ. Không đổi `lib/types/`, không đổi schema.
+  - `app/(app)/[workspace]/tao-noi-dung/actions.ts`: `guard()` nay trả Membership (cả 5 hàm vẫn kiểm như D33). `extractFactsAction` lưu ngay sau khi Gemini trả dữ kiện; trả thêm `sourceId`. **Lưu DB lỗi không làm hỏng bước 1**: vẫn trả dữ kiện, `sourceId = null`, kèm `saveWarning` "Chưa lưu được nguồn và dữ kiện vào hệ thống. Bạn vẫn đi tiếp được." (không lộ lỗi kỹ thuật; lỗi ghi log server). URL lưu là URL người dùng nhập, không dùng URL Gemini đọc ra.
+  - `_components/CreateContentFlow.tsx`: hiện `saveWarning` (nếu có) phía trên danh sách ý chính.
+  - Test: `lib/pipeline/persist.test.ts` (8 test: ngày, map Source/Fact, `confidence low` khi có cờ, ghi đúng thứ tự, lỗi ghi nguồn, lỗi ghi dữ kiện → xóa nguồn); `tao-noi-dung/actions.persist.test.ts` (4 test: lưu bằng Membership + URL người dùng; DB lỗi vẫn trả dữ kiện; không phải thành viên → không gọi Gemini, không lưu; Gemini lỗi → không lưu).
+- Không đụng `lib/supabase/`, `lib/auth/`, `lib/types/`, `supabase/migrations/`, `page.tsx`.
+- Thay đổi "hợp đồng": kết quả `extractFactsAction` có thêm `sourceId`, `saveWarning` (chỉ màn của Thùy dùng). Không đổi schema, không thêm biến môi trường.
+- Kết quả `npm run check` và `npm run build`: xanh (**284 test**).
+- Cách kiểm thật sau khi gộp + deploy: đăng nhập Mai, chạy bước 1 trên đoạn hư cấu → Supabase có 1 dòng `sources` (workspace Ecomdy demo, `created_by` = Mai, có ngày) và N dòng `facts` cùng `source_id`. Không có chữ "Chưa lưu được…" trên màn hình. (1 lần gọi Gemini bước 1, ~0,004 USD ước.)
+- Chưa làm (việc riêng): T5 lưu đánh giá nhóm khách + góp ý chuyên môn; T6 lưu Variant + truy xuất kiến thức thật (cần C06); T7 lưu Check. Các bước sau sẽ dùng `sourceId` này.
+- Gọi Gemini thật: 0 lần.
