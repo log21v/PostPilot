@@ -597,7 +597,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 4 lần (mỗi bước 1, không thấy thử lại). Chi phí ước ~0,02–0,03 USD (D44: không còn mức trần).
 
 ## T20 — Ngân sách thời gian bước 1 + ghi thời gian từng lần gọi Gemini (D43 sửa, Q-AG-18 (c)) — 02/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/t20-ngan-sach-thoi-gian` · PR: (điền khi mở)
+- Người giao: Thùy · Nhánh: `feat/t20-ngan-sach-thoi-gian` · PR: #31
 - Theo GIAO_VIEC_THUY phiên bản: 2.4 (Việc T20)
 - Trạng thái: **Phần code xong, chờ Long gộp + deploy** để làm mục 4 (chạy trên Vercel, ghi bảng thời gian).
 - Đã làm (mỗi phần một commit):
