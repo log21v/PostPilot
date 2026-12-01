@@ -477,3 +477,28 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Kết quả `npm run check` và `npm run build`: xanh (272 test).
 - Kiểm trên app: chưa làm được — Supabase có 0 tài khoản, 0 workspace (đã kiểm chỉ đọc). Cần chạy `supabase/seed-c05.mjs` (việc của Ngân/Long, cần `SEED_PASSWORD`). Sau khi có seed, thử: đăng nhập Mai → `/ecomdy-demo/tao-noi-dung` chạy đủ luồng; Mai gọi `/nang-san-truong-studio/...` → bị từ chối.
 - Gọi Gemini thật: 0 lần.
+
+## T15 — Thử trên Vercel sau deploy (dòng kiểm Vercel cho T8 và T13) — 01/12/2026 11:21–11:24 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t15-thu-vercel · PR: mở từ nhánh này vào main (chỉ thêm báo cáo, không sửa code)
+- Theo GIAO_VIEC_THUY phiên bản: 1.9
+- Trạng thái: Xong
+- Bản đã thử: deploy production của `main` `5de18df` (đã gộp PR #25 D33), trạng thái Vercel "Deployment has completed" 30/11 22:40. Link Vercel chỉ dùng trong 3 thành viên.
+- Cách thử: Thùy tự đăng nhập tài khoản Mai (biên tập viên, Ecomdy demo) trong trình duyệt; agent không nhập mật khẩu. Nguồn: 1 đoạn văn hư cấu ngắn (403 ký tự) về "nền tảng quảng cáo hư cấu AdNova" ra mắt "Auto Budget", có ngày, số liệu, cỡ mẫu, điều kiện. Kênh: Facebook + Instagram. Chế độ "Báo tin mới".
+- Kết quả (thời gian đo bằng đồng hồ trên trang, từ lúc bấm nút tới lúc hiện kết quả):
+
+| Bước | Kết quả | Thời gian |
+|---|---|---|
+| Đọc nguồn (dán văn bản, không gọi Gemini) | Ngày công bố 15/11/2026 nhận đúng; tiêu đề, nơi đăng "Chưa rõ" (đúng vì không có link) | < 1 giây |
+| 1 — Trích dữ kiện (T8) | Chạy được. 5 dữ kiện F1–F5, mỗi dữ kiện có câu trích nguyên văn; qualifiers giữ đủ thời gian, nguồn dữ liệu "thử nghiệm nội bộ", cỡ mẫu 120 nhà bán | ~39 giây |
+| 2 — Phân tệp khách | Chạy được. S1, S2 Có điều kiện (≥ 30 đơn/tháng); S3, S4 Không áp dụng (nguồn nói rõ dành cho nhà bán TMĐT); **S5 Chưa rõ + câu hỏi mở** (đúng T16/D40) | ~10 giây |
+| 3 + 4 — Viết bài và kiểm (T13) | Chạy được. 6 bản: FB, IG, email S1, S2, tin nhắn S1, S2; S3, S4, S5 không có bản (ghi rõ lý do trên màn). FB, IG **Đạt** (dùng F1–F5, có nguồn + ngày, 5 bằng chứng). 4 bản S1/S2 còn cờ Chặn → màn hiện "4 bản còn cờ Chặn — chưa gửi duyệt được" | ~34 giây cả hai bước |
+
+- Tổng luồng ~1,5 phút, xa giới hạn `maxDuration` 300 giây. Không gặp 429/503/504, không có lỗi trên màn hình.
+- D33 trên bản deploy: Mai mở `/nang-san-truong-studio/tao-noi-dung` (thương hiệu Mai không thuộc) → trang báo "Bạn không có quyền truy cập thương hiệu này." Đạt.
+- TC-FACT-08 trên bản deploy: luồng thường chạy đủ trong giới hạn; không tái tạo được lỗi 429/503 thật trên Vercel (không cố ý gây lỗi để tiết kiệm). Phần thử lại đã có test mock (T10).
+- Điều thấy được, chưa sửa (ghi để Long quyết):
+  1. **Bước 3 tự thêm tên tệp vào bài** ("như người bán TikTok Shop", "có website riêng") dù nguồn không nói. Bước 4 (AI kiểm) đã bắt đúng cả 4 chỗ thành cờ Chặn `AI_UNSUPPORTED_CLAIM` kèm gợi ý bỏ cụm đó. Hệ thống an toàn, nhưng người dùng phải sửa tay 4 bản. Đề xuất (Q-AG-16): thêm 1 câu chỉ dẫn bước 3 "không ghi tên/loại tệp khách như một dữ kiện nếu nguồn không nhắc", cần 1 lần chạy thật để kiểm (~0,02 USD, ước).
+  2. Hashtag mặc định của thương hiệu `#TikTokAds` vẫn được gắn vào bài về AdNova; bước 4 không gắn cờ. Mức nhẹ, ghi nhận.
+  3. Dòng "Mẫu giao diện, chưa nối dữ liệu thật" ở đầu màn Tạo nội dung (`page.tsx` dòng 26) không còn đúng vì bước 1–4 đã chạy thật. Chưa sửa vì `page.tsx` có dòng `maxDuration` của Long; hỏi Long có cho sửa dòng chữ này không.
+- Gọi Gemini thật: 4 lần (bước 1, 2, 3, 4) bằng khóa trả phí trên Vercel. Không đọc được token từ Vercel; chi phí ước theo số đo T9–T14: ~0,05 USD. Tổng từ D37 tới giờ ~0,13 USD.
+- Kết quả `npm run check`: không chạy lại (chỉ sửa file báo cáo).
