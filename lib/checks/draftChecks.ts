@@ -164,6 +164,9 @@ const VARIANT_FLAG_POLICY: Record<VariantFlagCode, Pick<CheckFlag, "rule_id" | "
   placeholder_missing: { rule_id: "VAR_PLACEHOLDER", category: "structure", severity: "block", overridable: true },
   missing_source_date: { rule_id: "SOURCE_DATE_MISSING", category: "grounding", severity: "block", overridable: false },
   number_not_in_sources: { rule_id: "NUMBER_NOT_IN_SOURCES", category: "grounding", severity: "block", overridable: false },
+  // T18 (D41): mã S1… chắc chắn là lộ phân loại nội bộ → Chặn; tên tệp có thể trùng cách nói tự nhiên → Cần người duyệt.
+  segment_code_in_text: { rule_id: "SEGMENT_CODE_IN_TEXT", category: "structure", severity: "block", overridable: true },
+  segment_name_in_text: { rule_id: "SEGMENT_NAME_IN_TEXT", category: "structure", severity: "review", overridable: true },
 };
 
 export function variantFlagToCheck(f: VariantFlag): CheckFlag {
@@ -174,6 +177,8 @@ export function variantFlagToCheck(f: VariantFlag): CheckFlag {
     suggestion:
       f.code === "unexpected_variant"
         ? "Tệp này không nhận bản gửi riêng (Chưa rõ/Không áp dụng); xóa bản hoặc đổi trạng thái tệp."
+        : f.code === "segment_code_in_text" || f.code === "segment_name_in_text"
+          ? "Bỏ mã/tên tệp khách khỏi bài; nói thẳng điều áp dụng cho người đọc."
         : "Sửa bản nháp rồi chạy kiểm tra lại.",
     detected_by: "code",
   };

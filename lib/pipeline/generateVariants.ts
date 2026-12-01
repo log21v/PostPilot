@@ -10,6 +10,7 @@ import type { BrandProfileDraft } from "./brand";
 import { normalizeFactId, type Fact } from "./extractFacts";
 import { callGeminiJson, type GeminiDeps } from "./gemini";
 import { collectAllowedNumbers, findUnknownNumbers } from "./numbers";
+import { DEMO_SEGMENTS } from "./segments";
 import { CHANNELS, slotRef, type Channel, type VariantMatrix, type VariantSlot } from "./variantMatrix";
 
 /** Biến cá nhân hóa phải giữ nguyên dạng, không tự điền (A4, TC-GEN-03). */
@@ -127,7 +128,7 @@ export function sourceLine(source: SourceInfo): string {
 }
 
 const CHANNEL_RULES: Record<Channel, string> = {
-  facebook: "Bài Facebook công khai, chung cho mọi tệp (có thể có chỉ dẫn ngắn cho từng nhóm).",
+  facebook: "Bài Facebook công khai, chung cho mọi người đọc.",
   instagram: "Caption Instagram công khai, ngắn, tối đa 2.200 ký tự; hashtag đặt trong `hashtags`.",
   email: "Email gửi riêng cho một tệp: có `subject`; mở đầu \"Chào [Tên khách],\".",
   message: "Tin nhắn gửi riêng cho một tệp: ngắn (dưới 500 ký tự); mở đầu \"Chào [Tên khách],\".",
@@ -143,6 +144,8 @@ function systemInstruction(input: GenerateVariantsInput): string {
     "Góp ý chuyên môn là quyết định quy trình nội bộ: chỉ dùng để điều chỉnh lời mời/CTA, không viết như thông tin sản phẩm.",
     "Giữ nguyên các biến [Tên khách], [Tên app]; không tự điền tên.",
     "Sinh ĐÚNG các bản được liệt kê, mỗi bản một lần; không thêm bản cho tệp khác.",
+    // T18 (D41, Q-AG-16): tệp khách là phân loại nội bộ, người đọc không được thấy.
+    "Mã tệp (S1, S2…) và tên tệp là phân loại NỘI BỘ: không ghi vào subject, text, cta, hashtags. Bản gửi riêng nói thẳng điều áp dụng cho người nhận, không gọi họ bằng tên tệp; bài công khai không chia theo nhóm.",
     `Giọng văn: ${b.voice.join(" ")}`,
     `Không dùng các từ/claim: ${b.banned_terms.map((t) => `"${t}"`).join(", ")}. Tránh chủ đề: ${b.banned_topics.join(", ")}.`,
     ...b.rules,
@@ -205,7 +208,9 @@ export type VariantFlagCode =
   | "evidence_missing"
   | "placeholder_missing"
   | "missing_source_date"
-  | "number_not_in_sources";
+  | "number_not_in_sources"
+  | "segment_code_in_text"
+  | "segment_name_in_text";
 
 export interface VariantFlag {
   variant_ref: string;
@@ -220,6 +225,19 @@ export interface VerifyContext {
   source?: SourceInfo;
   /** Văn bản nguồn đã làm sạch: số có trong nguồn (kể cả viết bằng chữ) không bị coi là bịa. */
   sourceText?: string;
+  /** T18: mã + tên tệp nội bộ không được lọt vào bài. Mặc định danh sách tạm `DEMO_SEGMENTS` (thay bằng tệp của workspace khi có C06). */
+  segments?: readonly { id: string; name: string }[];
+}
+
+/** T18: tìm mã tệp (S1…S9, đứng riêng) và tên tệp nội bộ trong phần người đọc thấy. Không phân biệt hoa thường với tên. */
+export function findSegmentLabels(
+  text: string,
+  segments: readonly { id: string; name: string }[],
+): { codes: string[]; names: string[] } {
+  const codes = [...new Set([...text.matchAll(/(?<![\p{L}\p{N}])S[1-9](?![\p{L}\p{N}])/gu)].map((m) => m[0]))];
+  const lower = text.toLocaleLowerCase("vi");
+  const names = segments.map((s) => s.name).filter((n) => lower.includes(n.toLocaleLowerCase("vi")));
+  return { codes, names };
 }
 
 /**
@@ -304,6 +322,15 @@ export function verifyVariants(
       if (!/nguồn/i.test(v.text) || !v.text.includes(date)) {
         flags.push({ variant_ref: ref, code: "missing_source_date", message: `Bài công khai phải ghi nguồn và ngày (${date}).` });
       }
+    }
+    const labels = findSegmentLabels(`${full}
+${v.cta}
+${v.hashtags.join(" ")}`, ctx.segments ?? DEMO_SEGMENTS);
+    if (labels.codes.length) {
+      flags.push({ variant_ref: ref, code: "segment_code_in_text", message: `Bài lộ mã tệp nội bộ: ${labels.codes.join(", ")}.` });
+    }
+    if (labels.names.length) {
+      flags.push({ variant_ref: ref, code: "segment_name_in_text", message: `Bài ghi tên tệp nội bộ: "${labels.names.join("\", \"")}".` });
     }
     const unknownNumbers = findUnknownNumbers(full, allowedNumbers);
     if (unknownNumbers.length) {

@@ -229,6 +229,8 @@ const VariantFlagSchema = z.object({
     "placeholder_missing",
     "missing_source_date",
     "number_not_in_sources",
+    "segment_code_in_text",
+    "segment_name_in_text",
   ]),
   message: z.string().max(500),
 });

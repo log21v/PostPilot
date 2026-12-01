@@ -540,3 +540,38 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - **Q-AG-17 (hỏi Long/Ngân):** khi C06 seed `audience_segments`, cột `code` có đúng là `S1`…`S5` như GIC_02 không? Nếu đúng thì không cần sửa gì, email/tin nhắn sẽ tự gắn đúng nhóm khách. Trước C06, bản email S1 và S2 trong DB chưa phân biệt được nhóm (màn hình vẫn đúng).
 - Cách kiểm thật sau khi gộp + deploy: chạy đủ bước 1–4 trên Vercel (4 lần gọi, ~0,05 USD ước, cần Long đồng ý) → Supabase có 1 `content_items` (draft, gắn `source_id`), N `variants` có `content_hash`, các `checks` khớp số cờ trên màn hình.
 - Gọi Gemini thật: 0 lần.
+
+## TB — B06 chấm M1 độc lập — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: cham/b06-thuy · PR: #29
+- Theo GIAO_VIEC_THUY phiên bản: 2.1 (Việc TB)
+- Trạng thái: Xong phần chấm. Thùy tự chấm 15 ô + lý do; file `docs/noi-dung/B06_CHAM_THUY.md`, commit `a9e281d` lúc 13:30 01/12 (trước mọi lần chạy công cụ, C19).
+- Theo giấy 2.1 (Long chốt 01/12 19:15): không làm bảng thống nhất; `B06_THONG_NHAT.md` đã xóa khỏi nhánh, PR chỉ còn 1 file. Hai bản lệch 6/15 ô (1-S2, 1-S5, 2-S1, 2-S3, 2-S4, 3-S2), ghi như thông tin khi báo C19.
+- Gọi Gemini thật: 0 lần.
+
+## T18 — Bước 3 không ghi mã/tên nhóm khách vào bài (D41, Q-AG-16) — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: feat/t18-khong-chen-ten-nhom · PR: mở từ nhánh này vào main
+- Theo GIAO_VIEC_THUY phiên bản: 2.1 (Việc T18)
+- Trạng thái: Xong (code + test mock). Chưa chạy thật (sẽ thấy ở lần chạy T19).
+- File đã sửa:
+  - `lib/pipeline/generateVariants.ts`:
+    - Chỉ dẫn bài Facebook bỏ câu "có thể có chỉ dẫn ngắn cho từng nhóm" (nguồn gây lỗi thấy ở T15), nay là "chung cho mọi người đọc".
+    - Chỉ dẫn hệ thống thêm luật: mã tệp (S1, S2…) và tên tệp là phân loại nội bộ, không ghi vào subject, text, cta, hashtags; bản gửi riêng nói thẳng điều áp dụng cho người nhận.
+    - Kiểm bằng code `findSegmentLabels()` trong `verifyVariants()`: mã S1–S9 đứng riêng → cờ `segment_code_in_text`; tên tệp (không phân biệt hoa thường) → cờ `segment_name_in_text`. Xét cả subject, text, cta, hashtags. Danh sách tên tạm là `DEMO_SEGMENTS` (thay bằng tệp của workspace khi có C06; `VerifyContext.segments` nhận danh sách khác).
+  - `lib/checks/draftChecks.ts`: mã tệp → **Chặn** (`SEGMENT_CODE_IN_TEXT`, bỏ qua được); tên tệp → **Cần người duyệt** (`SEGMENT_NAME_IN_TEXT`), vì tên như "người bán TikTok Shop" có thể là cách nói tự nhiên.
+  - `tao-noi-dung/actions.ts`: schema nhận thêm 2 mã cờ mới.
+  - Test `generateVariants.test.ts`: +4 test (lộ mã S2 / tên tệp → cờ; mã trong hashtag bị bắt, "S25", "SS2" không tính; chỉ dẫn hệ thống có luật mới; prompt không còn "chỉ dẫn ngắn cho từng nhóm"). Fixture đầu ra Gemini thật (Smart+ 10 bản, NST 2 bản) chạy lại không ra cờ mới → luật không bắt nhầm.
+- Không đổi schema bước 3, mức suy nghĩ, `lib/types/`.
+- Kết quả `npm run check` và `npm run build`: xanh (**303 test**).
+- Gọi Gemini thật: 0 lần.
+
+## T19 — Chạy lại bước 1–4 trên Vercel, kiểm lưu DB thật (D41) — 01/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: không (chỉ chạy thử, ghi báo cáo cùng nhánh T18)
+- Theo GIAO_VIEC_THUY phiên bản: 2.1 (Việc T19)
+- Trạng thái: **Kẹt ở bước 1.** Bản deploy sau khi gộp #26–#28 (`main` 8b0343e), tài khoản thử Ecomdy (demo), nguồn Smart+ (link newsroom).
+- Kết quả:
+  - Đọc link: được (7.871 ký tự, ngày 07/10/2024), không gọi Gemini.
+  - Bước 1 (trích dữ kiện): màn hình báo "Chưa rút được ý chính — Gemini phản hồi quá lâu hoặc đang lỗi", sau hơn 1 phút. Có nút soạn tay (E10) đúng như thiết kế.
+  - DB (Supabase, chỉ đọc): `sources` 0, `facts` 0 → không có dòng mới, đúng vì bước 1 chưa trả dữ kiện. Bước 2–4 chưa chạy.
+- Nhận định (chưa chắc, chưa xem được log Vercel): ở T15 bước 1 trên đoạn hư cấu ngắn mất ~39 giây. Bài Smart+ dài gấp nhiều lần nên có thể vượt giới hạn 45 giây mỗi lần gọi (`REQUEST_TIMEOUT_MS`), thử lại 1 lần (T10) rồi dừng. Nếu đúng, kịch bản A trên Vercel sẽ hay lỗi ở bước 1.
+- Không chạy lại (giấy cho 1 lần). Gọi Gemini thật: 1 lần bấm bước 1 (có thể 2 lời gọi do thử lại). Chi phí ước ≤ ~0,02 USD; tổng từ D37 ~0,15 USD / mức 0,25 USD.
+- **Q-AG-18 (hỏi Long):** chọn 1 trong 3: (a) cho chạy lại T19 1 lần bằng đoạn văn ngắn (như T15) để kiểm lưu DB, ~0,05 USD; (b) cho mình xem log Vercel / tăng `REQUEST_TIMEOUT_MS` cho bước 1 (đổi giới hạn thời gian, cần Long duyệt vì liên quan `maxDuration` 300 giây); (c) cả hai.
