@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { readReview } from "@/lib/approval/read";
@@ -7,6 +8,8 @@ import { ApprovalView } from "./_components/ApprovalView";
 
 async function ApprovalBody({ params }: PageProps<"/[workspace]/duyet">) {
   const { workspace } = await params;
+  // Supabase Auth gọi Date.now() khi tải phiên; buộc render lúc request.
+  await connection();
   let membership;
   try {
     membership = await requireWorkspace(workspace);

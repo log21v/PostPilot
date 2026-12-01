@@ -88,3 +88,20 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
   4. Sửa caption bản đã duyệt → về Chờ duyệt, `content_hash` đổi, lịch sử có dòng "đưa về Chờ duyệt".
 - Câu hỏi cho luồng Lập trình: không
 - Giờ push cuối cùng lên GitHub: 01/12/2026 01:46 (giờ VN)
+
+## C13 lõi — cập nhật tiến độ, 01/12/2026 07:36 (giờ VN)
+
+- Thay cho các dòng "Chưa kiểm E2E" ở mục C13 phía trên: migration `0005_approval_core.sql` đã chạy trên Supabase và seed C13 đã có dữ liệu.
+- Kiểm trực tiếp DB bằng service role:
+  - `public.approval_hash` tồn tại; hash JS của seed khớp hash SQL cho cả Facebook và Instagram (`khop = true`).
+  - 1 ContentItem "Một buổi chiều bên biển", 2 Variant facebook/instagram, 1 asset JPEG 1080×1350, 0 ApprovalEvent trước khi kiểm.
+- Kiểm end-to-end thật qua route `/[workspace]/duyet/[itemId]/decision` bằng phiên đăng nhập của 3 tài khoản:
+  - Mai (editor) POST duyệt → 403; Vy (không thuộc ecomdy-demo) → 403; Tuấn (reviewer) duyệt → 200, item và 2 variant chuyển `approved`, sinh 2 ApprovalEvent `approve`.
+  - Mai sửa caption bản đã duyệt → 200, item về `pending_review`, sinh event `reopen`, `content_hash` đổi; Tuấn duyệt lại → 200.
+  - Tuấn duyệt với hash cũ → 409 "Bài đã thay đổi"; Tuấn gọi PATCH sửa → 403.
+  - Giao diện: Tuấn thấy nút "Duyệt bài này" khi có bản chờ duyệt và mất nút sau khi duyệt; Mai thấy form sửa và không thấy nút duyệt; Vy thấy thông báo không có quyền. Ảnh trong bài render qua signed URL.
+- Sửa 4 lỗi khi chạy local (không do C13 gây ra):
+  - Hydration mismatch: Grammarly chèn `data-gr-ext-installed`, `data-new-gr-c-s-check-loaded` vào `<body>`; thêm `suppressHydrationWarning` cho `<html>` và `<body>`.
+  - Next 16 `cacheComponents` chặn `Date.now()` khi prerender vì Supabase Auth gọi hàm này lúc tải phiên; thêm `await connection()` ở `WorkspaceShell`, `WorkspaceRedirect` và `ApprovalBody`.
+- `npm run check`: typecheck và lint sạch; 27 file / 348 test qua. Dev server chạy lại không còn lỗi trong log.
+- Lưu ý còn lại: ảnh seed trong DB đang ở đường dẫn cũ `{workspace_id}/c13/{sha256}.jpg` (seed chạy trước khi đổi quy ước C04). Chạy lại seed sẽ tải thêm object theo đường dẫn mới nhưng không cập nhật dòng `assets` cũ; không ảnh hưởng hiển thị, chỉ dư 1 object trong Storage.
