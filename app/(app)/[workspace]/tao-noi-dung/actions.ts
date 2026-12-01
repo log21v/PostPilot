@@ -7,13 +7,13 @@
 // T13: bước 3 và bước 4 là 2 Server Function riêng, màn hình gọi lần lượt — mỗi bước có thể chờ ~189 giây
 // khi 429/503 liên tục, gộp chung có thể vượt maxDuration 300 giây của trang.
 // Vẫn giữ các giới hạn: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng, độ dài nguồn.
-// T3/T4: bước 1 lưu Source + Fact vào DB (workspace_id lấy từ Membership); lưu lỗi thì vẫn trả dữ kiện, kèm thông báo.
-// Chưa lưu SegmentAssessment, Variant, Check (T5–T7).
+// T3/T4: bước 1 lưu Source + Fact; T6: bước 3 lưu ContentItem + Variant; T7: bước 4 lưu Check. workspace_id lấy từ
+// Membership. Lưu lỗi thì vẫn trả kết quả Gemini, kèm cảnh báo. Chưa lưu SegmentAssessment (T5).
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership } from "@/lib/types/db";
-import { saveSourceAndFacts } from "@/lib/pipeline/persist";
+import { saveChecks, saveDraftItem, saveSourceAndFacts } from "@/lib/pipeline/persist";
 import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
@@ -193,6 +193,8 @@ const WriteInputSchema = z.object({
   source: SourceInfoSchema,
   sourceText: z.string().max(MAX_SOURCE_CHARS),
   expertNote: z.string().max(2000).optional(),
+  /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
+  sourceId: z.string().uuid().nullable().optional(),
 });
 
 const VariantDraftSchema = z.object({
@@ -234,6 +236,8 @@ const VariantFlagSchema = z.object({
 const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true, expertNote: true }).extend({
   variants: z.array(VariantDraftSchema).min(1).max(20),
   variantFlags: z.array(VariantFlagSchema).max(100),
+  /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
+  variantIds: z.array(z.string().uuid()).max(20).optional(),
 });
 
 const BAD_INPUT: StepError = {
@@ -251,7 +255,18 @@ function knowledgeFor(workspace: string, sourceTitle: string): RetrievalResult {
   });
 }
 
-export type GenerateVariantsActionResult = ({ ok: true; matrix: VariantMatrix } & GenerateVariantsResult) | StepError;
+export type GenerateVariantsActionResult =
+  | ({
+      ok: true;
+      matrix: VariantMatrix;
+      /** T6: id Variant đã lưu, cùng thứ tự `variants`; `null` nếu lưu DB lỗi. */
+      variantIds: string[] | null;
+      contentItemId: string | null;
+      saveWarning?: string;
+    } & GenerateVariantsResult)
+  | StepError;
+
+const SAVE_WARNING = "Chưa lưu được vào hệ thống. Bạn vẫn xem và sửa được bản nháp trên màn hình.";
 
 /**
  * Bước 3 (C11): dựng ma trận tệp × kênh bằng code (D25) từ bảng tệp người dùng đã xác nhận, rồi viết bài.
@@ -262,7 +277,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, facts, segments, channels, source, sourceText, expertNote } = parsed.data;
+  const { workspace, facts, segments, channels, source, sourceText, expertNote, sourceId } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   if (facts.length === 0) {
@@ -292,22 +307,30 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step3", u) },
     );
-    return { ok: true, matrix, ...result };
+    let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
+    try {
+      const r = await saveDraftItem(createAdminClient(), member, { sourceId: sourceId ?? null, title: source.title }, result.variants);
+      saved = r;
+    } catch (err) {
+      console.error("[db] lưu bản nháp lỗi", err instanceof Error ? err.message : err);
+      saved = { variantIds: null, contentItemId: null, saveWarning: SAVE_WARNING };
+    }
+    return { ok: true, matrix, ...result, ...saved };
   } catch (err) {
     console.error("[gemini] step3 lỗi", err instanceof Error ? err.message : err);
     return toStepError(err);
   }
 }
 
-export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[] } | StepError;
+export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[]; saveWarning?: string } | StepError;
 
-/** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. Không lưu Check (chờ C04). */
+/** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. T7: lưu Check cho các Variant đã lưu ở bước 3. */
 export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsActionResult> {
   const member = await guard((input as { workspace?: unknown } | null)?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, facts, source, sourceText, variants, variantFlags } = parsed.data;
+  const { workspace, facts, source, sourceText, variants, variantFlags, variantIds } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   try {
@@ -333,7 +356,21 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step4", u) },
     );
-    return { ok: true, reviews };
+    let saveWarning: string | undefined;
+    if (variantIds && variantIds.length === variants.length) {
+      const byRef = new Map(reviews.map((r) => [r.ref, r.flags]));
+      try {
+        await saveChecks(
+          createAdminClient(),
+          member,
+          variants.map((v, i) => ({ variantId: variantIds[i], flags: byRef.get(slotRef(v)) ?? [] })),
+        );
+      } catch (err) {
+        console.error("[db] lưu cờ lỗi", err instanceof Error ? err.message : err);
+        saveWarning = SAVE_WARNING;
+      }
+    }
+    return { ok: true, reviews, ...(saveWarning ? { saveWarning } : {}) };
   } catch (err) {
     console.error("[gemini] step4 lỗi", err instanceof Error ? err.message : err);
     return toStepError(err);

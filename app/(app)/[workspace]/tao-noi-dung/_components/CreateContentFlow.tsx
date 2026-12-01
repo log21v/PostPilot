@@ -136,6 +136,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [selectedFacts, setSelectedFacts] = useState<Set<string>>(new Set());
   const [extractError, setExtractError] = useState<StepError | null>(null);
   const [saveWarning, setSaveWarning] = useState<string | null>(null);
+  /** T6: Source đã lưu ở bước 1, gửi kèm bước 3 để gắn bài với nguồn. */
+  const [sourceId, setSourceId] = useState<string | null>(null);
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
 
@@ -153,6 +155,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSelectedFacts(new Set());
     setExtractError(null);
     setSaveWarning(null);
+    setSourceId(null);
     resetSegments();
   }
 
@@ -181,7 +184,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [writeError, setWriteError] = useState<StepError | null>(null);
   const [reviews, setReviews] = useState<DraftReview[] | null>(null);
   const [reviewError, setReviewError] = useState<StepError | null>(null);
+  const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
   const writeRun = useRef(0);
+  /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
+  const savedVariantIds = useRef<string[] | null>(null);
 
   /** Đổi dữ kiện, bảng tệp hay góp ý thì bản nháp cũ không còn đúng. */
   function resetDrafts() {
@@ -192,6 +198,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setWriteError(null);
     setReviews(null);
     setReviewError(null);
+    setDraftSaveWarning(null);
+    savedVariantIds.current = null;
   }
 
   function chosenFacts(): Fact[] {
@@ -207,7 +215,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     };
   }
 
-  function runReview(list: VariantDraft[], flags: VariantFlag[], run: number) {
+  function runReview(list: VariantDraft[], flags: VariantFlag[], run: number, variantIds: string[] | null) {
     setReviewError(null);
     startChecking(async () => {
       const result = await reviewDraftsAction({
@@ -217,10 +225,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         sourceText: source?.text ?? "",
         variants: list,
         variantFlags: flags,
+        ...(variantIds ? { variantIds } : {}),
       });
       if (run !== writeRun.current) return;
-      if (result.ok) setReviews(result.reviews);
-      else setReviewError(result);
+      if (result.ok) {
+        setReviews(result.reviews);
+        if (result.saveWarning) setDraftSaveWarning(result.saveWarning);
+      } else setReviewError(result);
     });
   }
 
@@ -230,6 +241,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviews(null);
     setWriteError(null);
     setReviewError(null);
+    setDraftSaveWarning(null);
     startWriting(async () => {
       const result = await generateVariantsAction({
         workspace,
@@ -240,6 +252,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         source: sourceInfo(),
         sourceText: source?.text ?? "",
         expertNote: expertNote?.text,
+        sourceId,
       });
       if (run !== writeRun.current) return;
       if (!result.ok) {
@@ -249,8 +262,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       setDrafts(result.variants);
       setDraftFlags(result.flags);
       setMatrix(result.matrix);
+      if (result.saveWarning) setDraftSaveWarning(result.saveWarning);
+      savedVariantIds.current = result.variantIds;
       // Bước 4 là một lần gọi riêng (mỗi bước có thể chờ lâu; gộp chung có thể vượt maxDuration của trang).
-      runReview(result.variants, result.flags, run);
+      runReview(result.variants, result.flags, run, result.variantIds);
     });
   }
 
@@ -303,6 +318,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         setFactFlags(result.flags);
         setSelectedFacts(new Set(result.facts.map((f) => f.id)));
         setSaveWarning(result.saveWarning ?? null);
+        setSourceId(result.sourceId);
       } else {
         setExtractError(result);
       }
@@ -660,20 +676,29 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       )}
 
       {canWriteReal && (drafts || isWriting || writeError) && (
-        <DraftsReview
-          drafts={drafts}
-          draftFlags={draftFlags}
-          matrix={matrix}
-          isWriting={isWriting}
-          writeError={writeError}
-          onRetryWrite={runWrite}
-          reviews={reviews}
-          isChecking={isChecking}
-          reviewError={reviewError}
-          onRetryReview={() => drafts && runReview(drafts, draftFlags, writeRun.current)}
-          onShowManual={() => setShowManual(true)}
-          showManual={showManual}
-        />
+        <>
+          {draftSaveWarning ? (
+            <p role="status" className="text-caption text-muted-foreground">
+              {draftSaveWarning}
+            </p>
+          ) : null}
+          <DraftsReview
+            drafts={drafts}
+            draftFlags={draftFlags}
+            matrix={matrix}
+            isWriting={isWriting}
+            writeError={writeError}
+            onRetryWrite={runWrite}
+            reviews={reviews}
+            isChecking={isChecking}
+            reviewError={reviewError}
+            onRetryReview={() =>
+              drafts && runReview(drafts, draftFlags, writeRun.current, savedVariantIds.current)
+            }
+            onShowManual={() => setShowManual(true)}
+            showManual={showManual}
+          />
+        </>
       )}
 
       {submitted && (
