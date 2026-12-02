@@ -17,6 +17,7 @@ export interface DraftReportProps {
   model: string;
   reviewModel?: string;
   reviewUsedFallback?: boolean;
+  topic?: string;
 }
 
 const DOC_TYPE_LABELS: Record<KnowledgeReference["doc_type"], string> = {
@@ -43,6 +44,7 @@ export function DraftReport({
   model,
   reviewModel = "",
   reviewUsedFallback = false,
+  topic = "",
 }: DraftReportProps) {
   const [expanded, setExpanded] = useState(false);
   const factMap = new Map(facts.map((f) => [f.id, f]));
@@ -58,6 +60,7 @@ export function DraftReport({
     knowledgeCount: knowledgeUsed.length,
     review,
     reviewUsedFallback,
+    topic,
   });
 
   return (

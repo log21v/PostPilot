@@ -22,9 +22,15 @@ import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
 import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
 import { DEMO_BRANDS } from "@/lib/pipeline/brand";
-import { generateVariants, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
+import { generateVariants, sanitizeTopic, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
-import { extractFacts, FactListSchema, type ExtractFactsResult, type SuggestedMode } from "@/lib/pipeline/extractFacts";
+import {
+  extractFacts,
+  FactListSchema,
+  normalizeTopicOptions,
+  type ExtractFactsResult,
+  type SuggestedMode,
+} from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
@@ -59,6 +65,12 @@ export interface KnowledgeReference {
   doc_type: "brand_guide" | "brief" | "sample_post" | "faq";
   section: string;
   role: "evidence" | "voice_example";
+}
+
+/** Phương án chủ đề đăng bài AI gợi ý sau bước trích ý (kiểu cục bộ trong tao-noi-dung, không đổi lib/types). */
+export interface TopicOptionItem {
+  title: string;
+  hint: string;
 }
 
 /**
@@ -98,8 +110,10 @@ export type ExtractFactsActionResult =
       /** Chế độ AI gợi ý gộp trong bước 1; undefined nếu kết quả cũ/mock thiếu để giao diện dùng luật dự phòng. */
       suggestedMode?: SuggestedMode;
       modeReason?: string;
+      /** Tối đa 3 phương án chủ đề đăng bài AI gợi ý từ dữ kiện đã trích (MT-P1). */
+      topicOptions: TopicOptionItem[];
       timings: StepTiming[];
-    } & Omit<ExtractFactsResult, "suggestedMode" | "modeReason">)
+    } & Omit<ExtractFactsResult, "suggestedMode" | "modeReason" | "topicOptions">)
   | StepError;
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
@@ -136,12 +150,14 @@ export async function extractFactsAction(input: {
         ? result.suggestedMode
         : undefined;
     const modeReason = typeof result.modeReason === "string" ? result.modeReason.trim() : undefined;
+    const topicOptions = normalizeTopicOptions(result.topicOptions);
     return {
       ok: true,
       ...result,
       ...saved,
       suggestedMode,
       modeReason,
+      topicOptions,
       model: configuredGeminiModel(),
       timings: timer.timings,
     };
@@ -240,6 +256,8 @@ const WriteInputSchema = z.object({
   source: SourceInfoSchema,
   sourceText: z.string().max(MAX_SOURCE_CHARS),
   expertNote: z.string().max(2000).optional(),
+  /** MT-P1: chủ đề người dùng chọn/nhập ở điểm dừng 1 (làm sạch & cắt 200 ký tự bằng sanitizeTopic). */
+  topic: z.string().max(1000).optional(),
   /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
   sourceId: z.string().uuid().nullable().optional(),
 });
@@ -282,7 +300,7 @@ const VariantFlagSchema = z.object({
   message: z.string().max(500),
 });
 
-const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true, expertNote: true }).extend({
+const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true, expertNote: true, topic: true }).extend({
   variants: z.array(VariantDraftSchema).min(1).max(20),
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
@@ -332,7 +350,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, mode = "update", facts, segments, channels, source, sourceText, expertNote, sourceId } = parsed.data;
+  const { workspace, mode = "update", facts, segments, channels, source, sourceText, expertNote, topic, sourceId } =
+    parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   if (facts.length === 0) {
@@ -364,6 +383,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
         facts,
         segments,
         expertNote: expertNote?.trim() || undefined,
+        topic: sanitizeTopic(topic) || undefined,
         matrix,
         knowledge,
       },

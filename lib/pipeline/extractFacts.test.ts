@@ -16,6 +16,7 @@ import {
   extractFacts,
   normalizeFactId,
   normalizeForQuoteMatch,
+  normalizeTopicOptions,
   renumberFacts,
   verifyFacts,
   type Fact,
@@ -202,6 +203,33 @@ describe("extractFacts (mock Gemini)", () => {
     const result = await extractFacts(SOURCE, {}, deps(weird));
     expect(result.suggestedMode).toBe("update");
     expect(result.modeReason).toBe("Lý do lạ");
+  });
+
+  it("MT-P1: trả topicOptions hợp lệ, cắt còn tối đa 3 và bỏ phần tử rỗng", async () => {
+    const withTopics = {
+      ...mockOutput,
+      topicOptions: [
+        { title: "  Lịch mở lớp cuối tuần  ", hint: " Nhấn ngày khai giảng 07/12/2026. " },
+        { title: "   ", hint: "Bỏ qua phần tử title rỗng" },
+        null,
+        { title: "Học phí ưu đãi đăng ký sớm", hint: "Nhắc mức 1.200.000đ cho 8 buổi trước 30/11." },
+        { title: "Phản hồi của học viên khóa trước", hint: "Dẫn 85% hài lòng trên khảo sát 40 học viên." },
+        { title: "Phương án thứ 4 phải bị cắt", hint: "Không giữ quá 3 phương án." },
+      ],
+    };
+    const result = await extractFacts(SOURCE, {}, deps(withTopics));
+    expect(result.topicOptions).toEqual([
+      { title: "Lịch mở lớp cuối tuần", hint: "Nhấn ngày khai giảng 07/12/2026." },
+      { title: "Học phí ưu đãi đăng ký sớm", hint: "Nhắc mức 1.200.000đ cho 8 buổi trước 30/11." },
+      { title: "Phản hồi của học viên khóa trước", hint: "Dẫn 85% hài lòng trên khảo sát 40 học viên." },
+    ]);
+  });
+
+  it("MT-P1: thiếu hoặc sai kiểu topicOptions → mảng rỗng, vẫn hợp lệ", async () => {
+    expect((await extractFacts(SOURCE, {}, deps(mockOutput))).topicOptions).toEqual([]);
+    expect((await extractFacts(SOURCE, {}, deps({ ...mockOutput, topicOptions: "không phải mảng" }))).topicOptions).toEqual([]);
+    expect(normalizeTopicOptions(undefined)).toEqual([]);
+    expect(normalizeTopicOptions([{ title: "Chỉ có tiêu đề" }])).toEqual([{ title: "Chỉ có tiêu đề", hint: "" }]);
   });
 });
 

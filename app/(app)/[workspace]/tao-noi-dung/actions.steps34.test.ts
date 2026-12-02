@@ -115,6 +115,22 @@ describe("generateVariantsAction (bước 3)", () => {
     expect(r).toMatchObject({ ok: false, retryable: true });
     if (!r.ok) expect(r.error).toContain("tự soạn tay");
   });
+
+  it("MT-P1: làm sạch và truyền topic xuống generateVariants; topic rỗng thì undefined", async () => {
+    await generateVariantsAction({ ...WRITE, topic: "  Nhấn mạnh\n\u0007điều kiện phát LIVE  " });
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topic: "Nhấn mạnh điều kiện phát LIVE" }),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    await generateVariantsAction({ ...WRITE, topic: "   \n  " });
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topic: undefined }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
 });
 
 describe("reviewDraftsAction (bước 4)", () => {

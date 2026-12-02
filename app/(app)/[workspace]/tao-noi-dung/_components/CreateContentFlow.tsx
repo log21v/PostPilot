@@ -35,6 +35,13 @@ import {
 } from "./pipelineState";
 import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
 import { suggestMode, type ModeSuggestion, type SuggestedMode } from "./suggestMode";
+import { TopicChoice } from "./TopicChoice";
+import {
+  createDefaultTopicSelection,
+  resolveSelectedTopic,
+  type TopicChoiceOption,
+  type TopicSelection,
+} from "./topicChoiceLogic";
 
 const CURRENT_EDITOR = "Bạn";
 
@@ -101,7 +108,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
 
-  // Bước 1: dữ kiện.
+  // Bước 1: dữ kiện + phương án chủ đề AI gợi ý.
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
@@ -111,6 +118,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
+  const [topicOptions, setTopicOptions] = useState<TopicChoiceOption[]>([]);
+  const [topicSelection, setTopicSelection] = useState<TopicSelection>({ kind: "custom" });
+  const [customTopic, setCustomTopic] = useState<string>("");
+  const [activeTopic, setActiveTopic] = useState<string>("");
 
   // Bước 2: tệp khách.
   const [isAssessing, setIsAssessing] = useState<boolean>(false);
@@ -182,6 +193,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftReviewState("idle");
     setShowQuickCheckEditor(false);
     setModeSwitchHint("");
+    setTopicOptions([]);
+    setTopicSelection({ kind: "custom" });
+    setCustomTopic("");
+    setActiveTopic("");
     setStages(createInitialStages());
   }
 
@@ -262,6 +277,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     srcId: string | null,
     pipelineMode: SuggestedMode,
     noteText?: string,
+    topicText?: string,
   ) {
     setDrafts(null);
     setReviews(null);
@@ -293,6 +309,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       },
       sourceText: src.text,
       expertNote: noteText,
+      topic: topicText || undefined,
       sourceId: srcId,
     });
 
@@ -371,15 +388,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSaveWarning(extractRes.saveWarning ?? null);
     setSourceId(extractRes.sourceId);
     setUsedModel(extractRes.model);
+    setTopicOptions(extractRes.topicOptions);
+    setTopicSelection(createDefaultTopicSelection(extractRes.topicOptions));
+    setCustomTopic("");
 
     // Dùng chế độ AI gợi ý từ bước 1; chỉ dùng luật từ khóa suggestMode làm dự phòng nếu AI không trả.
     // Không ghi đè nếu người dùng đã chủ động đổi chế độ rồi bấm Viết lại.
-    let effectivePipelineMode: SuggestedMode;
     if (modeOverridden) {
-      effectivePipelineMode = toPipelineMode(mode);
       setModeConfirmed(true);
     } else if (extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update") {
-      effectivePipelineMode = extractRes.suggestedMode;
       setMode(extractRes.suggestedMode === "campaign" ? "promo" : "news");
       setModeSuggestion({
         mode: extractRes.suggestedMode,
@@ -388,7 +405,6 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       setModeConfirmed(false);
     } else {
       const fallback = suggestMode(updatedSource.text);
-      effectivePipelineMode = fallback.mode;
       setMode(fallback.mode === "campaign" ? "promo" : "news");
       setModeSuggestion(fallback);
       setModeConfirmed(false);
@@ -411,77 +427,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       return;
     }
 
-    // Vạch RAG thực tế chạy cùng bước viết bài (Server Action bước 3), ghi rõ để không giả tiến độ.
-    setStage("retrieve_rag", {
-      status: "pending",
-      summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
-    });
-
-    // Bước 2: Xác định tệp khách (assessSegmentsAction).
-    setIsAssessing(true);
-    setStage("assess_segments", { status: "running", summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…" });
-
-    const assessRes = await assessSegmentsAction({
-      workspace,
-      facts: extractRes.facts,
-      source: { title: updatedSource.title, url: updatedSource.url },
-    });
-
-    if (run !== pipelineRun.current) return;
-    setIsAssessing(false);
-    recordTimings("step2", assessRes.timings);
-
-    if (!assessRes.ok) {
-      setAssessError(assessRes);
-      setStage("assess_segments", { status: "error", summary: assessRes.error });
-      return;
-    }
-
-    setSegmentRows(assessRes.segments);
-    setSegmentFlags(assessRes.flags);
-    setUsedModel(assessRes.model);
-
-    const decision = evaluateQuickCheckStop(extractRes.facts, assessRes.segments);
-    setStage("assess_segments", {
-      status: "done",
-      summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
-    });
-
-    // Điểm dừng 1: dừng khi có nhóm "unclear", 0 ý chính (ở trên), hoặc gợi ý chế độ quảng bá cần xác nhận.
-    const needsCampaignConfirm = !modeOverridden && effectivePipelineMode === "campaign";
-    if (decision.pause || needsCampaignConfirm) {
-      setQuickCheckState("paused");
-      if (needsCampaignConfirm && decision.pause) {
-        setQuickCheckNote(
-          `PostPilot gợi ý chế độ quảng bá, khuyến mãi và có ${decision.unclearSegmentIds.length} nhóm khách Chưa rõ. Hãy xác nhận chế độ và xem lại rồi bấm "Tiếp tục viết bài".`,
-        );
-      } else if (needsCampaignConfirm) {
-        setQuickCheckNote(
-          'PostPilot gợi ý đây là bài quảng bá, khuyến mãi. Hãy xác nhận hoặc đổi chế độ bên dưới rồi bấm "Tiếp tục viết bài".',
-        );
-      } else {
-        setQuickCheckNote(
-          `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Hãy xem lại hoặc bổ sung góp ý rồi bấm "Tiếp tục viết bài".`,
-        );
-      }
-      setShowQuickCheckEditor(true);
-      return;
-    }
-
-    setQuickCheckState("passed");
-    setQuickCheckNote("");
+    // Điểm dừng 1 (Chọn chủ đề đăng bài): luôn dừng ngay sau bước 2 (Tóm tắt ý chính)
+    // để người dùng chọn chủ đề (và xác nhận chế độ nếu cần) trước khi đánh giá nhóm khách và viết bài.
+    setQuickCheckState("paused");
+    setQuickCheckNote('Chọn chủ đề bạn muốn bài tập trung vào rồi bấm "Tiếp tục viết bài".');
     setShowQuickCheckEditor(false);
-
-    // Đủ điều kiện → chạy thẳng bước 3 (viết) rồi bước 4 (kiểm) tới Điểm dừng 2.
-    await runWriteAndReview(
-      run,
-      updatedSource,
-      extractRes.facts,
-      assessRes.segments,
-      extractRes.sourceId,
-      effectivePipelineMode,
-      expertNote?.text,
-    );
   }
 
   async function handleStartWrite() {
@@ -549,23 +499,73 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
     if (chosen.length === 0) return;
 
+    const chosenTopic = resolveSelectedTopic(topicOptions, topicSelection, customTopic);
     const run = ++pipelineRun.current;
+    setActiveTopic(chosenTopic);
     setIsPipelineBusy(true);
     setQuickCheckState("passed");
     setQuickCheckNote("");
     setShowQuickCheckEditor(false);
     try {
+      let resolvedSegments = segmentRows;
+
+      // Chạy bước đánh giá nhóm khách sau khi người dùng chọn chủ đề (nếu chưa đánh giá).
+      // Không dừng thêm vì nhóm khách "Chưa rõ"; người dùng vẫn xem/sửa được trong "Sửa tóm tắt" ở phía dưới.
+      if (resolvedSegments === null) {
+        setAssessError(null);
+        setIsAssessing(true);
+        setStage("retrieve_rag", {
+          status: "pending",
+          summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
+        });
+        setStage("assess_segments", {
+          status: "running",
+          summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…",
+        });
+
+        const assessRes = await assessSegmentsAction({
+          workspace,
+          facts: chosen,
+          source: { title: source.title, url: source.url },
+        });
+
+        if (run !== pipelineRun.current) return;
+        setIsAssessing(false);
+        recordTimings("step2", assessRes.timings);
+
+        if (!assessRes.ok) {
+          setAssessError(assessRes);
+          setStage("assess_segments", { status: "error", summary: assessRes.error });
+          setShowQuickCheckEditor(true);
+          return;
+        }
+
+        resolvedSegments = assessRes.segments;
+        setSegmentRows(assessRes.segments);
+        setSegmentFlags(assessRes.flags);
+        setUsedModel(assessRes.model);
+        const decision = evaluateQuickCheckStop(chosen, assessRes.segments);
+        setStage("assess_segments", {
+          status: "done",
+          summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
+        });
+      }
+
       await runWriteAndReview(
         run,
         source,
         chosen,
-        segmentRows ?? [],
+        resolvedSegments,
         sourceId,
         toPipelineMode(mode),
         expertNote?.text,
+        chosenTopic,
       );
     } finally {
-      if (run === pipelineRun.current) setIsPipelineBusy(false);
+      if (run === pipelineRun.current) {
+        setIsAssessing(false);
+        setIsPipelineBusy(false);
+      }
     }
   }
 
@@ -655,15 +655,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
-  const isAtStop1 = (showQuickCheckEditor || !!extractError || !!assessError) && !!source;
+  const isChoosingTopic = quickCheckState === "paused" && !!facts && facts.length > 0;
+  const showDetailsEditor =
+    showQuickCheckEditor || !!extractError || !!assessError || (quickCheckState === "paused" && facts?.length === 0);
+  const isAtStop1 = (isChoosingTopic || showDetailsEditor) && !!source;
   const isAtStop2 = draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
-
-  const quickCheckInstruction =
-    facts && facts.length === 0
-      ? "Chưa rút được ý nào từ bài gốc. Hãy sửa lại nội dung nguồn hoặc tự soạn tay."
-      : quickCheckState === "paused" && quickCheckNote
-        ? quickCheckNote
-        : "Xem lại ý chính và nhóm khách bạn muốn dùng, rồi bấm Tiếp tục viết bài.";
 
   return (
     <div className="flex flex-col gap-4">
@@ -808,87 +804,61 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </p>
       )}
 
-      {/* Điểm dừng 1 (Kiểm tra nhanh): luôn hiện dòng gợi ý chế độ, một câu nói rõ cần làm gì, một nút chính. */}
+      {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ngay sau bước 2 (Tóm tắt ý chính), kèm gợi ý chế độ gọn. */}
       {isAtStop1 && (
-        <section aria-label="Kiểm tra nhanh" className="flex flex-col gap-4">
-          <div>
-            <h2 className="text-section font-semibold text-foreground">Kiểm tra nhanh</h2>
-            <p className="mt-1 text-body text-muted-foreground">{quickCheckInstruction}</p>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-body text-foreground">
-                {mode === "promo"
-                  ? "PostPilot hiểu đây là bài quảng bá, khuyến mãi. Đúng không?"
-                  : "PostPilot hiểu đây là tin cập nhật cần giữ đúng theo bài gốc. Đúng không?"}
-              </p>
-              {modeSuggestion?.reason && !modeOverridden && (
-                <p className="mt-0.5 text-caption text-muted-foreground">{modeSuggestion.reason}</p>
-              )}
-              {modeConfirmed && (
-                <p className="mt-0.5 text-caption font-semibold text-state-ok">
-                  Đã xác nhận: {mode === "promo" ? "Bài quảng bá, khuyến mãi" : "Tin cập nhật theo bài gốc"}.
-                </p>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                onClick={() => setModeConfirmed(true)}
-                disabled={isPipelineBusy}
-              >
-                Đúng
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => handleSwitchMode(mode === "promo" ? "news" : "promo")}
-                disabled={isPipelineBusy}
-              >
-                {mode === "promo" ? "Đổi sang tin cập nhật" : "Đổi sang quảng bá, khuyến mãi"}
-              </Button>
-            </div>
-          </div>
-
-          <FactsReview
-            facts={facts}
-            flags={factFlags}
-            selected={selectedFacts}
-            onToggle={handleToggleFact}
-            isLoading={isExtracting}
-            error={extractError}
-            onRetry={handleStartWrite}
-            manualDraft={manualDraft}
-            onManualDraftChange={setManualDraft}
-            showManual={showManual}
-            onShowManual={() => setShowManual(true)}
-          />
-
-          {facts && facts.length > 0 && (
-            <SegmentsReview
-              rows={segmentRows}
-              flags={segmentFlags}
-              isLoading={isAssessing}
-              error={assessError}
-              canAssess={selectedFacts.size > 0 && !isPipelineBusy}
-              onAssess={handleRetryAssess}
-              onChangeStatus={handleChangeSegmentStatus}
-              expertDraft={expertDraft}
-              onExpertDraftChange={setExpertDraft}
-              expertNote={expertNote}
-              onSaveExpertNote={handleSaveExpertNote}
+        <section aria-label="Chọn chủ đề đăng bài" className="flex flex-col gap-4">
+          {facts && facts.length > 0 && (isChoosingTopic || showQuickCheckEditor) && (
+            <TopicChoice
+              options={topicOptions}
+              selection={topicSelection}
+              customTopic={customTopic}
+              onSelect={setTopicSelection}
+              onCustomTopicChange={setCustomTopic}
+              mode={mode}
+              modeReason={modeSuggestion?.reason}
+              modeConfirmed={modeConfirmed}
+              modeOverridden={modeOverridden}
+              onConfirmMode={() => setModeConfirmed(true)}
+              onSwitchMode={handleSwitchMode}
+              onContinue={handleContinueWriteFromQuickCheck}
+              continueDisabled={!canContinueQuickCheck}
+              continueLabel={drafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+              busy={isPipelineBusy}
             />
           )}
 
-          {facts && facts.length > 0 && (
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={handleContinueWriteFromQuickCheck}
-              disabled={!canContinueQuickCheck}
-            >
-              {drafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
-            </Button>
+          {showDetailsEditor && (
+            <>
+              <FactsReview
+                facts={facts}
+                flags={factFlags}
+                selected={selectedFacts}
+                onToggle={handleToggleFact}
+                isLoading={isExtracting}
+                error={extractError}
+                onRetry={handleStartWrite}
+                manualDraft={manualDraft}
+                onManualDraftChange={setManualDraft}
+                showManual={showManual}
+                onShowManual={() => setShowManual(true)}
+              />
+
+              {facts && facts.length > 0 && (
+                <SegmentsReview
+                  rows={segmentRows}
+                  flags={segmentFlags}
+                  isLoading={isAssessing}
+                  error={assessError}
+                  canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                  onAssess={handleRetryAssess}
+                  onChangeStatus={handleChangeSegmentStatus}
+                  expertDraft={expertDraft}
+                  onExpertDraftChange={setExpertDraft}
+                  expertNote={expertNote}
+                  onSaveExpertNote={handleSaveExpertNote}
+                />
+              )}
+            </>
           )}
         </section>
       )}
@@ -948,6 +918,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             model={usedModel}
             reviewModel={reviewModel}
             reviewUsedFallback={reviewUsedFallback}
+            topic={activeTopic}
           />
         </div>
       )}

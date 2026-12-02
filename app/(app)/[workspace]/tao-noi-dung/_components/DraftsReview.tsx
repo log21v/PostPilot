@@ -46,6 +46,7 @@ export interface DraftsReviewProps {
   model?: string;
   reviewModel?: string;
   reviewUsedFallback?: boolean;
+  topic?: string;
 }
 
 function DraftCard({
@@ -58,6 +59,7 @@ function DraftCard({
   model,
   reviewModel,
   reviewUsedFallback,
+  topic,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -68,6 +70,7 @@ function DraftCard({
   model: string;
   reviewModel: string;
   reviewUsedFallback: boolean;
+  topic: string;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
@@ -108,6 +111,7 @@ function DraftCard({
         model={model}
         reviewModel={reviewModel}
         reviewUsedFallback={reviewUsedFallback}
+        topic={topic}
       />
     </article>
   );
@@ -133,6 +137,7 @@ export function DraftsReview({
   model = "",
   reviewModel = "",
   reviewUsedFallback = false,
+  topic = "",
 }: DraftsReviewProps) {
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
@@ -198,6 +203,7 @@ export function DraftsReview({
             model={model}
             reviewModel={reviewModel}
             reviewUsedFallback={reviewUsedFallback}
+            topic={topic}
           />
         ))}
       </div>
@@ -220,6 +226,7 @@ export function DraftsReview({
                 model={model}
                 reviewModel={reviewModel}
                 reviewUsedFallback={reviewUsedFallback}
+                topic={topic}
               />
             ))}
           </div>

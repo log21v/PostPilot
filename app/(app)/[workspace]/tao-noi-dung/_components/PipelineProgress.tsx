@@ -282,12 +282,12 @@ export function PipelineProgress({
           {quickCheckState === "paused" && !hasExplicitPausedStage && (
             <li className="flex items-center gap-2 py-0.5 text-caption">
               <StageStatusGlyph status="paused" />
-              <span className="font-semibold text-state-waiting">Tạm dừng: kiểm tra nhanh</span>
+              <span className="font-semibold text-state-waiting">Tạm dừng: chọn chủ đề</span>
               <StageInfoButton
-                label="Tạm dừng: kiểm tra nhanh"
+                label="Tạm dừng: chọn chủ đề"
                 description={
                   quickCheckNote ||
-                  "PostPilot tạm dừng để bạn xem lại ý chính và nhóm khách trước khi viết tiếp."
+                  "PostPilot tạm dừng để bạn chọn chủ đề đăng bài trước khi viết tiếp."
                 }
               />
             </li>
