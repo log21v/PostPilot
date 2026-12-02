@@ -44,6 +44,8 @@ export interface DraftsReviewProps {
   knowledgeUsed?: readonly KnowledgeReference[];
   knowledgeSource?: "demo";
   model?: string;
+  reviewModel?: string;
+  reviewUsedFallback?: boolean;
 }
 
 function DraftCard({
@@ -54,6 +56,8 @@ function DraftCard({
   knowledgeUsed,
   knowledgeSource,
   model,
+  reviewModel,
+  reviewUsedFallback,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -62,6 +66,8 @@ function DraftCard({
   knowledgeUsed: readonly KnowledgeReference[];
   knowledgeSource: "demo";
   model: string;
+  reviewModel: string;
+  reviewUsedFallback: boolean;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
@@ -100,6 +106,8 @@ function DraftCard({
         knowledgeSource={knowledgeSource}
         review={review}
         model={model}
+        reviewModel={reviewModel}
+        reviewUsedFallback={reviewUsedFallback}
       />
     </article>
   );
@@ -123,6 +131,8 @@ export function DraftsReview({
   knowledgeUsed = [],
   knowledgeSource = "demo",
   model = "",
+  reviewModel = "",
+  reviewUsedFallback = false,
 }: DraftsReviewProps) {
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
@@ -186,6 +196,8 @@ export function DraftsReview({
             knowledgeUsed={knowledgeUsed}
             knowledgeSource={knowledgeSource}
             model={model}
+            reviewModel={reviewModel}
+            reviewUsedFallback={reviewUsedFallback}
           />
         ))}
       </div>
@@ -206,6 +218,8 @@ export function DraftsReview({
                 knowledgeUsed={knowledgeUsed}
                 knowledgeSource={knowledgeSource}
                 model={model}
+                reviewModel={reviewModel}
+                reviewUsedFallback={reviewUsedFallback}
               />
             ))}
           </div>

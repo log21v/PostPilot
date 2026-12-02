@@ -15,6 +15,8 @@ export interface DraftReportProps {
   knowledgeSource: "demo";
   review?: DraftReview;
   model: string;
+  reviewModel?: string;
+  reviewUsedFallback?: boolean;
 }
 
 const DOC_TYPE_LABELS: Record<KnowledgeReference["doc_type"], string> = {
@@ -39,6 +41,8 @@ export function DraftReport({
   knowledgeSource,
   review,
   model,
+  reviewModel = "",
+  reviewUsedFallback = false,
 }: DraftReportProps) {
   const [expanded, setExpanded] = useState(false);
   const factMap = new Map(facts.map((f) => [f.id, f]));
@@ -53,6 +57,7 @@ export function DraftReport({
     factCount: draft.fact_ids_used.length,
     knowledgeCount: knowledgeUsed.length,
     review,
+    reviewUsedFallback,
   });
 
   return (
@@ -162,9 +167,19 @@ export function DraftReport({
             )}
           </div>
 
-          <div className="border-t border-border pt-2 text-muted-foreground">
-            <span className="font-semibold text-foreground">Model đã dùng: </span>
-            <span>{model || "Chưa rõ"}</span>
+          <div className="flex flex-col gap-1 border-t border-border pt-2 text-muted-foreground">
+            <p>
+              <span className="font-semibold text-foreground">Model viết: </span>
+              <span>{model || "Chưa rõ"}</span>
+            </p>
+            <p>
+              <span className="font-semibold text-foreground">Model kiểm tra: </span>
+              <span>
+                {reviewModel
+                  ? `${reviewModel}${reviewUsedFallback ? " (dự phòng)" : ""}`
+                  : "Chưa rõ"}
+              </span>
+            </p>
           </div>
         </div>
       )}
