@@ -625,7 +625,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Còn lại (mục 4): sau khi Long gộp + deploy, chạy trên Vercel bằng đoạn ngắn và cả bài Smart+ dài (link newsroom), ghi bảng thời gian.
 
 ## MT-P2 — Model rà soát Hydrogen + dự phòng Flash (D47) — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/mt-p2-model-ra-soat` · PR: (điền khi mở)
+- Người giao: Thùy · Nhánh: `feat/mt-p2-model-ra-soat` · PR: #34
 - Theo GIAO_VIEC_THUY phiên bản: 2.5 (Việc MT-P2)
 - Trạng thái: **Xong phần code + gọi thử**, chờ Long gộp. Mục 3 (đọc ảnh) mới làm phần hàm dùng chung, **chưa** làm schema vùng ảnh (cần thống nhất với Ngân trước, D35).
 - Đã làm:
