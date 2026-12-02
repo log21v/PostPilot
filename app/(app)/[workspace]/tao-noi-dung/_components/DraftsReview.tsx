@@ -1,5 +1,6 @@
 "use client";
-// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: hiện 2 thẻ bài (Facebook, Instagram) và 1 nút lớn "Gửi duyệt".
+// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (khi > 1 kênh) + thẻ bản nháp + báo cáo cách làm.
+import { useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Notice } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
@@ -11,6 +12,11 @@ import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { KnowledgeReference } from "../actions";
 import { DraftReport } from "./DraftReport";
 import { summarizeDraftStatus } from "./draftSummary";
+import {
+  buildDraftPlatformTabs,
+  resolveActivePlatformTab,
+  shouldShowPlatformTabs,
+} from "./draftTabsLogic";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -39,6 +45,8 @@ export interface DraftsReviewProps {
   showManual: boolean;
   submittedForApproval: boolean;
   onSubmitForApproval: () => void;
+  /** Ẩn khối nút Gửi duyệt bên trong khi bố cục 2 khung đã ghim nút ở đáy khung phải. */
+  hideSubmitFooter?: boolean;
   /** MT-P1: dữ liệu cho Báo cáo cách làm bài dưới mỗi bản nháp. */
   facts?: readonly Fact[];
   knowledgeUsed?: readonly KnowledgeReference[];
@@ -131,6 +139,7 @@ export function DraftsReview({
   showManual,
   submittedForApproval,
   onSubmitForApproval,
+  hideSubmitFooter = false,
   facts = [],
   knowledgeUsed = [],
   knowledgeSource = "demo",
@@ -139,6 +148,8 @@ export function DraftsReview({
   reviewUsedFallback = false,
   topic = "",
 }: DraftsReviewProps) {
+  const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
+
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
@@ -167,16 +178,15 @@ export function DraftsReview({
 
   if (!drafts || drafts.length === 0) return null;
 
-  const socialDrafts = drafts.filter((d) => d.channel === "facebook" || d.channel === "instagram");
-  const primaryDrafts = socialDrafts.length > 0 ? socialDrafts : drafts;
-  const extraDrafts = socialDrafts.length > 0
-    ? drafts.filter((d) => d.channel !== "facebook" && d.channel !== "instagram")
-    : [];
-
+  const tabs = buildDraftPlatformTabs(drafts, reviews);
+  const showTabs = shouldShowPlatformTabs(tabs);
+  const activeChannel = resolveActivePlatformTab(tabs, selectedChannel);
+  const activeTab = tabs.find((t) => t.channel === activeChannel) ?? tabs[0];
+  const visibleDrafts = activeTab ? activeTab.drafts : drafts;
   const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
 
   return (
-    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-5">
+    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-4">
       {!isChecking && reviewError && (
         <div className="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
           <Notice tone="action" title="Chưa kiểm tra được bản nháp" description={reviewError.error} />
@@ -190,8 +200,51 @@ export function DraftsReview({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {primaryDrafts.map((d) => (
+      {showTabs && (
+        <div
+          role="tablist"
+          aria-label="Chọn nền tảng xem bản nháp"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {tabs.map((tab) => {
+            const isActive = tab.channel === activeTab?.channel;
+            const statusPillClass = isActive
+              ? "bg-surface/20 text-primary-foreground"
+              : tab.status.tone === "ok"
+                ? "bg-state-ok-bg text-state-ok"
+                : tab.status.tone === "action"
+                  ? "bg-state-action-bg text-state-action"
+                  : tab.status.tone === "waiting"
+                    ? "bg-state-waiting-bg text-state-waiting"
+                    : "bg-state-draft-bg text-state-draft";
+
+            return (
+              <button
+                key={tab.channel}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setSelectedChannel(tab.channel)}
+                className={[
+                  "inline-flex min-h-[2.75rem] cursor-pointer items-center gap-2 rounded-control border px-3.5 py-1.5 text-caption font-semibold transition-colors",
+                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  isActive
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
+                ].join(" ")}
+              >
+                <span>{tab.label}</span>
+                <span className={["rounded-full px-2 py-0.5 text-xs font-semibold", statusPillClass].join(" ")}>
+                  {tab.status.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      <div role="tabpanel" className="flex flex-col gap-4">
+        {visibleDrafts.map((d) => (
           <DraftCard
             key={refOf(d)}
             draft={d}
@@ -208,56 +261,33 @@ export function DraftsReview({
         ))}
       </div>
 
-      {extraDrafts.length > 0 && (
-        <details className="rounded-card border border-border bg-surface px-5 py-3">
-          <summary className="flex min-h-[3.25rem] cursor-pointer items-center justify-between gap-2 text-body font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            <span>Xem thêm {extraDrafts.length} bản gửi riêng</span>
-          </summary>
-          <div className="mt-4 grid grid-cols-1 gap-4 border-t border-border pt-4 lg:grid-cols-2">
-            {extraDrafts.map((d) => (
-              <DraftCard
-                key={refOf(d)}
-                draft={d}
-                review={reviewByRef.get(refOf(d))}
-                segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
-                facts={facts}
-                knowledgeUsed={knowledgeUsed}
-                knowledgeSource={knowledgeSource}
-                model={model}
-                reviewModel={reviewModel}
-                reviewUsedFallback={reviewUsedFallback}
-                topic={topic}
-              />
-            ))}
-          </div>
-        </details>
+      {!hideSubmitFooter && (
+        <div className="flex flex-col gap-3">
+          <Button variant="primary" fullWidth onClick={onSubmitForApproval} disabled={!canSubmit}>
+            {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+          </Button>
+
+          {!isChecking && reviews && blockingCount > 0 && (
+            <p role="status" className="text-caption text-state-action">
+              Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
+            </p>
+          )}
+
+          {submittedForApproval && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-state-ok-bg px-4 py-3 text-caption font-semibold text-state-ok">
+              <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
+              {workspace && (
+                <Link
+                  href={`/${workspace}/duyet`}
+                  className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Mở mục Chờ duyệt
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
       )}
-
-      <div className="flex flex-col gap-3">
-        <Button variant="primary" fullWidth onClick={onSubmitForApproval} disabled={!canSubmit}>
-          {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
-        </Button>
-
-        {!isChecking && reviews && blockingCount > 0 && (
-          <p role="status" className="text-caption text-state-action">
-            Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
-          </p>
-        )}
-
-        {submittedForApproval && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-state-ok-bg px-4 py-3 text-caption font-semibold text-state-ok">
-            <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
-            {workspace && (
-              <Link
-                href={`/${workspace}/duyet`}
-                className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Mở mục Chờ duyệt
-              </Link>
-            )}
-          </div>
-        )}
-      </div>
     </section>
   );
 }

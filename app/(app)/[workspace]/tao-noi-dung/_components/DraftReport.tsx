@@ -84,6 +84,13 @@ export function DraftReport({
 
       {expanded && (
         <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4 text-caption text-foreground">
+          {topic.trim() && (
+            <div>
+              <p className="font-semibold text-foreground">Chủ đề đã chọn</p>
+              <p className="mt-1 whitespace-pre-line text-foreground">{topic.trim()}</p>
+            </div>
+          )}
+
           <div>
             <p className="font-semibold text-foreground">Kết quả kiểm tra chi tiết</p>
             {!review ? (

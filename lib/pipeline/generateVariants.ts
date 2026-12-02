@@ -17,9 +17,9 @@ import { CHANNELS, slotRef, type Channel, type VariantMatrix, type VariantSlot }
 export const PLACEHOLDERS = ["[Tên khách]", "[Tên app]"] as const;
 
 /** Giới hạn độ dài chủ đề người dùng chọn/nhập ở điểm dừng 1 (MT-P1). */
-export const MAX_TOPIC_LENGTH = 200;
+export const MAX_TOPIC_LENGTH = 1000;
 
-/** Làm sạch chủ đề: bỏ ký tự điều khiển, gộp khoảng trắng, cắt tối đa 200 ký tự. */
+/** Làm sạch chủ đề: bỏ ký tự điều khiển, gộp khoảng trắng, cắt tối đa 1.000 ký tự. */
 export function sanitizeTopic(raw: unknown): string {
   if (typeof raw !== "string") return "";
   return raw

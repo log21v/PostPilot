@@ -1,8 +1,9 @@
 "use client";
-// MT-P1 (D45, D46, D48): 1 nút "Viết bài" + thanh tiến độ 9 giai đoạn thật + 2 điểm dừng + Báo cáo cách làm bài.
-import { useRef, useState } from "react";
+// MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Button, Card, Field, Notice } from "@/components/ui";
+import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
@@ -13,7 +14,7 @@ import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants"
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
-import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
+import type { DemoCreateFlow } from "../../_demo/data";
 import {
   assessSegmentsAction,
   extractFactsAction,
@@ -22,6 +23,14 @@ import {
   reviewDraftsAction,
   type KnowledgeReference,
 } from "../actions";
+import { ChannelListBox } from "./ChannelListBox";
+import {
+  DEFAULT_CHANNEL_SELECTION,
+  getSelectedChannelKeys,
+  toggleChannelSelection,
+  type ChannelKey,
+  type ChannelSelection,
+} from "./channelListBoxLogic";
 import { DraftsReview } from "./DraftsReview";
 import { FactsReview } from "./FactsReview";
 import { PipelineProgress } from "./PipelineProgress";
@@ -34,20 +43,17 @@ import {
   type PipelineStageId,
 } from "./pipelineState";
 import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
-import { suggestMode, type ModeSuggestion, type SuggestedMode } from "./suggestMode";
+import { suggestMode, type SuggestedMode } from "./suggestMode";
 import { TopicChoice } from "./TopicChoice";
 import {
   createDefaultTopicSelection,
+  resolveSelectedMode,
   resolveSelectedTopic,
   type TopicChoiceOption,
   type TopicSelection,
 } from "./topicChoiceLogic";
 
 const CURRENT_EDITOR = "Bạn";
-
-function toPipelineMode(mode: CreateMode): SuggestedMode {
-  return mode === "promo" ? "campaign" : "update";
-}
 
 interface SourceDraft {
   title: string;
@@ -75,6 +81,45 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
   };
 }
 
+function ImagePlaceholderIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4.5 w-4.5 shrink-0"
+    >
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <circle cx="7.5" cy="8.5" r="1.2" />
+      <path d="m17 13-3.8-3.8a1 1 0 0 0-1.4 0L6 15" />
+    </svg>
+  );
+}
+
+function ChevronDownIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={[
+        "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+        open ? "rotate-180" : "",
+      ].join(" ")}
+    >
+      <path d="m5 7.5 5 5 5-5" />
+    </svg>
+  );
+}
+
 interface CreateContentFlowProps {
   data: DemoCreateFlow;
 }
@@ -83,17 +128,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
 
-  const [mode, setMode] = useState<CreateMode>(data.defaultMode);
-  const [modeSuggestion, setModeSuggestion] = useState<ModeSuggestion | null>(null);
-  const [modeConfirmed, setModeConfirmed] = useState<boolean>(false);
-  const [modeOverridden, setModeOverridden] = useState<boolean>(false);
-  const [modeSwitchHint, setModeSwitchHint] = useState<string>("");
+  const [aiSuggestedMode, setAiSuggestedMode] = useState<SuggestedMode>("update");
+  const [activeMode, setActiveMode] = useState<SuggestedMode>("update");
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
-  const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean; email: boolean }>({
-    facebook: true,
-    instagram: true,
-    email: false,
-  });
+  const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
 
   // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng.
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -101,14 +139,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">("idle");
   const [quickCheckNote, setQuickCheckNote] = useState<string>("");
   const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
-  const [showQuickCheckEditor, setShowQuickCheckEditor] = useState<boolean>(false);
+  const [showSummaryDrawer, setShowSummaryDrawer] = useState<boolean>(false);
 
   // Dữ liệu nguồn + fallback khi tải link lỗi.
   const [source, setSource] = useState<SourceDraft | null>(null);
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
 
-  // Bước 1: dữ kiện + phương án chủ đề AI gợi ý.
+  // Bước 1: dữ kiện + phương án chủ đề AI gợi ý (mỗi phương án mang kèm mode).
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
@@ -150,13 +188,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
-  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước, hiện một dòng nhỏ để người chạy chụp lại. */
+  const rightPaneRef = useRef<HTMLDivElement | null>(null);
+
+  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước. */
   const [timings, setTimings] = useState<StepTiming[]>([]);
   function recordTimings(step: StepName, list: StepTiming[] | undefined) {
     setTimings((prev) => [...prev.filter((t) => t.step !== step), ...(list ?? [])]);
   }
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
   const savedVariantIds = useRef<string[] | null>(null);
+
+  // Màn hẹp (dưới lg): tự cuộn tới khung kết quả khi có bản nháp mới.
+  useEffect(() => {
+    if (!drafts || drafts.length === 0) return;
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [drafts]);
 
   function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
     setStages((prev) => updateStage(prev, id, patch));
@@ -191,21 +239,18 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setQuickCheckState("idle");
     setQuickCheckNote("");
     setDraftReviewState("idle");
-    setShowQuickCheckEditor(false);
-    setModeSwitchHint("");
+    setShowSummaryDrawer(false);
     setTopicOptions([]);
     setTopicSelection({ kind: "custom" });
     setCustomTopic("");
     setActiveTopic("");
+    setAiSuggestedMode("update");
+    setActiveMode("update");
     setStages(createInitialStages());
   }
 
-  function selectedChannels(): ("facebook" | "instagram" | "email")[] {
-    return (["facebook", "instagram", "email"] as const).filter((c) => channels[c]);
-  }
-
-  function handleToggleChannel(key: "facebook" | "instagram" | "email") {
-    setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
+  function handleToggleChannel(key: ChannelKey) {
+    setChannels((prev) => toggleChannelSelection(prev, key));
   }
 
   async function runReviewStep(
@@ -300,7 +345,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       mode: pipelineMode,
       facts: chosen,
       segments,
-      channels: selectedChannels(),
+      channels: getSelectedChannelKeys(channels),
       source: {
         title: src.title,
         publisher: src.publisher,
@@ -353,7 +398,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function executeFromSource(run: number, resolvedSource: SourceDraft) {
     setSource(resolvedSource);
 
-    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — gộp luôn gợi ý chế độ của AI.
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề và chế độ của từng phương án.
     setIsExtracting(true);
     setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
 
@@ -370,6 +415,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (!extractRes.ok) {
       setExtractError(extractRes);
+      setShowSummaryDrawer(true);
       setStage("extract_facts", { status: "error", summary: extractRes.error });
       return;
     }
@@ -392,23 +438,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setTopicSelection(createDefaultTopicSelection(extractRes.topicOptions));
     setCustomTopic("");
 
-    // Dùng chế độ AI gợi ý từ bước 1; chỉ dùng luật từ khóa suggestMode làm dự phòng nếu AI không trả.
-    // Không ghi đè nếu người dùng đã chủ động đổi chế độ rồi bấm Viết lại.
-    if (modeOverridden) {
-      setModeConfirmed(true);
-    } else if (extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update") {
-      setMode(extractRes.suggestedMode === "campaign" ? "promo" : "news");
-      setModeSuggestion({
-        mode: extractRes.suggestedMode,
-        reason: extractRes.modeReason?.trim() || "",
-      });
-      setModeConfirmed(false);
-    } else {
-      const fallback = suggestMode(updatedSource.text);
-      setMode(fallback.mode === "campaign" ? "promo" : "news");
-      setModeSuggestion(fallback);
-      setModeConfirmed(false);
-    }
+    const resolvedAiMode: SuggestedMode =
+      extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update"
+        ? extractRes.suggestedMode
+        : suggestMode(updatedSource.text).mode;
+    setAiSuggestedMode(resolvedAiMode);
 
     setStage("extract_facts", {
       status: "done",
@@ -418,20 +452,18 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           : "Không rút được ý chính nào từ nội dung nguồn.",
     });
 
-    // Kiểm tra điểm dừng 1 nếu không rút được ý nào.
     if (extractRes.facts.length === 0) {
       setQuickCheckState("paused");
       setQuickCheckNote("Không rút được ý chính nào từ bài gốc. Hãy kiểm tra lại nguồn hoặc tự soạn tay.");
-      setShowQuickCheckEditor(true);
+      setShowSummaryDrawer(true);
       setStage("assess_segments", { status: "paused", summary: "Chờ có ít nhất 1 ý chính để phân nhóm khách." });
       return;
     }
 
-    // Điểm dừng 1 (Chọn chủ đề đăng bài): luôn dừng ngay sau bước 2 (Tóm tắt ý chính)
-    // để người dùng chọn chủ đề (và xác nhận chế độ nếu cần) trước khi đánh giá nhóm khách và viết bài.
+    // Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở khung trái ngay sau bước 2 (Tóm tắt ý chính).
     setQuickCheckState("paused");
-    setQuickCheckNote('Chọn chủ đề bạn muốn bài tập trung vào rồi bấm "Tiếp tục viết bài".');
-    setShowQuickCheckEditor(false);
+    setQuickCheckNote('Chọn chủ đề ở khung bên trái rồi bấm "Tiếp tục viết bài".');
+    setShowSummaryDrawer(false);
   }
 
   async function handleStartWrite() {
@@ -500,17 +532,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     if (chosen.length === 0) return;
 
     const chosenTopic = resolveSelectedTopic(topicOptions, topicSelection, customTopic);
+    const chosenMode = resolveSelectedMode(topicOptions, topicSelection, customTopic, aiSuggestedMode);
     const run = ++pipelineRun.current;
     setActiveTopic(chosenTopic);
+    setActiveMode(chosenMode);
     setIsPipelineBusy(true);
     setQuickCheckState("passed");
     setQuickCheckNote("");
-    setShowQuickCheckEditor(false);
+    setShowSummaryDrawer(false);
     try {
       let resolvedSegments = segmentRows;
 
-      // Chạy bước đánh giá nhóm khách sau khi người dùng chọn chủ đề (nếu chưa đánh giá).
-      // Không dừng thêm vì nhóm khách "Chưa rõ"; người dùng vẫn xem/sửa được trong "Sửa tóm tắt" ở phía dưới.
       if (resolvedSegments === null) {
         setAssessError(null);
         setIsAssessing(true);
@@ -536,7 +568,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         if (!assessRes.ok) {
           setAssessError(assessRes);
           setStage("assess_segments", { status: "error", summary: assessRes.error });
-          setShowQuickCheckEditor(true);
+          setShowSummaryDrawer(true);
           return;
         }
 
@@ -557,7 +589,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         chosen,
         resolvedSegments,
         sourceId,
-        toPipelineMode(mode),
+        chosenMode,
         expertNote?.text,
         chosenTopic,
       );
@@ -614,7 +646,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
     try {
-      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current, toPipelineMode(mode));
+      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current, activeMode);
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -642,252 +674,168 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
-  function handleSwitchMode(nextMode: CreateMode) {
-    setMode(nextMode);
-    setModeOverridden(true);
-    setModeConfirmed(true);
-    if (drafts && drafts.length > 0) {
-      const label = nextMode === "promo" ? "bài quảng bá, khuyến mãi" : "tin cập nhật theo bài gốc";
-      setModeSwitchHint(`Đã đổi sang ${label}. Bấm "Viết lại" ở phía trên để tạo bản nháp theo chế độ mới.`);
-    } else {
-      setModeSwitchHint("");
-    }
+  function handleToggleSummaryDrawer() {
+    setShowSummaryDrawer((prev) => {
+      const next = !prev;
+      if (next && typeof window !== "undefined" && window.innerWidth < 1024) {
+        rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return next;
+    });
   }
 
+  const selectedChannelList = getSelectedChannelKeys(channels);
   const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
   const isChoosingTopic = quickCheckState === "paused" && !!facts && facts.length > 0;
-  const showDetailsEditor =
-    showQuickCheckEditor || !!extractError || !!assessError || (quickCheckState === "paused" && facts?.length === 0);
-  const isAtStop1 = (isChoosingTopic || showDetailsEditor) && !!source;
-  const isAtStop2 = draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
+  const showTopicChoice = !!source && !!facts && facts.length > 0 && (isChoosingTopic || showSummaryDrawer);
+  const hasSummarySection = !!facts || !!extractError || !!assessError;
+  const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
+  const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
+  const hasDrafts = !!drafts && drafts.length > 0;
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card title="Nhập bài gốc và chọn kênh">
+    <div
+      data-full-bleed-workspace=""
+      className="flex flex-col lg:grid lg:h-[calc(100vh-4.0625rem)] lg:grid-cols-[minmax(22rem,42%)_1fr] lg:overflow-hidden"
+    >
+      {/* KHUNG TRÁI: Đầu vào và thao tác chính */}
+      <section
+        aria-label="Thiết lập bài viết"
+        className="flex flex-col gap-4 border-b border-border bg-surface p-4 sm:p-5 lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r"
+      >
+        <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-3">
+          <h1 className="text-section font-semibold text-foreground">Tạo bài mới</h1>
+          <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
+        </header>
+
+        <ChannelListBox
+          selection={channels}
+          onToggle={handleToggleChannel}
+          disabled={isPipelineBusy}
+        />
+
         <div>
           <Field
             id="source-input"
             as="textarea"
-            label="Link bài gốc hoặc nội dung muốn viết bài"
-            hint="Dán link bài viết công khai hoặc dán trực tiếp đoạn nội dung chính. PostPilot sẽ tự nhận diện chế độ viết phù hợp."
+            label="Link bài gốc hoặc nội dung"
+            hint="Dán link bài viết công khai hoặc dán trực tiếp nội dung chính."
             textareaProps={{
-              rows: 4,
+              rows: 5,
               value: sourceText,
               placeholder: data.sourcePlaceholder,
-              onChange: (event) => {
-                setSourceText(event.target.value);
-                setModeOverridden(false);
-                setModeSwitchHint("");
-              },
+              onChange: (event) => setSourceText(event.target.value),
             }}
           />
         </div>
 
-        <div className="mt-4">
-          <p className="text-body font-semibold text-foreground">Chọn kênh sẽ đăng</p>
-          <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <label
-              htmlFor="channel-facebook"
-              className={[
-                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
-                channels.facebook
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground",
-              ].join(" ")}
+        {/* Mục Ảnh: chưa có xử lý ảnh trong luồng (MT-P3), vô hiệu hóa rõ ràng */}
+        <div className="flex flex-col gap-1.5">
+          <span className="text-caption font-semibold text-foreground">Ảnh</span>
+          <div className="flex items-center justify-between gap-3 rounded-control border border-dashed border-input bg-background px-3.5 py-2.5">
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="inline-flex cursor-not-allowed items-center gap-2 text-body font-medium text-muted-foreground opacity-75"
             >
-              <input
-                id="channel-facebook"
-                type="checkbox"
-                checked={channels.facebook}
-                onChange={() => handleToggleChannel("facebook")}
-                className="h-5 w-5 accent-primary"
-              />
-              <span>Facebook</span>
-            </label>
-
-            <label
-              htmlFor="channel-instagram"
-              className={[
-                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
-                channels.instagram
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground",
-              ].join(" ")}
-            >
-              <input
-                id="channel-instagram"
-                type="checkbox"
-                checked={channels.instagram}
-                onChange={() => handleToggleChannel("instagram")}
-                className="h-5 w-5 accent-primary"
-              />
-              <span>Instagram</span>
-            </label>
-
-            <label
-              htmlFor="channel-email"
-              className={[
-                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
-                channels.email
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground",
-              ].join(" ")}
-            >
-              <input
-                id="channel-email"
-                type="checkbox"
-                checked={channels.email}
-                onChange={() => handleToggleChannel("email")}
-                className="h-5 w-5 accent-primary"
-              />
-              <span>Email</span>
-            </label>
+              <ImagePlaceholderIcon />
+              <span>Thêm ảnh</span>
+            </button>
+            <span className="rounded-full bg-state-draft-bg px-2.5 py-0.5 text-xs font-semibold text-state-draft">
+              Sắp có
+            </span>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <Button
+            variant={showTopicChoice || hasDrafts ? "secondary" : "primary"}
+            onClick={handleStartWrite}
+            disabled={isPipelineBusy || !sourceText.trim() || selectedChannelList.length === 0}
+          >
+            {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
+          </Button>
+
           {facts && (
             <Button
               variant="secondary"
-              onClick={() => setShowQuickCheckEditor((prev) => !prev)}
+              onClick={handleToggleSummaryDrawer}
               disabled={isPipelineBusy}
             >
-              {showQuickCheckEditor ? "Ẩn phần sửa tóm tắt" : "Sửa tóm tắt"}
+              {showSummaryDrawer ? "Ẩn tóm tắt" : "Sửa tóm tắt"}
             </Button>
           )}
-          <Button
-            variant={isAtStop1 || isAtStop2 ? "secondary" : "primary"}
-            onClick={handleStartWrite}
-            disabled={isPipelineBusy || !sourceText.trim() || selectedChannels().length === 0}
-          >
-            {isPipelineBusy ? "Đang viết bài…" : drafts ? "Viết lại" : "Viết bài"}
-          </Button>
         </div>
-      </Card>
 
-      {hasStarted && (
-        <PipelineProgress
-          stages={stages}
-          quickCheckState={quickCheckState}
-          quickCheckNote={quickCheckNote}
-          draftReviewState={draftReviewState}
-        />
-      )}
-
-      {fetchError && (
-        <Card title="Không đọc được link">
-          <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
-          <div className="mt-4">
+        {fetchError && (
+          <div className="flex flex-col gap-3 border-t border-border pt-4">
+            <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
             <Field
               id="source-paste"
               as="textarea"
               label="Dán nội dung bài gốc"
               hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
               textareaProps={{
-                rows: 6,
+                rows: 5,
                 value: pastedText,
                 onChange: (event) => setPastedText(event.target.value),
               }}
             />
-          </div>
-          <div className="mt-4 flex justify-end">
-            <Button variant="primary" onClick={handleUsePastedText} disabled={!pastedText.trim() || isPipelineBusy}>
+            <Button
+              variant="primary"
+              fullWidth
+              onClick={handleUsePastedText}
+              disabled={!pastedText.trim() || isPipelineBusy}
+            >
               Dùng nội dung này để viết bài
             </Button>
           </div>
-        </Card>
-      )}
+        )}
 
-      {saveWarning && (
-        <p role="status" className="text-caption text-muted-foreground">
-          {saveWarning}
-        </p>
-      )}
+        {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ngay dưới form ở khung trái */}
+        {showTopicChoice && (
+          <TopicChoice
+            options={topicOptions}
+            selection={topicSelection}
+            customTopic={customTopic}
+            onSelect={setTopicSelection}
+            onCustomTopicChange={setCustomTopic}
+            onContinue={handleContinueWriteFromQuickCheck}
+            continueDisabled={!canContinueQuickCheck}
+            continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+            busy={isPipelineBusy}
+          />
+        )}
+      </section>
 
-      {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ngay sau bước 2 (Tóm tắt ý chính), kèm gợi ý chế độ gọn. */}
-      {isAtStop1 && (
-        <section aria-label="Chọn chủ đề đăng bài" className="flex flex-col gap-4">
-          {facts && facts.length > 0 && (isChoosingTopic || showQuickCheckEditor) && (
-            <TopicChoice
-              options={topicOptions}
-              selection={topicSelection}
-              customTopic={customTopic}
-              onSelect={setTopicSelection}
-              onCustomTopicChange={setCustomTopic}
-              mode={mode}
-              modeReason={modeSuggestion?.reason}
-              modeConfirmed={modeConfirmed}
-              modeOverridden={modeOverridden}
-              onConfirmMode={() => setModeConfirmed(true)}
-              onSwitchMode={handleSwitchMode}
-              onContinue={handleContinueWriteFromQuickCheck}
-              continueDisabled={!canContinueQuickCheck}
-              continueLabel={drafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
-              busy={isPipelineBusy}
+      {/* KHUNG PHẢI: Tiến độ, bản nháp theo tab, tóm tắt thu gọn và nút Gửi duyệt dính đáy */}
+      <section
+        ref={rightPaneRef}
+        aria-label="Kết quả bản nháp"
+        className="flex flex-col bg-background lg:h-full lg:overflow-hidden"
+      >
+        <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5 lg:overflow-y-auto">
+          {!hasStarted ? (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-6 py-12 text-center">
+              <p className="text-section font-semibold text-foreground">Bản nháp sẽ hiện ở đây</p>
+              <p className="mt-1.5 max-w-md text-caption text-muted-foreground">
+                Chọn kênh, dán link hoặc nội dung bài gốc ở khung bên trái rồi bấm &ldquo;Viết bài&rdquo; để bắt đầu.
+              </p>
+            </div>
+          ) : (
+            <PipelineProgress
+              stages={stages}
+              quickCheckState={quickCheckState}
+              quickCheckNote={quickCheckNote}
+              draftReviewState={draftReviewState}
             />
           )}
 
-          {showDetailsEditor && (
-            <>
-              <FactsReview
-                facts={facts}
-                flags={factFlags}
-                selected={selectedFacts}
-                onToggle={handleToggleFact}
-                isLoading={isExtracting}
-                error={extractError}
-                onRetry={handleStartWrite}
-                manualDraft={manualDraft}
-                onManualDraftChange={setManualDraft}
-                showManual={showManual}
-                onShowManual={() => setShowManual(true)}
-              />
-
-              {facts && facts.length > 0 && (
-                <SegmentsReview
-                  rows={segmentRows}
-                  flags={segmentFlags}
-                  isLoading={isAssessing}
-                  error={assessError}
-                  canAssess={selectedFacts.size > 0 && !isPipelineBusy}
-                  onAssess={handleRetryAssess}
-                  onChangeStatus={handleChangeSegmentStatus}
-                  expertDraft={expertDraft}
-                  onExpertDraftChange={setExpertDraft}
-                  expertNote={expertNote}
-                  onSaveExpertNote={handleSaveExpertNote}
-                />
-              )}
-            </>
-          )}
-        </section>
-      )}
-
-      {/* Điểm dừng 2 (Xem lại bản nháp): hai thẻ bài (Facebook, Instagram) + 1 nút lớn Gửi duyệt. */}
-      {(drafts || writeError) && (
-        <div className="flex flex-col gap-4">
-          {drafts && drafts.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="text-caption text-foreground">
-                  {mode === "promo"
-                    ? "PostPilot đang viết theo chế độ bài quảng bá, khuyến mãi."
-                    : "PostPilot hiểu đây là tin cập nhật cần giữ đúng theo bài gốc."}
-                </p>
-                {modeSwitchHint && (
-                  <p role="status" className="mt-0.5 text-caption font-semibold text-brand-dark">
-                    {modeSwitchHint}
-                  </p>
-                )}
-              </div>
-              <Button
-                variant="secondary"
-                onClick={() => handleSwitchMode(mode === "promo" ? "news" : "promo")}
-                disabled={isPipelineBusy}
-              >
-                {mode === "promo" ? "Đổi sang tin cập nhật" : "Đổi sang quảng bá, khuyến mãi"}
-              </Button>
-            </div>
+          {saveWarning && (
+            <p role="status" className="text-caption text-muted-foreground">
+              {saveWarning}
+            </p>
           )}
 
           {draftSaveWarning && (
@@ -896,38 +844,124 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             </p>
           )}
 
-          <DraftsReview
-            workspace={workspace}
-            drafts={drafts}
-            draftFlags={draftFlags}
-            matrix={matrix}
-            isWriting={isWriting}
-            writeError={writeError}
-            onRetryWrite={handleContinueWriteFromQuickCheck}
-            reviews={reviews}
-            isChecking={isChecking}
-            reviewError={reviewError}
-            onRetryReview={handleRetryReview}
-            onShowManual={() => setShowManual(true)}
-            showManual={showManual}
-            submittedForApproval={submittedForApproval}
-            onSubmitForApproval={() => setSubmittedForApproval(true)}
-            facts={facts ?? []}
-            knowledgeUsed={knowledgeUsed}
-            knowledgeSource={knowledgeSource}
-            model={usedModel}
-            reviewModel={reviewModel}
-            reviewUsedFallback={reviewUsedFallback}
-            topic={activeTopic}
-          />
-        </div>
-      )}
+          {(drafts || writeError) && (
+            <DraftsReview
+              workspace={workspace}
+              drafts={drafts}
+              draftFlags={draftFlags}
+              matrix={matrix}
+              isWriting={isWriting}
+              writeError={writeError}
+              onRetryWrite={handleContinueWriteFromQuickCheck}
+              reviews={reviews}
+              isChecking={isChecking}
+              reviewError={reviewError}
+              onRetryReview={handleRetryReview}
+              onShowManual={() => {
+                setShowManual(true);
+                setShowSummaryDrawer(true);
+              }}
+              showManual={showManual}
+              submittedForApproval={submittedForApproval}
+              onSubmitForApproval={() => setSubmittedForApproval(true)}
+              hideSubmitFooter
+              facts={facts ?? []}
+              knowledgeUsed={knowledgeUsed}
+              knowledgeSource={knowledgeSource}
+              model={usedModel}
+              reviewModel={reviewModel}
+              reviewUsedFallback={reviewUsedFallback}
+              topic={activeTopic}
+            />
+          )}
 
-      {timings.length > 0 ? (
-        <p className="text-caption text-muted-foreground" data-testid="gemini-timings">
-          Thời gian gọi Gemini: {formatTimings(timings)}
-        </p>
-      ) : null}
+          {/* Mục thu gọn "Xem tóm tắt bài gốc" (mặc định đóng, mở khi bấm hoặc bấm "Sửa tóm tắt"; không lồng thẻ) */}
+          {hasSummarySection && (
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                aria-expanded={showSummaryDrawer}
+                onClick={() => setShowSummaryDrawer((prev) => !prev)}
+                className="flex min-h-[3rem] w-full cursor-pointer items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-2.5 text-left text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <span>Xem tóm tắt bài gốc</span>
+                <ChevronDownIcon open={showSummaryDrawer} />
+              </button>
+
+              {showSummaryDrawer && (
+                <div className="flex flex-col gap-4">
+                  <FactsReview
+                    facts={facts}
+                    flags={factFlags}
+                    selected={selectedFacts}
+                    onToggle={handleToggleFact}
+                    isLoading={isExtracting}
+                    error={extractError}
+                    onRetry={handleStartWrite}
+                    manualDraft={manualDraft}
+                    onManualDraftChange={setManualDraft}
+                    showManual={showManual}
+                    onShowManual={() => setShowManual(true)}
+                  />
+
+                  {facts && facts.length > 0 && (
+                    <SegmentsReview
+                      rows={segmentRows}
+                      flags={segmentFlags}
+                      isLoading={isAssessing}
+                      error={assessError}
+                      canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                      onAssess={handleRetryAssess}
+                      onChangeStatus={handleChangeSegmentStatus}
+                      expertDraft={expertDraft}
+                      onExpertDraftChange={setExpertDraft}
+                      expertNote={expertNote}
+                      onSaveExpertNote={handleSaveExpertNote}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {timings.length > 0 && (
+            <p className="mt-auto pt-2 text-xs text-muted-foreground" data-testid="gemini-timings">
+              Thời gian gọi Gemini: {formatTimings(timings)}
+            </p>
+          )}
+        </div>
+
+        {/* Nút Gửi duyệt luôn nhìn thấy ở cuối khung phải */}
+        {hasDrafts && (
+          <div className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-surface px-4 py-3 sm:px-5">
+            <div className="flex flex-col gap-2">
+              <Button variant="primary" fullWidth onClick={() => setSubmittedForApproval(true)} disabled={!canSubmit}>
+                {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+              </Button>
+
+              {!isChecking && reviews && blockingCount > 0 && (
+                <p role="status" className="text-caption text-state-action">
+                  Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
+                </p>
+              )}
+
+              {submittedForApproval && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3.5 py-2 text-caption font-semibold text-state-ok">
+                  <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
+                  {workspace && (
+                    <Link
+                      href={`/${workspace}/duyet`}
+                      className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Mở mục Chờ duyệt
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

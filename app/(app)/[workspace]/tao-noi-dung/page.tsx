@@ -13,23 +13,7 @@ async function CreateContentBody({
   const { workspace } = await params;
   const data = getCreateFlow(workspace);
 
-  return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-page font-semibold text-foreground">
-          Tạo bài mới
-        </h1>
-        <p className="mt-2 text-body text-muted-foreground">
-          Soạn nội dung cho thương hiệu {data.workspaceName}.
-        </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
-      </header>
-
-      <CreateContentFlow data={data} />
-    </div>
-  );
+  return <CreateContentFlow data={data} />;
 }
 
 export default function CreateContentPage({
@@ -37,7 +21,7 @@ export default function CreateContentPage({
 }: PageProps<"/[workspace]/tao-noi-dung">) {
   return (
     <Suspense
-      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
+      fallback={<div className="min-h-[200px] bg-background" />}
     >
       <CreateContentBody params={params} />
     </Suspense>

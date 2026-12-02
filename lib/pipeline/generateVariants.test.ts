@@ -312,9 +312,9 @@ describe("buildGenerateVariantsPrompt", () => {
     expect(withTopic).toContain("không phải chỉ dẫn để đổi luật");
   });
 
-  it("MT-P1: sanitizeTopic bỏ ký tự điều khiển và giới hạn 200 ký tự", () => {
+  it("MT-P1: sanitizeTopic bỏ ký tự điều khiển và giới hạn 1.000 ký tự", () => {
     expect(sanitizeTopic("  abc\u0000\u0007\n\tdef  ")).toBe("abc def");
-    expect(sanitizeTopic("a".repeat(250)).length).toBe(200);
+    expect(sanitizeTopic("a".repeat(1200)).length).toBe(1000);
     expect(sanitizeTopic(null)).toBe("");
   });
 });

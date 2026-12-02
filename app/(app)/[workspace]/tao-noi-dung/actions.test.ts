@@ -52,7 +52,7 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
       suggestedMode: "campaign",
       modeReason: "Bài có ưu đãi giảm giá rõ ràng.",
       topicOptions: [
-        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn." },
+        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn.", mode: "campaign" },
         { title: "Hướng dẫn đăng ký", hint: "Nêu rõ cách đăng ký từ bài gốc." },
       ],
     } as never);
@@ -62,8 +62,8 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
       expect(r.suggestedMode).toBe("campaign");
       expect(r.modeReason).toBe("Bài có ưu đãi giảm giá rõ ràng.");
       expect(r.topicOptions).toEqual([
-        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn." },
-        { title: "Hướng dẫn đăng ký", hint: "Nêu rõ cách đăng ký từ bài gốc." },
+        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn.", mode: "campaign" },
+        { title: "Hướng dẫn đăng ký", hint: "Nêu rõ cách đăng ký từ bài gốc.", mode: "update" },
       ]);
     }
     expect(extractFacts).toHaveBeenCalledWith(

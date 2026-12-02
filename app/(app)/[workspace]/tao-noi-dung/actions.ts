@@ -71,6 +71,7 @@ export interface KnowledgeReference {
 export interface TopicOptionItem {
   title: string;
   hint: string;
+  mode?: SuggestedMode;
 }
 
 /**
@@ -256,7 +257,7 @@ const WriteInputSchema = z.object({
   source: SourceInfoSchema,
   sourceText: z.string().max(MAX_SOURCE_CHARS),
   expertNote: z.string().max(2000).optional(),
-  /** MT-P1: chủ đề người dùng chọn/nhập ở điểm dừng 1 (làm sạch & cắt 200 ký tự bằng sanitizeTopic). */
+  /** MT-P1: chủ đề người dùng chọn/nhập ở điểm dừng 1 (làm sạch & cắt 1.000 ký tự bằng sanitizeTopic). */
   topic: z.string().max(1000).optional(),
   /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
   sourceId: z.string().uuid().nullable().optional(),

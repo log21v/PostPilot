@@ -254,5 +254,17 @@ describe("buildDraftReportLines (báo cáo tối đa 3 dòng chữ thường ng�
       topic: "   ",
     });
     expect(emptyTopic.some((l) => l.startsWith("Chủ đề:"))).toBe(false);
+
+    const longTopic = "Mô tả rất chi tiết ".repeat(20);
+    const truncated = buildDraftReportLines({
+      channel: "facebook",
+      factCount: 5,
+      knowledgeCount: 0,
+      review,
+      topic: longTopic,
+    });
+    expect(truncated[0].startsWith("Chủ đề: ")).toBe(true);
+    expect(truncated[0].endsWith("…")).toBe(true);
+    expect(truncated[0].length).toBeLessThanOrEqual("Chủ đề: ".length + 90);
   });
 });
