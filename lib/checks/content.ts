@@ -4,7 +4,7 @@
 // Từ điển ở đây là bộ khởi đầu, không phải "blacklist Meta" (FIX_RULE §2.2). Code chỉ gắn cờ
 // để người duyệt xem; không tự kết luận vi phạm khi cần ngữ cảnh.
 import type { CheckFlag } from "./types";
-import { findTerms, maskValue } from "./text";
+import { findTerms, isUnaccented, maskValue } from "./text";
 
 /** Lớp 3 `claim_patterns` (CNT-07, §2.1): claim tuyệt đối, hứa kết quả, khan hiếm giả. */
 export const CLAIM_PATTERNS = [
@@ -158,12 +158,13 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
 
   // CNT-06: CTA đòi mật khẩu/OTP. Chỉ tính khi lời yêu cầu và từ mật khẩu/OTP cùng một câu,
   // để bài nói về mẹo đặt mật khẩu không bị chặn nhầm.
+  const unaccented = isUnaccented(text);
   const creds = [
     ...new Set(
       text
         .split(/[.!?\n]+/)
-        .filter((sentence) => findTerms(sentence, REQUEST_VERBS).length > 0)
-        .flatMap((sentence) => findTerms(sentence, CREDENTIAL_TERMS)),
+        .filter((sentence) => findTerms(sentence, REQUEST_VERBS, { unaccentedInput: unaccented }).length > 0)
+        .flatMap((sentence) => findTerms(sentence, CREDENTIAL_TERMS, { unaccentedInput: unaccented })),
     ),
   ];
   if (creds.length > 0) {

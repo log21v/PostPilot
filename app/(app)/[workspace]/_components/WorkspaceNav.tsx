@@ -2,11 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  DEMO_PENDING_APPROVAL_COUNT,
-
-} from "../_demo/data";
-
+import { DEMO_PENDING_APPROVAL_COUNT } from "../_demo/data";
 import { signOut } from "@/app/dang-nhap/actions";
 
 interface WorkspaceNavProps {
@@ -25,7 +21,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
   const router = useRouter();
 
   const navItems: NavItem[] = [
-    { label: "＋ Tạo bài mới", href: `/${workspace}/tao-noi-dung` },
+    { label: "Tạo bài mới", href: `/${workspace}/tao-noi-dung` },
     {
       label: "Chờ duyệt",
       href: `/${workspace}/duyet`,
@@ -47,42 +43,21 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
   }
 
   return (
-    <header className="sticky top-0 z-10 border-b border-border bg-surface">
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col">
-            <span className="font-display text-section font-bold text-brand-dark">
-              PostPilot
-            </span>
-            <span className="text-caption text-muted-foreground">
-              Quản lý nội dung
-            </span>
-          </div>
+    <header className="sticky top-0 z-30 border-b border-border bg-surface">
+      <div className="mx-auto flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0">
+        {/* Bên trái: logo gọn */}
+        <Link
+          href={`/${workspace}/tao-noi-dung`}
+          className="shrink-0 font-display text-page font-bold leading-none text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          PostPilot
+        </Link>
 
-          <div className="flex items-center gap-3">
-            <label
-              htmlFor="workspace-select"
-              className="text-caption font-semibold text-foreground"
-            >
-              Thương hiệu
-            </label>
-            <select
-              id="workspace-select"
-              value={workspace}
-              onChange={(event) => handleWorkspaceChange(event.target.value)}
-              className="min-h-[52px] rounded-control border border-input bg-surface px-3 text-body text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {workspaces.map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <form action={signOut}><button type="submit" className="min-h-[52px] px-3">Đăng xuất</button></form>
-          </div>
-        </div>
-
-        <nav aria-label="Điều hướng chính" className="flex flex-wrap items-center gap-1">
+        {/* Ở giữa: menu 1 hàng mỏng (màn hẹp cuộn ngang gọn bên dưới) */}
+        <nav
+          aria-label="Điều hướng chính"
+          className="order-3 flex w-full items-center gap-1 overflow-x-auto pb-0.5 lg:order-none lg:w-auto lg:flex-1 lg:justify-center lg:pb-0"
+        >
           {navItems.map((item) => {
             const isActive =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -93,16 +68,16 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={[
-                  "flex min-h-[52px] items-center gap-2 rounded-control px-3 text-body transition-colors",
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-body transition-colors",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isActive
                     ? "bg-primary-soft font-semibold text-brand-dark"
-                    : "text-foreground hover:bg-primary-soft",
+                    : "font-medium text-foreground hover:bg-primary-soft",
                 ].join(" ")}
               >
                 <span>{item.label}</span>
                 {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                  <span className="rounded-full bg-state-waiting-bg px-2.5 py-0.5 text-caption font-semibold text-state-waiting">
+                  <span className="rounded-full bg-state-waiting-bg px-2 py-0.5 text-xs font-semibold leading-none text-state-waiting">
                     {item.badgeCount}
                   </span>
                 )}
@@ -110,6 +85,34 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
             );
           })}
         </nav>
+
+        {/* Bên phải: chọn thương hiệu và đăng xuất */}
+        <div className="flex shrink-0 items-center gap-2">
+          <label htmlFor="workspace-select" className="sr-only">
+            Thương hiệu
+          </label>
+          <select
+            id="workspace-select"
+            aria-label="Thương hiệu"
+            value={workspace}
+            onChange={(event) => handleWorkspaceChange(event.target.value)}
+            className="h-9 max-w-[12rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {workspaces.map((item) => (
+              <option key={item.slug} value={item.slug}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <form action={signOut}>
+            <button
+              type="submit"
+              className="inline-flex h-9 cursor-pointer items-center whitespace-nowrap rounded-control px-2 text-caption font-medium text-muted-foreground transition-colors hover:bg-primary-soft hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Đăng xuất
+            </button>
+          </form>
+        </div>
       </div>
     </header>
   );

@@ -25,7 +25,7 @@ async function WorkspaceShell({
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <WorkspaceNav workspace={workspace} workspaces={workspaces} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-3 sm:px-5 has-[[data-full-bleed-workspace]]:max-w-none has-[[data-full-bleed-workspace]]:p-0">
         {children}
       </main>
     </div>

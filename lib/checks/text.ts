@@ -1,13 +1,23 @@
 // Người giữ: Thùy (C12). Hàm xử lý chữ dùng chung cho các luật kiểm.
 
-/** Bỏ dấu tiếng Việt, đổi đ → d, chữ thường. Dùng để khớp cả bản có dấu và không dấu. */
+/** Bỏ dấu tiếng Việt, đổi đ → d, chữ thường. Chỉ dùng khi đầu vào hoàn toàn không dấu. */
 export function foldVietnamese(text: string): string {
   return text
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
     .replace(/Đ/g, "D")
     .toLowerCase();
+}
+
+/** Chuẩn hóa chuỗi để so khớp có dấu: NFC, chữ thường theo tiếng Việt, gộp khoảng trắng. */
+export function normalizeForMatch(s: string): string {
+  return s.normalize("NFC").toLocaleLowerCase("vi").replace(/\s+/g, " ").trim();
+}
+
+/** Kiểm tra chuỗi đầu vào hoàn toàn không có dấu tiếng Việt (và không có chữ đ/Đ). */
+export function isUnaccented(text: string): boolean {
+  return foldVietnamese(text) === text.normalize("NFC").toLocaleLowerCase("vi");
 }
 
 function escapeRegExp(s: string): string {
@@ -16,16 +26,33 @@ function escapeRegExp(s: string): string {
 
 /**
  * Tìm các cụm trong `terms` xuất hiện trong `text` như một cụm từ trọn vẹn
- * (không khớp giữa chữ), bỏ qua dấu và hoa thường. Trả về cụm gốc trong `terms`.
+ * (không khớp giữa chữ), chuẩn hóa NFC, giữ dấu tiếng Việt và không phân biệt hoa thường.
+ * Chỉ so khớp dạng bỏ dấu khi đầu vào hoàn toàn không dấu (hoặc `options.unaccentedInput = true`).
+ * Trả về cụm gốc trong `terms`.
  */
-export function findTerms(text: string, terms: readonly string[]): string[] {
-  const folded = foldVietnamese(text);
+export function findTerms(
+  text: string,
+  terms: readonly string[],
+  options?: { unaccentedInput?: boolean },
+): string[] {
+  const normalizedText = normalizeForMatch(text);
+  const allowUnaccented = options?.unaccentedInput ?? isUnaccented(text);
+  const foldedText = allowUnaccented ? foldVietnamese(text).replace(/\s+/g, " ").trim() : "";
   const hits: string[] = [];
   for (const term of terms) {
-    const t = foldVietnamese(term).trim();
+    const t = normalizeForMatch(term);
     if (!t) continue;
-    const re = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(t)}(?=$|[^\\p{L}\\p{N}])`, "u");
-    if (re.test(folded)) hits.push(term);
+    const re = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(t)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, "u");
+    if (re.test(normalizedText)) {
+      hits.push(term);
+      continue;
+    }
+    if (allowUnaccented) {
+      const ft = foldVietnamese(term).replace(/\s+/g, " ").trim();
+      if (!ft) continue;
+      const fre = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(ft)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, "u");
+      if (fre.test(foldedText)) hits.push(term);
+    }
   }
   return hits;
 }

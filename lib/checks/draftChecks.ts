@@ -6,6 +6,8 @@ import { formatDateVi } from "@/lib/pipeline/generateVariants";
 import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
+import { checkSocialLayout } from "./layout";
+import { checkConversationalOpening } from "./opening";
 import { checkInstagramCaption } from "./platform";
 import { findTerms, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
@@ -120,6 +122,8 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
   }
 
   if (draft.channel === "facebook" || draft.channel === "instagram") {
+    flags.push(...checkConversationalOpening(draft.channel, draft.text));
+    flags.push(...checkSocialLayout(draft.channel, draft.text));
     const limit = ctx.brand.word_limits?.[draft.channel];
     const words = countWords(draft.text);
     if (limit && ((limit.min !== undefined && words < limit.min) || (limit.max !== undefined && words > limit.max))) {

@@ -89,11 +89,22 @@ export interface DraftReportSummaryInput {
   knowledgeCount: number;
   review?: DraftReview;
   reviewUsedFallback?: boolean;
+  /** MT-P1: chủ đề người dùng đã chọn/nhập ở điểm dừng 1. */
+  topic?: string;
+}
+
+export const REPORT_TOPIC_MAX_CHARS = 90;
+
+/** Cắt gọn chủ đề dài khi hiện ở dòng tóm tắt báo cáo; bản đầy đủ xem trong "Xem chi tiết". */
+export function truncateReportTopic(topic: string, maxChars = REPORT_TOPIC_MAX_CHARS): string {
+  const clean = topic.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxChars) return clean;
+  return `${clean.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
 }
 
 /**
- * Tạo tối đa 3 dòng báo cáo cách làm bài bằng chữ thường ngày, không chứa mã kỹ thuật (rule_id, F1, tên model).
- * Số liệu hoàn toàn lấy từ dữ liệu thật.
+ * Tạo các dòng báo cáo cách làm bài bằng chữ thường ngày, không chứa mã kỹ thuật (rule_id, F1, tên model).
+ * Số liệu hoàn toàn lấy từ dữ liệu thật. Thêm dòng "Chủ đề: ..." khi người dùng có chọn/nhập chủ đề.
  */
 export function buildDraftReportLines({
   channel,
@@ -101,8 +112,13 @@ export function buildDraftReportLines({
   knowledgeCount,
   review,
   reviewUsedFallback = false,
+  topic,
 }: DraftReportSummaryInput): string[] {
   const lines: string[] = [];
+  const cleanTopic = typeof topic === "string" ? truncateReportTopic(topic) : "";
+  if (cleanTopic) {
+    lines.push(`Chủ đề: ${cleanTopic}`);
+  }
 
   lines.push(
     factCount > 0

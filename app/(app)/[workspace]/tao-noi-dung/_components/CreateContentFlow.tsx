@@ -1,39 +1,83 @@
 "use client";
-// MT-P1 (D45, D46, D48): 1 nút "Viết bài" + thanh tiến độ 9 giai đoạn thật + 2 điểm dừng + Báo cáo cách làm bài.
-import { useRef, useState } from "react";
+// MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Button, Card, Field, Notice } from "@/components/ui";
+import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
 import type { StepError } from "@/lib/pipeline/errors";
 import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/timing";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
-import type { CreateMode, DemoCreateFlow } from "../../_demo/data";
+import type { DemoCreateFlow } from "../../_demo/data";
 import {
+  aiEditDraftAction,
   assessSegmentsAction,
   extractFactsAction,
   fetchSourceAction,
   generateVariantsAction,
   reviewDraftsAction,
+  type AiEditDraftActionResult,
   type KnowledgeReference,
 } from "../actions";
-import { DraftsReview } from "./DraftsReview";
+import { ChannelListBox } from "./ChannelListBox";
+import {
+  DEFAULT_CHANNEL_SELECTION,
+  getSelectedChannelKeys,
+  toggleChannelSelection,
+  type ChannelKey,
+  type ChannelSelection,
+} from "./channelListBoxLogic";
+import { DraftsReview, type AiEditRequestPayload } from "./DraftsReview";
+import {
+  applyClientRechecks,
+  applyDraftEdits,
+  draftRefOf,
+  formatDraftForEditing,
+  isDraftManuallyEdited,
+  revertDraftEdit,
+  setDraftEdit,
+} from "./draftEditLogic";
+import { truncateReportTopic } from "./draftSummary";
 import { FactsReview } from "./FactsReview";
+import {
+  applyFlagStatesToReviews,
+  collectAllDismissedFlags,
+  countDismissedFlags,
+  markFlagDismissed,
+  markFlagResolved,
+  restoreDismissedFlags,
+  type DraftFlagState,
+} from "./flagActionsLogic";
 import { PipelineProgress } from "./PipelineProgress";
+import { PipelineWaiting } from "./PipelineWaiting";
 import {
   createInitialStages,
   evaluateQuickCheckStop,
   summarizeReviewStages,
   updateStage,
+  type PipelinePausePoint,
   type PipelineStage,
   type PipelineStageId,
 } from "./pipelineState";
-import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+import { SegmentsReview, STATUS_VIEW, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+import { SummaryDrawer } from "./SummaryDrawer";
+import { suggestMode, type SuggestedMode } from "./suggestMode";
+import { TopicChoice } from "./TopicChoice";
+import {
+  createDefaultTopicSelection,
+  getTopicModeLabel,
+  resolveSelectedMode,
+  resolveSelectedTopic,
+  type TopicChoiceOption,
+  type TopicSelection,
+} from "./topicChoiceLogic";
 
 const CURRENT_EDITOR = "Bạn";
 
@@ -63,6 +107,40 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
   };
 }
 
+function ImagePlaceholderIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4.5 w-4.5 shrink-0"
+    >
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <circle cx="7.5" cy="8.5" r="1.2" />
+      <path d="m17 13-3.8-3.8a1 1 0 0 0-1.4 0L6 15" />
+    </svg>
+  );
+}
+
+function buildSegmentSummary(rows: readonly SegmentRow[]): { short: string; full: string } {
+  const counts = new Map<SegmentStatus, number>();
+  for (const row of rows) {
+    counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  }
+  const parts: string[] = [];
+  const order: SegmentStatus[] = ["applies", "conditional", "other_product", "unclear", "not_applicable"];
+  for (const status of order) {
+    const n = counts.get(status);
+    if (n) parts.push(`${n} ${STATUS_VIEW[status].label.toLowerCase()}`);
+  }
+  const full = rows.map((r) => `${r.segment_id}: ${STATUS_VIEW[r.status].label}`).join(" · ");
+  return { short: parts.join(", "), full };
+}
+
 interface CreateContentFlowProps {
   data: DemoCreateFlow;
 }
@@ -71,32 +149,26 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
 
-  const [mode, setMode] = useState<CreateMode>(data.defaultMode);
+  const [aiSuggestedMode, setAiSuggestedMode] = useState<SuggestedMode>("update");
+  const [activeMode, setActiveMode] = useState<SuggestedMode>("update");
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
-  const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean }>({
-    facebook: true,
-    instagram: true,
-  });
+  const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
 
-  // Trạng thái luồng mẫu cho chế độ quảng bá (giữ nguyên ngoài phạm vi MT-P1).
-  const [promoStep, setPromoStep] = useState<1 | 2>(1);
-  const [showAllPoints, setShowAllPoints] = useState<boolean>(false);
-  const [promoSubmitted, setPromoSubmitted] = useState<boolean>(false);
-
-  // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng.
+  // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng (sau bước 2: chủ đề + ý chính; sau bước 4: nhóm khách).
   const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [stages, setStages] = useState<PipelineStage[]>(createInitialStages);
   const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">("idle");
+  const [pausePoint, setPausePoint] = useState<PipelinePausePoint>("none");
   const [quickCheckNote, setQuickCheckNote] = useState<string>("");
   const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
-  const [showQuickCheckEditor, setShowQuickCheckEditor] = useState<boolean>(false);
+  const [showSummaryDrawer, setShowSummaryDrawer] = useState<boolean>(false);
 
   // Dữ liệu nguồn + fallback khi tải link lỗi.
   const [source, setSource] = useState<SourceDraft | null>(null);
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
 
-  // Bước 1: dữ kiện.
+  // Bước 1: dữ kiện + phương án chủ đề AI gợi ý (mỗi phương án mang kèm mode).
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
@@ -106,6 +178,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
+  const [topicOptions, setTopicOptions] = useState<TopicChoiceOption[]>([]);
+  const [topicSelection, setTopicSelection] = useState<TopicSelection>({ kind: "custom" });
+  const [customTopic, setCustomTopic] = useState<string>("");
+  const [activeTopic, setActiveTopic] = useState<string>("");
 
   // Bước 2: tệp khách.
   const [isAssessing, setIsAssessing] = useState<boolean>(false);
@@ -130,17 +206,35 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
+  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>({});
+  const [dirtyRecheckRefs, setDirtyRecheckRefs] = useState<Set<string>>(() => new Set());
+  const [factsDirtyAfterDrafts, setFactsDirtyAfterDrafts] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
+  const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
+  const [submittedDismissedCount, setSubmittedDismissedCount] = useState<number>(0);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
-  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước, hiện một dòng nhỏ để người chạy chụp lại. */
+  const rightPaneRef = useRef<HTMLDivElement | null>(null);
+
+  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước. */
   const [timings, setTimings] = useState<StepTiming[]>([]);
   function recordTimings(step: StepName, list: StepTiming[] | undefined) {
     setTimings((prev) => [...prev.filter((t) => t.step !== step), ...(list ?? [])]);
   }
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
   const savedVariantIds = useRef<string[] | null>(null);
+
+  // Màn hẹp (dưới lg): tự cuộn tới khung phải khi tới điểm dừng, cần xử lý lỗi link hoặc có bản nháp mới.
+  useEffect(() => {
+    const shouldScroll =
+      quickCheckState === "paused" || Boolean(fetchError) || Boolean(drafts && drafts.length > 0);
+    if (!shouldScroll) return;
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [quickCheckState, pausePoint, fetchError, drafts]);
 
   function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
     setStages((prev) => updateStage(prev, id, patch));
@@ -169,22 +263,31 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setUsedModel("");
     setReviewModel("");
     setReviewUsedFallback(false);
+    setDraftEdits({});
+    setFlagStatesByRef({});
+    setDirtyRecheckRefs(new Set());
+    setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
+    setSubmittedDrafts(null);
+    setSubmittedDismissedCount(0);
     setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
+    setPausePoint("none");
     setQuickCheckNote("");
     setDraftReviewState("idle");
-    setShowQuickCheckEditor(false);
+    setShowSummaryDrawer(false);
+    setTopicOptions([]);
+    setTopicSelection({ kind: "custom" });
+    setCustomTopic("");
+    setActiveTopic("");
+    setAiSuggestedMode("update");
+    setActiveMode("update");
     setStages(createInitialStages());
   }
 
-  function selectedChannels(): ("facebook" | "instagram")[] {
-    return (["facebook", "instagram"] as const).filter((c) => channels[c]);
-  }
-
-  function handleToggleChannel(key: "facebook" | "instagram") {
-    setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
+  function handleToggleChannel(key: ChannelKey) {
+    setChannels((prev) => toggleChannelSelection(prev, key));
   }
 
   async function runReviewStep(
@@ -194,6 +297,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     list: VariantDraft[],
     flags: VariantFlag[],
     variantIds: string[] | null,
+    pipelineMode: SuggestedMode,
   ) {
     setReviewError(null);
     setReviewModel("");
@@ -204,6 +308,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     const res = await reviewDraftsAction({
       workspace,
+      mode: pipelineMode,
       facts: chosen,
       source: {
         title: src.title,
@@ -252,7 +357,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     chosen: Fact[],
     segments: SegmentRow[],
     srcId: string | null,
+    pipelineMode: SuggestedMode,
     noteText?: string,
+    topicText?: string,
   ) {
     setDrafts(null);
     setReviews(null);
@@ -260,7 +367,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviewError(null);
     setDraftSaveWarning(null);
     setDraftReviewState("idle");
+    setDraftEdits({});
+    setFlagStatesByRef({});
+    setDirtyRecheckRefs(new Set());
+    setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
+    setSubmittedDrafts(null);
+    setSubmittedDismissedCount(0);
 
     setIsWriting(true);
     setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
@@ -272,9 +385,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     const writeRes = await generateVariantsAction({
       workspace,
+      mode: pipelineMode,
       facts: chosen,
       segments,
-      channels: selectedChannels(),
+      channels: getSelectedChannelKeys(channels),
       source: {
         title: src.title,
         publisher: src.publisher,
@@ -283,6 +397,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       },
       sourceText: src.text,
       expertNote: noteText,
+      topic: topicText || undefined,
       sourceId: srcId,
     });
 
@@ -320,13 +435,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     });
 
     // Bước 4 là một Server Action riêng để tránh vượt giới hạn maxDuration 300 giây.
-    await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds);
+    await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds, pipelineMode);
   }
 
   async function executeFromSource(run: number, resolvedSource: SourceDraft) {
     setSource(resolvedSource);
 
-    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction).
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề và chế độ của từng phương án.
     setIsExtracting(true);
     setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
 
@@ -343,6 +458,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (!extractRes.ok) {
       setExtractError(extractRes);
+      setShowSummaryDrawer(true);
       setStage("extract_facts", { status: "error", summary: extractRes.error });
       return;
     }
@@ -361,6 +477,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSaveWarning(extractRes.saveWarning ?? null);
     setSourceId(extractRes.sourceId);
     setUsedModel(extractRes.model);
+    setTopicOptions(extractRes.topicOptions);
+    setTopicSelection(createDefaultTopicSelection(extractRes.topicOptions));
+    setCustomTopic("");
+
+    const resolvedAiMode: SuggestedMode =
+      extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update"
+        ? extractRes.suggestedMode
+        : suggestMode(updatedSource.text).mode;
+    setAiSuggestedMode(resolvedAiMode);
 
     setStage("extract_facts", {
       status: "done",
@@ -370,75 +495,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           : "Không rút được ý chính nào từ nội dung nguồn.",
     });
 
-    // Kiểm tra điểm dừng 1 nếu không rút được ý nào.
     if (extractRes.facts.length === 0) {
       setQuickCheckState("paused");
+      setPausePoint("topic_facts");
       setQuickCheckNote("Không rút được ý chính nào từ bài gốc. Hãy kiểm tra lại nguồn hoặc tự soạn tay.");
-      setShowQuickCheckEditor(true);
+      setShowSummaryDrawer(true);
       setStage("assess_segments", { status: "paused", summary: "Chờ có ít nhất 1 ý chính để phân nhóm khách." });
       return;
     }
 
-    // Vạch RAG thực tế chạy cùng bước viết bài (Server Action bước 3), ghi rõ để không giả tiến độ.
-    setStage("retrieve_rag", {
-      status: "pending",
-      summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
-    });
-
-    // Bước 2: Xác định tệp khách (assessSegmentsAction).
-    setIsAssessing(true);
-    setStage("assess_segments", { status: "running", summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…" });
-
-    const assessRes = await assessSegmentsAction({
-      workspace,
-      facts: extractRes.facts,
-      source: { title: updatedSource.title, url: updatedSource.url },
-    });
-
-    if (run !== pipelineRun.current) return;
-    setIsAssessing(false);
-    recordTimings("step2", assessRes.timings);
-
-    if (!assessRes.ok) {
-      setAssessError(assessRes);
-      setStage("assess_segments", { status: "error", summary: assessRes.error });
-      return;
-    }
-
-    setSegmentRows(assessRes.segments);
-    setSegmentFlags(assessRes.flags);
-    setUsedModel(assessRes.model);
-
-    const decision = evaluateQuickCheckStop(extractRes.facts, assessRes.segments);
-    setStage("assess_segments", {
-      status: "done",
-      summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
-    });
-
-    // Điểm dừng 1: chỉ dừng khi có nhóm "unclear" (hoặc 0 ý chính đã xử lý ở trên).
-    if (decision.pause) {
-      setQuickCheckState("paused");
-      setQuickCheckNote(
-        `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Hãy xem lại hoặc bổ sung góp ý rồi bấm "Tiếp tục viết bài".`,
-      );
-      setShowQuickCheckEditor(true);
-      return;
-    }
-
-    setQuickCheckState("passed");
-    setQuickCheckNote("");
-    setShowQuickCheckEditor(false);
-
-    // Đủ điều kiện → chạy thẳng bước 3 (viết) rồi bước 4 (kiểm) tới Điểm dừng 2.
-    await runWriteAndReview(run, updatedSource, extractRes.facts, assessRes.segments, extractRes.sourceId, expertNote?.text);
+    // Điểm dừng 1 (Chọn chủ đề + ý chính): hiện ở đầu khung phải ngay sau bước 2 (Tóm tắt ý chính).
+    setQuickCheckState("paused");
+    setPausePoint("topic_facts");
+    setQuickCheckNote('Chọn chủ đề và ý chính ở khung bên phải rồi bấm "Tiếp tục viết bài".');
+    setShowSummaryDrawer(false);
   }
 
   async function handleStartWrite() {
-    if (mode !== "news") {
-      setPromoSubmitted(false);
-      setPromoStep(2);
-      return;
-    }
     if (!sourceText.trim()) return;
 
     const run = ++pipelineRun.current;
@@ -498,20 +571,103 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
   }
 
-  async function handleContinueWriteFromQuickCheck() {
+  async function handleContinueFromTopicAndFacts() {
     if (!source || !facts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    if (chosen.length === 0) return;
+
+    const chosenTopic = resolveSelectedTopic(topicOptions, topicSelection, customTopic);
+    const chosenMode = resolveSelectedMode(topicOptions, topicSelection, customTopic, aiSuggestedMode);
+    const run = ++pipelineRun.current;
+    setActiveTopic(chosenTopic);
+    setActiveMode(chosenMode);
+    setIsPipelineBusy(true);
+    setQuickCheckState("passed");
+    setPausePoint("none");
+    setQuickCheckNote("");
+    setShowSummaryDrawer(false);
+    try {
+      setAssessError(null);
+      setIsAssessing(true);
+      setStage("retrieve_rag", {
+        status: "pending",
+        summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
+      });
+      setStage("assess_segments", {
+        status: "running",
+        summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…",
+      });
+
+      const assessRes = await assessSegmentsAction({
+        workspace,
+        facts: chosen,
+        source: { title: source.title, url: source.url },
+      });
+
+      if (run !== pipelineRun.current) return;
+      setIsAssessing(false);
+      recordTimings("step2", assessRes.timings);
+
+      if (!assessRes.ok) {
+        setAssessError(assessRes);
+        setStage("assess_segments", { status: "error", summary: assessRes.error });
+        setShowSummaryDrawer(true);
+        return;
+      }
+
+      setSegmentRows(assessRes.segments);
+      setSegmentFlags(assessRes.flags);
+      setUsedModel(assessRes.model);
+      const decision = evaluateQuickCheckStop(chosen, assessRes.segments);
+      setStage("assess_segments", {
+        status: "done",
+        summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
+      });
+
+      // Điểm dừng 2 (Xác định tệp khách hàng): luôn dừng sau bước 4 trước khi viết bài.
+      if (decision.pause) {
+        setQuickCheckState("paused");
+        setPausePoint("segments");
+        setQuickCheckNote(
+          decision.unclearSegmentIds.length > 0
+            ? `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Xem lại ở khung bên phải rồi bấm "Tiếp tục viết bài".`
+            : 'Xem lại danh sách nhóm khách ở khung bên phải rồi bấm "Tiếp tục viết bài".',
+        );
+      }
+    } finally {
+      if (run === pipelineRun.current) {
+        setIsAssessing(false);
+        setIsPipelineBusy(false);
+      }
+    }
+  }
+
+  async function handleContinueFromSegments() {
+    if (!source || !facts || !segmentRows) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
     if (chosen.length === 0) return;
 
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
     setQuickCheckState("passed");
+    setPausePoint("none");
     setQuickCheckNote("");
-    setShowQuickCheckEditor(false);
+    setShowSummaryDrawer(false);
     try {
-      await runWriteAndReview(run, source, chosen, segmentRows ?? [], sourceId, expertNote?.text);
+      await runWriteAndReview(
+        run,
+        source,
+        chosen,
+        segmentRows,
+        sourceId,
+        activeMode,
+        expertNote?.text,
+        activeTopic,
+      );
     } finally {
-      if (run === pipelineRun.current) setIsPipelineBusy(false);
+      if (run === pipelineRun.current) {
+        setIsPipelineBusy(false);
+      }
     }
   }
 
@@ -546,6 +702,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         status: "done",
         summary: `Đã đánh giá ${res.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
       });
+      if (!drafts && decision.pause) {
+        setQuickCheckState("paused");
+        setPausePoint("segments");
+        setQuickCheckNote(
+          decision.unclearSegmentIds.length > 0
+            ? `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Xem lại ở khung bên phải rồi bấm "Tiếp tục viết bài".`
+            : 'Xem lại danh sách nhóm khách ở khung bên phải rồi bấm "Tiếp tục viết bài".',
+        );
+        setShowSummaryDrawer(false);
+      }
     } finally {
       if (run === pipelineRun.current) {
         setIsAssessing(false);
@@ -557,10 +723,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleRetryReview() {
     if (!source || !facts || !drafts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const currentDrafts = applyDraftEdits(drafts, draftEdits);
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
     try {
-      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current);
+      await runReviewStep(run, source, chosen, currentDrafts, draftFlags, savedVariantIds.current, activeMode);
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -573,6 +740,197 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       else next.add(id);
       return next;
     });
+    if (drafts && drafts.length > 0) {
+      setFactsDirtyAfterDrafts(true);
+    }
+  }
+
+  async function runSingleDraftRecheck(ref: string, editedDraft: VariantDraft) {
+    if (!source || !facts || !drafts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const run = ++pipelineRun.current;
+    const idx = drafts.findIndex((d) => draftRefOf(d) === ref);
+    const variantId = idx >= 0 ? savedVariantIds.current?.[idx] : undefined;
+
+    setReviewError(null);
+    setIsChecking(true);
+    setIsPipelineBusy(true);
+    setDraftReviewState("idle");
+    // Giữ nguyên bước 1–5 "done"; chạy lại bước 6–9 cho bản vừa sửa.
+    setStage("optimize_brand", { status: "running", summary: "Đang rà lại giọng văn cho bản vừa sửa…" });
+    setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
+    setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
+    setStage("deliver_drafts", { status: "pending", summary: "" });
+
+    try {
+      const res = await reviewDraftsAction({
+        workspace,
+        mode: activeMode,
+        facts: chosen,
+        source: {
+          title: source.title,
+          publisher: source.publisher,
+          published_date: source.published_date,
+          url: source.url,
+        },
+        sourceText: source.text,
+        variants: [editedDraft],
+        variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
+        ...(variantId ? { variantIds: [variantId] } : {}),
+        userEdited: true,
+      });
+
+      if (run !== pipelineRun.current) return;
+      recordTimings("step4", res.timings);
+
+      if (!res.ok) {
+        setReviewError(res);
+        setStage("optimize_brand", { status: "error", summary: res.error });
+        setStage("check_platform", { status: "error", summary: res.error });
+        setStage("check_sensitive", { status: "error", summary: res.error });
+        return;
+      }
+
+      const fresh = res.reviews.find((r) => r.ref === ref) ?? res.reviews[0];
+      const mergedReviews = reviews
+        ? reviews.map((r) => (r.ref === ref && fresh ? fresh : r))
+        : res.reviews;
+      setReviews(mergedReviews);
+      setReviewModel(res.model);
+      setReviewUsedFallback(res.usedFallback);
+      if (res.saveWarning) setDraftSaveWarning(res.saveWarning);
+
+      setFlagStatesByRef((prev) => {
+        if (!(ref in prev)) return prev;
+        const next = { ...prev };
+        delete next[ref];
+        return next;
+      });
+      setDirtyRecheckRefs((prev) => {
+        if (!prev.has(ref)) return prev;
+        const next = new Set(prev);
+        next.delete(ref);
+        return next;
+      });
+
+      const summaries = summarizeReviewStages(mergedReviews);
+      setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
+      setStage("check_platform", { status: "done", summary: summaries.platformSummary });
+      setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
+      setStage("deliver_drafts", {
+        status: "done",
+        summary: "Đã kiểm tra lại bản nháp sau khi chỉnh sửa.",
+      });
+      setDraftReviewState("ready");
+    } finally {
+      if (run === pipelineRun.current) {
+        setIsChecking(false);
+        setIsPipelineBusy(false);
+      }
+    }
+  }
+
+  async function handleAiEdit(req: AiEditRequestPayload): Promise<AiEditDraftActionResult> {
+    if (!source || !facts) {
+      return { ok: false, retryable: false, error: "Chưa có dữ liệu bài gốc để AI sửa." };
+    }
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const res = await aiEditDraftAction({
+      workspace,
+      mode: req.mode,
+      channel: req.draft.channel,
+      segmentId: req.draft.segment_id,
+      contentMode: activeMode,
+      currentText: req.currentText,
+      currentHashtags: req.currentHashtags,
+      ...(req.mode === "selection"
+        ? {
+            selection: req.selection,
+            selectionStart: req.selectionStart,
+            selectionEnd: req.selectionEnd,
+          }
+        : {}),
+      ...(req.instruction ? { instruction: req.instruction } : {}),
+      facts: chosen,
+      source: {
+        title: source.title,
+        publisher: source.publisher,
+        published_date: source.published_date,
+        url: source.url,
+      },
+      topic: activeTopic || undefined,
+    });
+    recordTimings("edit", res.timings);
+    return res;
+  }
+
+  function handleSaveDraftEdit(ref: string, rawText: string) {
+    if (!drafts) return;
+    const original = drafts.find((d) => draftRefOf(d) === ref);
+    if (!original) return;
+    const prevEffective = applyDraftEdits([original], draftEdits)[0];
+    const nextEdits = setDraftEdit(draftEdits, original, rawText);
+    const nextEffective = applyDraftEdits([original], nextEdits)[0];
+    setDraftEdits(nextEdits);
+
+    const changed = formatDraftForEditing(prevEffective) !== formatDraftForEditing(nextEffective);
+    if (changed) {
+      void runSingleDraftRecheck(ref, nextEffective);
+    }
+  }
+
+  function handleRevertDraftEdit(ref: string) {
+    setDraftEdits((prev) => revertDraftEdit(prev, ref));
+    setDirtyRecheckRefs((prev) => {
+      if (!prev.has(ref)) return prev;
+      const next = new Set(prev);
+      next.delete(ref);
+      return next;
+    });
+  }
+
+  function handleApplyFlagFix(ref: string, nextRawText: string, flag: CheckFlag) {
+    const original = drafts?.find((d) => draftRefOf(d) === ref);
+    if (!original) return;
+    setDraftEdits((prev) => setDraftEdit(prev, original, nextRawText));
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: markFlagResolved(prev[ref], flag),
+    }));
+    setDirtyRecheckRefs((prev) => {
+      const next = new Set(prev);
+      next.add(ref);
+      return next;
+    });
+  }
+
+  function handleDismissFlag(ref: string, flag: CheckFlag) {
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: markFlagDismissed(prev[ref], ref, flag),
+    }));
+  }
+
+  function handleRestoreDismissed(ref: string) {
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: restoreDismissedFlags(prev[ref]),
+    }));
+  }
+
+  function handleRecheckSingleDraft(ref: string) {
+    if (!effectiveDrafts) return;
+    const target = effectiveDrafts.find((d) => draftRefOf(d) === ref);
+    if (!target) return;
+    void runSingleDraftRecheck(ref, target);
+  }
+
+  function handleSubmitForApproval() {
+    if (!effectiveDrafts || !canSubmit) return;
+    const dismissed = collectAllDismissedFlags(flagStatesByRef);
+    setSubmittedDrafts(effectiveDrafts);
+    setSubmittedDismissedCount(dismissed.length);
+    setSubmittedForApproval(true);
   }
 
   function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
@@ -580,6 +938,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSegmentRows((prev) =>
       prev ? prev.map((r) => (r.segment_id === segmentId ? { ...r, status, edited: stamp } : r)) : prev,
     );
+    if (drafts && drafts.length > 0) {
+      setFactsDirtyAfterDrafts(true);
+    }
   }
 
   function handleSaveExpertNote() {
@@ -588,317 +949,495 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
-  // Luồng mẫu chế độ quảng bá (giữ nguyên cho tới khi làm chế độ quảng bá).
-  if (mode === "promo" && promoStep === 2) {
-    const visiblePoints = showAllPoints ? data.keyPoints : data.keyPoints.slice(0, 4);
-    return (
-      <div className="flex flex-col gap-6">
-        <Card
-          title="Nội dung quảng bá mẫu"
-          description={`Đang hiển thị ${visiblePoints.length} trong ${data.keyPoints.length} ý chính.`}
-        >
-          <ul className="flex flex-col gap-3">
-            {visiblePoints.map((point, index) => (
-              <li
-                key={point}
-                className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
-              >
-                <span className="font-semibold text-brand-dark">Ý {index + 1}: </span>
-                {point}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4">
-            <Button variant="secondary" onClick={() => setShowAllPoints((p) => !p)}>
-              {showAllPoints ? "Thu gọn còn 4 ý" : `Xem cả ${data.keyPoints.length} ý`}
-            </Button>
-          </div>
-        </Card>
-
-        {promoSubmitted && (
-          <Notice
-            tone="ok"
-            title="Đã ghi nhận yêu cầu viết bài"
-            description="Mẫu giao diện quảng bá đã ghi nhận lựa chọn trên trình duyệt."
-          />
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="secondary" onClick={() => setPromoStep(1)}>
-            Quay lại
-          </Button>
-          <Button variant="primary" onClick={() => setPromoSubmitted(true)}>
-            Viết bài
-          </Button>
-        </div>
-      </div>
-    );
+  function handleToggleSummaryDrawer() {
+    setShowSummaryDrawer((prev) => {
+      const next = !prev;
+      if (next && typeof window !== "undefined" && window.innerWidth < 1024) {
+        rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return next;
+    });
   }
 
-  const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
-  const isAtStop1 = (showQuickCheckEditor || !!extractError || !!assessError) && mode === "news" && !!source;
-  const isAtStop2 = mode === "news" && draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
+  const selectedChannelList = getSelectedChannelKeys(channels);
+  const canContinueTopicFacts = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
+  const canContinueSegments =
+    !!source && !!facts && !!segmentRows && selectedFacts.size > 0 && !isPipelineBusy;
+  const showTopicChoice =
+    quickCheckState === "paused" && pausePoint === "topic_facts" && !!facts && facts.length > 0;
+  const showSegmentsChoice =
+    quickCheckState === "paused" &&
+    pausePoint === "segments" &&
+    !!facts &&
+    facts.length > 0 &&
+    !!segmentRows;
+  const showTopicSummary =
+    !showTopicChoice &&
+    !!facts &&
+    facts.length > 0 &&
+    (quickCheckState === "passed" || pausePoint === "segments");
+  const hasSummarySection = !!facts || !!extractError || !!assessError;
+  const unclearSegmentCount = (segmentRows ?? []).filter((r) => r.status === "unclear").length;
 
-  const quickCheckInstruction =
-    facts && facts.length === 0
-      ? "Chưa rút được ý nào từ bài gốc. Hãy sửa lại nội dung nguồn hoặc tự soạn tay."
-      : quickCheckState === "paused" && quickCheckNote
-        ? quickCheckNote
-        : "Xem lại ý chính và nhóm khách bạn muốn dùng, rồi bấm Tiếp tục viết bài.";
+  const effectiveDrafts = drafts ? applyDraftEdits(drafts, draftEdits) : null;
+  const editedRefs = new Set(
+    (drafts ?? []).filter((d) => isDraftManuallyEdited(d, draftEdits)).map((d) => draftRefOf(d)),
+  );
+  const clientRecheckedReviews =
+    drafts && effectiveDrafts
+      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews)
+      : reviews;
+  const effectiveReviews = applyFlagStatesToReviews(clientRecheckedReviews, flagStatesByRef);
+
+  const dismissedCountByRef: Record<string, number> = {};
+  for (const r of clientRecheckedReviews ?? []) {
+    const count = countDismissedFlags(r.flags, flagStatesByRef[r.ref]);
+    if (count > 0) dismissedCountByRef[r.ref] = count;
+  }
+
+  const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
+  const needsRecheckCount = dirtyRecheckRefs.size;
+  const canSubmit =
+    !isChecking &&
+    !!effectiveReviews &&
+    blockingCount === 0 &&
+    needsRecheckCount === 0 &&
+    !submittedForApproval;
+  const hasDrafts = !!effectiveDrafts && effectiveDrafts.length > 0;
+  const showWaiting =
+    hasStarted &&
+    !hasDrafts &&
+    !showTopicChoice &&
+    !showSegmentsChoice &&
+    !fetchError &&
+    !extractError &&
+    !writeError &&
+    (isPipelineBusy || !hasSummarySection || quickCheckState === "passed");
+  const segmentSummary = segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows) : null;
+  const submittedEditedCount = submittedDrafts
+    ? submittedDrafts.filter((d) => editedRefs.has(draftRefOf(d))).length
+    : 0;
 
   return (
-    <div className="flex flex-col gap-6">
-      <Card title="Nhập bài gốc và chọn kênh">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => setMode("news")}
-            aria-pressed={mode === "news"}
-            className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              mode === "news"
-                ? "border-primary bg-primary-soft text-brand-dark"
-                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-            ].join(" ")}
-          >
-            <span className="text-body font-semibold">Báo tin mới (viết đúng theo bài gốc)</span>
-            <span className="mt-1 text-caption text-muted-foreground">
-              Giữ sát thông tin, ngày công bố và nguồn chính thức.
-            </span>
-          </button>
+    <div
+      data-full-bleed-workspace=""
+      className={[
+        "flex flex-col lg:grid lg:h-[calc(100vh-3.5625rem)] lg:grid-cols-[minmax(19rem,38%)_1fr] lg:overflow-hidden",
+        hasStarted ? "pb-14 lg:pb-0" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {/* KHUNG TRÁI: Đầu vào + nút thao tác chính; tiến độ AI dính góc dưới cùng */}
+      <section
+        aria-label="Thiết lập bài viết"
+        className="flex flex-col border-b border-border bg-surface lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r"
+      >
+        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+          <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+            <h1 className="text-page font-semibold text-foreground">Tạo bài mới</h1>
+            <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
+          </header>
 
-          <button
-            type="button"
-            onClick={() => setMode("promo")}
-            aria-pressed={mode === "promo"}
-            className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              mode === "promo"
-                ? "border-primary bg-primary-soft text-brand-dark"
-                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-            ].join(" ")}
-          >
-            <span className="text-body font-semibold">Quảng bá, khuyến mãi</span>
-            <span className="mt-1 text-caption text-muted-foreground">
-              Giới thiệu ưu đãi, thời gian áp dụng và cách đăng ký.
-            </span>
-          </button>
-        </div>
-
-        <div className="mt-6">
-          <Field
-            id="source-input"
-            as="textarea"
-            label={
-              mode === "news"
-                ? "Link bài gốc hoặc nội dung muốn báo tin"
-                : "Nội dung muốn quảng bá, khuyến mãi"
-            }
-            hint="Dán link bài viết công khai hoặc dán trực tiếp đoạn nội dung chính."
-            textareaProps={{
-              rows: 4,
-              value: sourceText,
-              placeholder: data.sourcePlaceholder,
-              onChange: (event) => setSourceText(event.target.value),
-            }}
+          <ChannelListBox
+            selection={channels}
+            onToggle={handleToggleChannel}
+            disabled={isPipelineBusy}
           />
-        </div>
 
-        <div className="mt-6">
-          <p className="text-body font-semibold text-foreground">Chọn kênh sẽ đăng</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <label
-              htmlFor="channel-facebook"
-              className={[
-                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
-                channels.facebook
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground",
-              ].join(" ")}
-            >
-              <input
-                id="channel-facebook"
-                type="checkbox"
-                checked={channels.facebook}
-                onChange={() => handleToggleChannel("facebook")}
-                className="h-5 w-5 accent-primary"
-              />
-              <span>Facebook</span>
-            </label>
-
-            <label
-              htmlFor="channel-instagram"
-              className={[
-                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
-                channels.instagram
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground",
-              ].join(" ")}
-            >
-              <input
-                id="channel-instagram"
-                type="checkbox"
-                checked={channels.instagram}
-                onChange={() => handleToggleChannel("instagram")}
-                className="h-5 w-5 accent-primary"
-              />
-              <span>Instagram</span>
-            </label>
-          </div>
-        </div>
-
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
-          {facts && (
-            <Button
-              variant="secondary"
-              onClick={() => setShowQuickCheckEditor((prev) => !prev)}
-              disabled={isPipelineBusy}
-            >
-              {showQuickCheckEditor ? "Ẩn phần sửa tóm tắt" : "Sửa tóm tắt"}
-            </Button>
-          )}
-          <Button
-            variant={isAtStop1 || isAtStop2 ? "secondary" : "primary"}
-            onClick={handleStartWrite}
-            disabled={isPipelineBusy || !sourceText.trim() || selectedChannels().length === 0}
-          >
-            {isPipelineBusy ? "Đang viết bài…" : drafts ? "Viết lại" : "Viết bài"}
-          </Button>
-        </div>
-      </Card>
-
-      {hasStarted && mode === "news" && (
-        <PipelineProgress
-          stages={stages}
-          quickCheckState={quickCheckState}
-          quickCheckNote={quickCheckNote}
-          draftReviewState={draftReviewState}
-        />
-      )}
-
-      {fetchError && (
-        <Card title="Không đọc được link">
-          <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
-          <div className="mt-4">
+          <div>
             <Field
-              id="source-paste"
+              id="source-input"
               as="textarea"
-              label="Dán nội dung bài gốc"
-              hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+              label="Link bài gốc hoặc nội dung"
+              hint="Dán link bài viết công khai hoặc dán trực tiếp nội dung chính."
               textareaProps={{
-                rows: 6,
-                value: pastedText,
-                onChange: (event) => setPastedText(event.target.value),
+                rows: 3,
+                value: sourceText,
+                placeholder: data.sourcePlaceholder,
+                onChange: (event) => setSourceText(event.target.value),
               }}
             />
           </div>
-          <div className="mt-4 flex justify-end">
-            <Button variant="primary" onClick={handleUsePastedText} disabled={!pastedText.trim() || isPipelineBusy}>
-              Dùng nội dung này để viết bài
+
+          {/* Mục Ảnh: chưa có xử lý ảnh trong luồng (MT-P3), vô hiệu hóa rõ ràng */}
+          <div className="flex flex-col gap-1">
+            <span className="text-caption font-semibold text-foreground">Ảnh</span>
+            <div className="flex min-h-[2.5rem] items-center justify-between gap-2 rounded-control border border-dashed border-input bg-background px-2.5 py-1.5">
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 text-body font-medium text-muted-foreground opacity-75"
+              >
+                <ImagePlaceholderIcon />
+                <span>Thêm ảnh</span>
+              </button>
+              <span className="rounded-full bg-state-draft-bg px-2 py-0.5 text-[11px] font-semibold leading-none text-state-draft">
+                Sắp có
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <Button
+              variant={showTopicChoice || showSegmentsChoice || hasDrafts ? "secondary" : "primary"}
+              onClick={
+                factsDirtyAfterDrafts && hasDrafts && segmentRows
+                  ? handleContinueFromSegments
+                  : handleStartWrite
+              }
+              disabled={
+                isPipelineBusy ||
+                !sourceText.trim() ||
+                selectedChannelList.length === 0 ||
+                (factsDirtyAfterDrafts && hasDrafts && selectedFacts.size === 0)
+              }
+            >
+              {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
             </Button>
+
+            {facts && (
+              <Button
+                variant="secondary"
+                onClick={handleToggleSummaryDrawer}
+                disabled={isPipelineBusy}
+              >
+                {showSummaryDrawer ? "Ẩn tóm tắt" : "Sửa tóm tắt"}
+              </Button>
+            )}
           </div>
-        </Card>
-      )}
+        </div>
 
-      {saveWarning && (
-        <p role="status" className="text-caption text-muted-foreground">
-          {saveWarning}
-        </p>
-      )}
-
-      {/* Điểm dừng 1 (Kiểm tra nhanh): một câu nói rõ cần bạn làm gì, một nút chính. */}
-      {isAtStop1 && (
-        <section aria-label="Kiểm tra nhanh" className="flex flex-col gap-5">
-          <div>
-            <h2 className="text-section font-semibold text-foreground">Kiểm tra nhanh</h2>
-            <p className="mt-1 text-body text-muted-foreground">{quickCheckInstruction}</p>
-          </div>
-
-          <FactsReview
-            facts={facts}
-            flags={factFlags}
-            selected={selectedFacts}
-            onToggle={handleToggleFact}
-            isLoading={isExtracting}
-            error={extractError}
-            onRetry={handleStartWrite}
-            manualDraft={manualDraft}
-            onManualDraftChange={setManualDraft}
-            showManual={showManual}
-            onShowManual={() => setShowManual(true)}
+        {/* Tiến độ AI: chỉ hiện khi đã chạy, dính góc dưới cùng khung trái (mobile dính đáy màn hình) */}
+        {hasStarted && (
+          <PipelineProgress
+            stages={stages}
+            quickCheckState={quickCheckState}
+            pausePoint={pausePoint}
+            quickCheckNote={quickCheckNote}
+            draftReviewState={draftReviewState}
+            timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
           />
+        )}
+      </section>
 
-          {facts && facts.length > 0 && (
-            <SegmentsReview
-              rows={segmentRows}
-              flags={segmentFlags}
-              isLoading={isAssessing}
-              error={assessError}
-              canAssess={selectedFacts.size > 0 && !isPipelineBusy}
-              onAssess={handleRetryAssess}
-              onChangeStatus={handleChangeSegmentStatus}
-              expertDraft={expertDraft}
-              onExpertDraftChange={setExpertDraft}
-              expertNote={expertNote}
-              onSaveExpertNote={handleSaveExpertNote}
+      {/* KHUNG PHẢI: Mọi quyết định của người dùng + bản nháp theo tab + drawer tóm tắt + Gửi duyệt dính đáy */}
+      <section
+        ref={rightPaneRef}
+        aria-label="Kết quả bản nháp"
+        className="relative flex flex-col bg-background lg:h-full lg:overflow-hidden"
+      >
+        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
+          {!hasStarted && (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-4 py-8 text-center">
+              <p className="text-section font-semibold text-foreground">Bản nháp sẽ hiện ở đây</p>
+              <p className="mt-1 max-w-md text-caption text-muted-foreground">
+                Chọn kênh, dán link hoặc nội dung bài gốc ở khung bên trái rồi bấm &ldquo;Viết bài&rdquo; để bắt đầu.
+              </p>
+            </div>
+          )}
+
+          {/* Trước khi có bản nháp: nút "Xem tóm tắt bài gốc" nằm ở hàng trên cùng khung phải, căn phải */}
+          {!hasDrafts && hasSummarySection && (
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setShowSummaryDrawer(true)}
+                className="inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Xem tóm tắt bài gốc
+              </button>
+            </div>
+          )}
+
+          {fetchError && (
+            <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
+              <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+              <Field
+                id="source-paste"
+                as="textarea"
+                label="Dán nội dung bài gốc"
+                hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+                textareaProps={{
+                  rows: 3,
+                  value: pastedText,
+                  onChange: (event) => setPastedText(event.target.value),
+                }}
+              />
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={handleUsePastedText}
+                disabled={!pastedText.trim() || isPipelineBusy}
+              >
+                Dùng nội dung này để viết bài
+              </Button>
+            </div>
+          )}
+
+          {/* Điểm dừng 1 (Chọn chủ đề + ý chính): hiện ở đầu khung phải sau bước 2 */}
+          {showTopicChoice && (
+            <TopicChoice
+              options={topicOptions}
+              selection={topicSelection}
+              customTopic={customTopic}
+              onSelect={setTopicSelection}
+              onCustomTopicChange={setCustomTopic}
+              onContinue={handleContinueFromTopicAndFacts}
+              continueDisabled={!canContinueTopicFacts}
+              continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+              continueErrorHint={
+                selectedFacts.size === 0
+                  ? "Chọn ít nhất 1 ý chính để tiếp tục viết bài."
+                  : undefined
+              }
+              factsSlot={
+                <FactsReview
+                  heading="Ý chính sẽ đưa vào bài"
+                  hideManualLink
+                  facts={facts}
+                  flags={factFlags}
+                  selected={selectedFacts}
+                  onToggle={handleToggleFact}
+                  isLoading={isExtracting}
+                  error={extractError}
+                  onRetry={handleStartWrite}
+                  manualDraft={manualDraft}
+                  onManualDraftChange={setManualDraft}
+                  showManual={false}
+                  onShowManual={() => setShowManual(true)}
+                />
+              }
+              busy={isPipelineBusy}
             />
           )}
 
-          {facts && facts.length > 0 && (
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={handleContinueWriteFromQuickCheck}
-              disabled={!canContinueQuickCheck}
-            >
-              {drafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
-            </Button>
+          {/* Sau khi đã qua điểm dừng 1: thu gọn thành các dòng tóm tắt */}
+          {showTopicSummary && facts && (
+            <div className="flex flex-col gap-1 rounded-control border border-border bg-surface px-3 py-2 text-caption">
+              <p
+                className="line-clamp-2 text-foreground"
+                title={activeTopic || "Toàn bộ ý chính từ bài gốc"}
+              >
+                <span className="font-semibold">Chủ đề: </span>
+                <span>{activeTopic ? truncateReportTopic(activeTopic, 110) : "Toàn bộ ý chính"}</span>
+                <span className="text-muted-foreground"> · {getTopicModeLabel(activeMode)}</span>
+              </p>
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Ý chính: </span>
+                <span className="tabular-nums">
+                  {selectedFacts.size}/{facts.length} ý
+                </span>
+              </p>
+              {!showSegmentsChoice && segmentSummary && (
+                <p className="truncate text-muted-foreground" title={segmentSummary.full}>
+                  <span className="font-semibold text-foreground">Nhóm khách: </span>
+                  <span>{segmentSummary.short}</span>
+                </p>
+              )}
+            </div>
           )}
-        </section>
-      )}
 
-      {/* Điểm dừng 2 (Xem lại bản nháp): hai thẻ bài (Facebook, Instagram) + 1 nút lớn Gửi duyệt. */}
-      {mode === "news" && (drafts || writeError) && (
-        <div className="flex flex-col gap-4">
+          {/* Điểm dừng 2 (Xác định tệp khách hàng): luôn dừng sau bước 4 trước khi viết bài */}
+          {showSegmentsChoice && (
+            <section
+              aria-label="Xác nhận nhóm khách áp dụng"
+              className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5"
+            >
+              <h2 className="text-section font-semibold text-foreground">
+                Bài này dành cho nhóm khách nào?
+              </h2>
+
+              <SegmentsReview
+                compact
+                rows={segmentRows}
+                flags={segmentFlags}
+                isLoading={isAssessing}
+                error={assessError}
+                canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                onAssess={handleRetryAssess}
+                onChangeStatus={handleChangeSegmentStatus}
+                expertDraft={expertDraft}
+                onExpertDraftChange={setExpertDraft}
+                expertNote={expertNote}
+                onSaveExpertNote={handleSaveExpertNote}
+              />
+
+              {unclearSegmentCount > 0 && (
+                <p className="text-caption text-muted-foreground">
+                  Bạn có thể đổi trạng thái hoặc cứ tiếp tục, người duyệt sẽ xem lại.
+                </p>
+              )}
+
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={handleContinueFromSegments}
+                disabled={!canContinueSegments}
+              >
+                Tiếp tục viết bài
+              </Button>
+            </section>
+          )}
+
+          {/* Khối chờ có animation nhẹ (hiện trước điểm dừng và sau điểm dừng tới khi có bản nháp) */}
+          {showWaiting && (
+            <PipelineWaiting
+              stages={stages}
+              hint={
+                showTopicSummary
+                  ? "Bản nháp cho từng kênh sẽ hiện ngay tại đây sau vài giây."
+                  : "Khi có chủ đề cần chọn hoặc bản nháp sẵn sàng, nội dung sẽ hiện ngay tại đây."
+              }
+            />
+          )}
+
+          {saveWarning && (
+            <p role="status" className="text-caption text-muted-foreground">
+              {saveWarning}
+            </p>
+          )}
+
           {draftSaveWarning && (
             <p role="status" className="text-caption text-muted-foreground">
               {draftSaveWarning}
             </p>
           )}
 
-          <DraftsReview
-            workspace={workspace}
-            drafts={drafts}
-            draftFlags={draftFlags}
-            matrix={matrix}
-            isWriting={isWriting}
-            writeError={writeError}
-            onRetryWrite={handleContinueWriteFromQuickCheck}
-            reviews={reviews}
-            isChecking={isChecking}
-            reviewError={reviewError}
-            onRetryReview={handleRetryReview}
-            onShowManual={() => setShowManual(true)}
-            showManual={showManual}
-            submittedForApproval={submittedForApproval}
-            onSubmitForApproval={() => setSubmittedForApproval(true)}
-            facts={facts ?? []}
-            knowledgeUsed={knowledgeUsed}
-            knowledgeSource={knowledgeSource}
-            model={usedModel}
-            reviewModel={reviewModel}
-            reviewUsedFallback={reviewUsedFallback}
-          />
+          {(effectiveDrafts || writeError) && (
+            <DraftsReview
+              workspace={workspace}
+              drafts={effectiveDrafts}
+              draftFlags={draftFlags}
+              matrix={matrix}
+              isWriting={isWriting}
+              writeError={writeError}
+              onRetryWrite={handleContinueFromSegments}
+              reviews={effectiveReviews}
+              isChecking={isChecking}
+              reviewError={reviewError}
+              onRetryReview={handleRetryReview}
+              onShowManual={() => {
+                setShowManual(true);
+                setShowSummaryDrawer(true);
+              }}
+              showManual={showManual}
+              submittedForApproval={submittedForApproval}
+              onSubmitForApproval={handleSubmitForApproval}
+              hideSubmitFooter
+              facts={facts ?? []}
+              knowledgeUsed={knowledgeUsed}
+              knowledgeSource={knowledgeSource}
+              model={usedModel}
+              reviewModel={reviewModel}
+              reviewUsedFallback={reviewUsedFallback}
+              topic={activeTopic}
+              editedRefs={editedRefs}
+              onSaveEdit={handleSaveDraftEdit}
+              onRevertEdit={handleRevertDraftEdit}
+              onAiEdit={handleAiEdit}
+              onApplyFlagFix={handleApplyFlagFix}
+              onDismissFlag={handleDismissFlag}
+              onRestoreDismissed={handleRestoreDismissed}
+              dismissedCountByRef={dismissedCountByRef}
+              dirtyRecheckRefs={dirtyRecheckRefs}
+              onRecheckDraft={handleRecheckSingleDraft}
+              onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
+            />
+          )}
         </div>
-      )}
 
-      {timings.length > 0 ? (
-        <p className="text-caption text-muted-foreground" data-testid="gemini-timings">
-          Thời gian gọi Gemini: {formatTimings(timings)}
-        </p>
-      ) : null}
+        {/* Drawer trượt từ cạnh phải chứa danh sách ý chính + nhóm khách gọn */}
+        {hasSummarySection && (
+          <SummaryDrawer
+            open={showSummaryDrawer}
+            onClose={() => setShowSummaryDrawer(false)}
+            title="Tóm tắt bài gốc"
+            notice={
+              hasDrafts && factsDirtyAfterDrafts
+                ? 'Bạn vừa đổi danh sách ý chính. Bấm "Viết lại" để áp dụng.'
+                : undefined
+            }
+          >
+            <div className="flex flex-col gap-3">
+              <FactsReview
+                facts={facts}
+                flags={factFlags}
+                selected={selectedFacts}
+                onToggle={handleToggleFact}
+                isLoading={isExtracting}
+                error={extractError}
+                onRetry={handleStartWrite}
+                manualDraft={manualDraft}
+                onManualDraftChange={setManualDraft}
+                showManual={showManual}
+                onShowManual={() => setShowManual(true)}
+              />
+
+              {facts && facts.length > 0 && (
+                <SegmentsReview
+                  rows={segmentRows}
+                  flags={segmentFlags}
+                  isLoading={isAssessing}
+                  error={assessError}
+                  canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                  onAssess={handleRetryAssess}
+                  onChangeStatus={handleChangeSegmentStatus}
+                  expertDraft={expertDraft}
+                  onExpertDraftChange={setExpertDraft}
+                  expertNote={expertNote}
+                  onSaveExpertNote={handleSaveExpertNote}
+                />
+              )}
+            </div>
+          </SummaryDrawer>
+        )}
+
+        {/* Nút Gửi duyệt luôn nhìn thấy ở cuối khung phải */}
+        {hasDrafts && (
+          <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:bottom-0">
+            <div className="flex flex-col gap-1.5">
+              <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
+                {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+              </Button>
+
+              {!isChecking && needsRecheckCount > 0 && (
+                <p role="status" className="text-caption text-state-waiting">
+                  Có {needsRecheckCount} bài vừa sửa theo cảnh báo chưa kiểm tra lại. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài trước khi gửi duyệt.
+                </p>
+              )}
+
+              {!isChecking && effectiveReviews && blockingCount > 0 && (
+                <p role="status" className="text-caption text-state-action">
+                  Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
+                </p>
+              )}
+
+              {submittedForApproval && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
+                  <span>
+                    {submittedEditedCount > 0
+                      ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Chờ duyệt.`
+                      : "Đã chuyển bản nháp sang mục Chờ duyệt."}
+                    {submittedDismissedCount > 0
+                      ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
+                      : ""}
+                  </span>
+                  {workspace && (
+                    <Link
+                      href={`/${workspace}/duyet`}
+                      className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Mở mục Chờ duyệt
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

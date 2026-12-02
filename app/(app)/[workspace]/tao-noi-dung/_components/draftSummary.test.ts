@@ -30,7 +30,7 @@ describe("formatPipelineStatusLine", () => {
       summary: "Đang đánh giá…",
     });
     expect(formatPipelineStatusLine(stages, "idle", "idle")).toBe(
-      "Đang viết bài, bước 4 trên 9: xác định tệp khách",
+      "Đang viết bài, bước 4 trên 9: xác định tệp khách hàng",
     );
   });
 
@@ -57,7 +57,7 @@ describe("formatPipelineStatusLine", () => {
       summary: "Lỗi mạng",
     });
     expect(formatPipelineStatusLine(stages, "passed", "idle")).toBe(
-      "Chưa xong ở bước 5 trên 9: viết caption",
+      "Chưa xong ở bước 5 trên 9: đang viết nội dung",
     );
   });
 });
@@ -227,5 +227,44 @@ describe("buildDraftReportLines (báo cáo tối đa 3 dòng chữ thường ng�
     ]);
     expect(lines.length).toBeLessThanOrEqual(3);
     expect(lines.join(" ")).not.toMatch(/gemini/i);
+  });
+
+  it("MT-P1: khi có chủ đề chọn → thêm dòng 'Chủ đề: ...'; chủ đề rỗng → không thêm", () => {
+    const review: DraftReview = {
+      ref: "facebook:public",
+      blocking: false,
+      needs_review: false,
+      flags: [],
+    };
+    const withTopic = buildDraftReportLines({
+      channel: "facebook",
+      factCount: 5,
+      knowledgeCount: 0,
+      review,
+      topic: "  Nhắc quy định an toàn khi LIVE  ",
+    });
+    expect(withTopic[0]).toBe("Chủ đề: Nhắc quy định an toàn khi LIVE");
+    expect(withTopic).toContain("Bài dựa trên 5 ý trong bài gốc");
+
+    const emptyTopic = buildDraftReportLines({
+      channel: "facebook",
+      factCount: 5,
+      knowledgeCount: 0,
+      review,
+      topic: "   ",
+    });
+    expect(emptyTopic.some((l) => l.startsWith("Chủ đề:"))).toBe(false);
+
+    const longTopic = "Mô tả rất chi tiết ".repeat(20);
+    const truncated = buildDraftReportLines({
+      channel: "facebook",
+      factCount: 5,
+      knowledgeCount: 0,
+      review,
+      topic: longTopic,
+    });
+    expect(truncated[0].startsWith("Chủ đề: ")).toBe(true);
+    expect(truncated[0].endsWith("…")).toBe(true);
+    expect(truncated[0].length).toBeLessThanOrEqual("Chủ đề: ".length + 90);
   });
 });

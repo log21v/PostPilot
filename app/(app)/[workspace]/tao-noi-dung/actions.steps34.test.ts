@@ -7,12 +7,16 @@ vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" 
 // D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
-const { generateVariants, reviewDraftsDetailed } = vi.hoisted(() => ({
+const { generateVariants, reviewDraftsDetailed, aiEditDraft } = vi.hoisted(() => ({
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),
   reviewDraftsDetailed: vi.fn(async () => ({
     reviews: [],
     model: "gemini-4-hydrogen",
     usedFallback: false,
+  })),
+  aiEditDraft: vi.fn(async () => ({
+    mode: "selection" as const,
+    replacement: "Đoạn mới đã sửa.",
   })),
 }));
 
@@ -24,8 +28,12 @@ vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
   reviewDraftsDetailed,
 }));
+vi.mock("@/lib/pipeline/aiEditDraft", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/aiEditDraft")>()),
+  aiEditDraft,
+}));
 
-import { generateVariantsAction, reviewDraftsAction } from "./actions";
+import { aiEditDraftAction, generateVariantsAction, reviewDraftsAction } from "./actions";
 import { GeminiError } from "@/lib/pipeline/gemini";
 
 const FACT = { id: "F1", statement_vi: "Smart+ ra mắt.", quote: "Smart+", type: "product", qualifiers: "" };
@@ -56,9 +64,35 @@ afterEach(() => {
 });
 
 describe("generateVariantsAction (bước 3)", () => {
-  it("D25: dựng ma trận ở server từ bảng tệp đã xác nhận; S5 Chưa rõ không có bản; gọi bước 3 ở LOW", async () => {
+  it("D25: dựng ma trận ở server từ bảng tệp đã xác nhận; S5 Chưa rõ không có bản; không chọn Email thì bỏ slot email", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const r = await generateVariantsAction(WRITE);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.matrix.slots.map((s) => `${s.channel}:${s.segment_id ?? "public"}`)).toEqual([
+      "facebook:public",
+      "instagram:public",
+      "message:S1",
+    ]);
+    expect(r.model).toBe("gemini-3.8-flash");
+    expect(r.knowledgeSource).toBe("demo");
+    expect(Array.isArray(r.knowledgeUsed)).toBe(true);
+    expect(r.knowledgeUsed.length).toBeGreaterThan(0);
+    expect(generateVariants).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "update",
+        brand: expect.objectContaining({ name: "Ecomdy" }),
+        matrix: expect.objectContaining({
+          slots: expect.not.arrayContaining([expect.objectContaining({ channel: "email" })]),
+        }),
+      }),
+      { thinkingLevel: ThinkingLevel.LOW },
+      expect.anything(),
+    );
+  });
+
+  it("chỉ sinh nháp email khi người dùng chọn kênh Email", async () => {
+    const r = await generateVariantsAction({ ...WRITE, channels: ["facebook", "instagram", "email"] });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.matrix.slots.map((s) => `${s.channel}:${s.segment_id ?? "public"}`)).toEqual([
@@ -67,15 +101,6 @@ describe("generateVariantsAction (bước 3)", () => {
       "email:S1",
       "message:S1",
     ]);
-    expect(r.model).toBe("gemini-3.8-flash");
-    expect(r.knowledgeSource).toBe("demo");
-    expect(Array.isArray(r.knowledgeUsed)).toBe(true);
-    expect(r.knowledgeUsed.length).toBeGreaterThan(0);
-    expect(generateVariants).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: "update", brand: expect.objectContaining({ name: "Ecomdy" }) }),
-      { thinkingLevel: ThinkingLevel.LOW },
-      expect.anything(),
-    );
   });
 
   it("hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace", async () => {
@@ -97,6 +122,22 @@ describe("generateVariantsAction (bước 3)", () => {
     const r = await generateVariantsAction(WRITE);
     expect(r).toMatchObject({ ok: false, retryable: true });
     if (!r.ok) expect(r.error).toContain("tự soạn tay");
+  });
+
+  it("MT-P1: làm sạch và truyền topic xuống generateVariants; topic rỗng thì undefined", async () => {
+    await generateVariantsAction({ ...WRITE, topic: "  Nhấn mạnh\n\u0007điều kiện phát LIVE  " });
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topic: "Nhấn mạnh điều kiện phát LIVE" }),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    await generateVariantsAction({ ...WRITE, topic: "   \n  " });
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({ topic: undefined }),
+      expect.anything(),
+      expect.anything(),
+    );
   });
 });
 
@@ -134,5 +175,56 @@ describe("reviewDraftsAction (bước 4)", () => {
     expect((await reviewDraftsAction({ ...WRITE, variants: [], variantFlags: [] })).ok).toBe(false);
     expect((await reviewDraftsAction({ ...WRITE, variants: [{ ...DRAFT, channel: "tiktok" }], variantFlags: [] })).ok).toBe(false);
     expect(reviewDraftsDetailed).not.toHaveBeenCalled();
+  });
+
+  it("Đợt B1: truyền userEdited=true xuống reviewDraftsDetailed khi kiểm lại bản đã sửa", async () => {
+    const r = await reviewDraftsAction({ ...WRITE, variants: [DRAFT], variantFlags: [], userEdited: true });
+    expect(r.ok).toBe(true);
+    expect(reviewDraftsDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({ userEdited: true }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+});
+
+describe("aiEditDraftAction (Đợt B1)", () => {
+  const EDIT_BASE = {
+    workspace: "ecomdy-demo",
+    mode: "selection" as const,
+    channel: "facebook" as const,
+    currentText: DRAFT.text,
+    currentHashtags: ["#Ecomdy"],
+    selection: "Smart+ ra mắt.",
+    instruction: "ngắn hơn",
+    facts: [FACT],
+    source: SOURCE,
+  };
+
+  it("chế độ selection gọi aiEditDraft 1 lần và trả replacement + timings", async () => {
+    const r = await aiEditDraftAction(EDIT_BASE);
+    expect(r.ok).toBe(true);
+    if (r.ok && r.mode === "selection") {
+      expect(r.replacement).toBe("Đoạn mới đã sửa.");
+      expect(r.model).toBe("gemini-3.8-flash");
+      expect(Array.isArray(r.timings)).toBe(true);
+    }
+    expect(aiEditDraft).toHaveBeenCalledTimes(1);
+    expect(aiEditDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "selection",
+        channel: "facebook",
+        selection: "Smart+ ra mắt.",
+        instruction: "ngắn hơn",
+      }),
+      { thinkingLevel: ThinkingLevel.LOW },
+      expect.anything(),
+    );
+  });
+
+  it("chế độ selection thiếu đoạn chọn hoặc instruction quá 300 ký tự → từ chối không gọi Gemini", async () => {
+    expect((await aiEditDraftAction({ ...EDIT_BASE, selection: "   " })).ok).toBe(false);
+    expect((await aiEditDraftAction({ ...EDIT_BASE, instruction: "a".repeat(301) })).ok).toBe(false);
+    expect(aiEditDraft).not.toHaveBeenCalled();
   });
 });

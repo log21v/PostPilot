@@ -1,16 +1,51 @@
 "use client";
-// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: hiện 2 thẻ bài (Facebook, Instagram) và 1 nút lớn "Gửi duyệt".
+// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
-import { Badge, Button, Notice } from "@/components/ui";
+import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
-import type { KnowledgeReference } from "../actions";
+import type { AiEditDraftActionResult, KnowledgeReference } from "../actions";
 import { DraftReport } from "./DraftReport";
+import {
+  createVersionHistory,
+  formatDraftForEditing,
+  parseEditedDraftContent,
+  pushDraftVersion,
+  stepDraftVersion,
+  type DraftVersionHistory,
+} from "./draftEditLogic";
 import { summarizeDraftStatus } from "./draftSummary";
+import {
+  buildDraftPlatformTabs,
+  resolveActivePlatformTab,
+  shouldShowPlatformTabs,
+  type DraftPlatformTab,
+} from "./draftTabsLogic";
+import {
+  buildFlagFixInstruction,
+  locateSingleFlagRange,
+  replaceTextRange,
+} from "./flagActionsLogic";
+import { FlagCard } from "./FlagCard";
+import { HighlightedText } from "./HighlightedText";
+import {
+  locateFlags,
+  sortFlagsBySeverity,
+  type HighlightMark,
+} from "./flagHighlightLogic";
+import {
+  DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  copyTextareaMirrorStyles,
+  formatSelectionExcerpt,
+  splitTextForHighlight,
+  useTextareaSelectionRect,
+} from "./useTextareaSelectionRect";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -21,6 +56,46 @@ const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
 
 export function refOf(v: Pick<VariantDraft, "channel" | "segment_id">): string {
   return `${v.channel}:${v.segment_id ?? "public"}`;
+}
+
+function getTabBrandClasses(channel: VariantDraft["channel"], isActive: boolean): string {
+  if (channel === "facebook") {
+    return isActive
+      ? "border-brand-facebook bg-brand-facebook text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-facebook/60 hover:bg-brand-facebook/5";
+  }
+  if (channel === "instagram") {
+    return isActive
+      ? "border-brand-instagram bg-brand-instagram text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-instagram/60 hover:bg-brand-instagram/5";
+  }
+  if (channel === "email") {
+    return isActive
+      ? "border-brand-email bg-brand-email text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-email/60 hover:bg-brand-email/5";
+  }
+  return isActive
+    ? "border-primary bg-primary text-primary-foreground"
+    : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft";
+}
+
+function getStatusPillClass(tone: StatusTone): string {
+  if (tone === "ok") return "bg-state-ok-bg text-state-ok";
+  if (tone === "action") return "bg-state-action-bg text-state-action";
+  if (tone === "waiting") return "bg-state-waiting-bg text-state-waiting";
+  return "bg-state-draft-bg text-state-draft";
+}
+
+export interface AiEditRequestPayload {
+  ref: string;
+  draft: VariantDraft;
+  mode: "selection" | "full";
+  currentText: string;
+  currentHashtags: string[];
+  selection?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
+  instruction?: string;
 }
 
 export interface DraftsReviewProps {
@@ -39,6 +114,8 @@ export interface DraftsReviewProps {
   showManual: boolean;
   submittedForApproval: boolean;
   onSubmitForApproval: () => void;
+  /** Ẩn khối nút Gửi duyệt bên trong khi bố cục 2 khung đã ghim nút ở đáy khung phải. */
+  hideSubmitFooter?: boolean;
   /** MT-P1: dữ liệu cho Báo cáo cách làm bài dưới mỗi bản nháp. */
   facts?: readonly Fact[];
   knowledgeUsed?: readonly KnowledgeReference[];
@@ -46,7 +123,197 @@ export interface DraftsReviewProps {
   model?: string;
   reviewModel?: string;
   reviewUsedFallback?: boolean;
+  topic?: string;
+  /** Chỉnh sửa tay / AI từng bản nháp. */
+  editedRefs?: ReadonlySet<string>;
+  onSaveEdit?: (ref: string, rawText: string) => void;
+  onRevertEdit?: (ref: string) => void;
+  /** Đợt B1: gọi AI sửa đoạn đã chọn hoặc viết lại toàn bài. */
+  onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
+  /** Đợt B2: đồng ý sửa theo cờ, bỏ qua cờ, khôi phục cờ và kiểm tra lại 1 bài. */
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onRestoreDismissed?: (ref: string) => void;
+  dismissedCountByRef?: Readonly<Record<string, number>>;
+  dirtyRecheckRefs?: ReadonlySet<string>;
+  onRecheckDraft?: (ref: string) => void;
+  /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
+  onOpenSummary?: () => void;
 }
+
+function SparkleSendIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0"
+    >
+      <path d="M10 3l1.4 3.6L15 8l-3.6 1.4L10 13l-1.4-3.6L5 8l3.6-1.4L10 3Z" />
+      <path d="M15.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
+    </svg>
+  );
+}
+
+type TextareaHighlightRange = {
+  start: number;
+  end: number;
+  tone: "selection" | "applied";
+};
+
+function AutoGrowTextarea({
+  textareaRef,
+  value,
+  onChange,
+  ariaLabel,
+  disabled = false,
+  onSelectionGesture,
+  highlight = null,
+}: {
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  value: string;
+  onChange: (next: string) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  onSelectionGesture?: (options?: { focusTrigger?: boolean }) => void;
+  highlight?: TextareaHighlightRange | null;
+}) {
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const highlightParts = splitTextForHighlight(value, highlight);
+  const needsTrailingZeroWidth =
+    highlightParts !== null &&
+    (highlightParts.after.endsWith("\n") ||
+      (highlightParts.after === "" && highlightParts.highlighted.endsWith("\n")));
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
+    const backdrop = backdropRef.current;
+    if (backdrop) {
+      backdrop.scrollTop = el.scrollTop;
+      backdrop.scrollLeft = el.scrollLeft;
+    }
+  }, [value, textareaRef]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    const backdrop = backdropRef.current;
+    if (!el || !backdrop) return;
+
+    function syncBackdrop() {
+      const textarea = textareaRef.current;
+      const overlay = backdropRef.current;
+      if (!textarea || !overlay) return;
+      copyTextareaMirrorStyles(textarea, overlay);
+      overlay.style.borderColor = "transparent";
+      overlay.style.color = "transparent";
+      overlay.scrollTop = textarea.scrollTop;
+      overlay.scrollLeft = textarea.scrollLeft;
+    }
+
+    syncBackdrop();
+    window.addEventListener("resize", syncBackdrop);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(syncBackdrop);
+      observer.observe(el);
+    }
+
+    return () => {
+      window.removeEventListener("resize", syncBackdrop);
+      observer?.disconnect();
+    };
+  }, [textareaRef, value, highlight]);
+
+  function handleScroll() {
+    const el = textareaRef.current;
+    const backdrop = backdropRef.current;
+    if (!el || !backdrop) return;
+    backdrop.scrollTop = el.scrollTop;
+    backdrop.scrollLeft = el.scrollLeft;
+  }
+
+  return (
+    <div className="relative mt-2 w-full rounded-control bg-background">
+      <div
+        ref={backdropRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-control border border-transparent bg-transparent text-transparent select-none"
+      >
+        {highlightParts ? (
+          <>
+            {highlightParts.before}
+            <mark
+              className={
+                highlight?.tone === "applied"
+                  ? "rounded-[2px] border-b-2 border-state-ok/50 bg-state-ok-bg text-transparent [box-decoration-break:clone]"
+                  : "rounded-[2px] border-b-2 border-primary/65 bg-primary/25 text-transparent [box-decoration-break:clone]"
+              }
+            >
+              {highlightParts.highlighted}
+            </mark>
+            {highlightParts.after}
+            {needsTrailingZeroWidth ? "\u200b" : null}
+          </>
+        ) : null}
+      </div>
+      <textarea
+        ref={textareaRef}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={handleScroll}
+        onMouseUp={() => onSelectionGesture?.({ focusTrigger: true })}
+        onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
+        onKeyUp={(event) => {
+          if (event.key === "Escape") return;
+          const isSelectAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
+          const releasedShift = event.key === "Shift";
+          if (isSelectAll || releasedShift) {
+            onSelectionGesture?.({ focusTrigger: true });
+          } else {
+            onSelectionGesture?.({ focusTrigger: false });
+          }
+        }}
+        aria-label={ariaLabel}
+        rows={5}
+        className="relative z-10 block w-full resize-none overflow-hidden rounded-control border border-primary bg-transparent px-3 py-2 text-body leading-relaxed text-foreground disabled:opacity-60 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      />
+    </div>
+  );
+}
+
+type SelectionPreviewState = {
+  start: number;
+  end: number;
+  oldText: string;
+  replacement: string;
+};
+
+type FlagFixPreviewState =
+  | {
+      flag: CheckFlag;
+      mode: "selection";
+      start: number;
+      end: number;
+      oldText: string;
+      replacement: string;
+      baseNfcText: string;
+    }
+  | {
+      flag: CheckFlag;
+      mode: "full";
+      oldText: string;
+      nextText: string;
+      nextHashtags: string[];
+    };
 
 function DraftCard({
   draft,
@@ -58,6 +325,21 @@ function DraftCard({
   model,
   reviewModel,
   reviewUsedFallback,
+  topic,
+  isEdited,
+  canEdit,
+  isChecking,
+  needsRecheck,
+  dismissedCount,
+  warningsOpen,
+  onToggleWarnings,
+  onSaveEdit,
+  onRevertEdit,
+  onAiEdit,
+  onApplyFlagFix,
+  onDismissFlag,
+  onRestoreDismissed,
+  onRecheckDraft,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -68,34 +350,781 @@ function DraftCard({
   model: string;
   reviewModel: string;
   reviewUsedFallback: boolean;
+  topic: string;
+  isEdited: boolean;
+  canEdit: boolean;
+  isChecking: boolean;
+  needsRecheck: boolean;
+  dismissedCount: number;
+  warningsOpen: boolean;
+  onToggleWarnings: () => void;
+  onSaveEdit?: (ref: string, rawText: string) => void;
+  onRevertEdit?: (ref: string) => void;
+  onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onRestoreDismissed?: (ref: string) => void;
+  onRecheckDraft?: (ref: string) => void;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState("");
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [popoverInstruction, setPopoverInstruction] = useState("");
+  const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full" | "flag">(null);
+  const [aiError, setAiError] = useState("");
+  const [selectionPreview, setSelectionPreview] = useState<SelectionPreviewState | null>(null);
+  const [flagFixPreview, setFlagFixPreview] = useState<FlagFixPreviewState | null>(null);
+  const [versionHistory, setVersionHistory] = useState<DraftVersionHistory>(() =>
+    createVersionHistory(formatDraftForEditing(draft)),
+  );
+  const [flashNumber, setFlashNumber] = useState<number | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [appliedFlashRange, setAppliedFlashRange] = useState<{ start: number; end: number } | null>(
+    null,
+  );
+  const appliedFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectionPopoverRef = useRef<HTMLDivElement | null>(null);
+  const popoverInputRef = useRef<HTMLInputElement | null>(null);
+  const rawId = useId();
+  const idPrefix = rawId.replace(/:/g, "");
+  const warningsListId = `${idPrefix}-warnings`;
+  const aiBusy = aiBusyMode !== null;
+
+  const selectionPopover = useTextareaSelectionRect({
+    textareaRef: editTextareaRef,
+    popoverRef: selectionPopoverRef,
+    value: editValue,
+    enabled: editing && Boolean(onAiEdit) && !selectionPreview,
+  });
+
+  // Autofocus ô nhập trong hộp nổi ngay sau khi selectionStart/End đã được lưu vào state.
+  useEffect(() => {
+    if (selectionPopover.openVersion === 0 || !selectionPopover.isOpen) return;
+    const frame = requestAnimationFrame(() => {
+      popoverInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectionPopover.openVersion, selectionPopover.isOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      if (appliedFlashTimerRef.current) clearTimeout(appliedFlashTimerRef.current);
+    };
+  }, []);
+
+  function clearAppliedFlash() {
+    if (appliedFlashTimerRef.current) {
+      clearTimeout(appliedFlashTimerRef.current);
+      appliedFlashTimerRef.current = null;
+    }
+    setAppliedFlashRange(null);
+  }
+
+  const hasFlags = (review?.flags.length ?? 0) > 0;
+  const showWarnings = warningsOpen && !editing && hasFlags && !!review;
+  const sortedFlags = showWarnings ? sortFlagsBySeverity(review.flags) : [];
+  const textLocated = showWarnings ? locateFlags(draft.text, sortedFlags) : null;
+  const hashtagLine = draft.hashtags.join(" ");
+  const hashtagLocated =
+    showWarnings && hashtagLine ? locateFlags(hashtagLine, sortedFlags) : null;
+
+  const textMarks: HighlightMark[] = textLocated
+    ? textLocated.items.flatMap((item) =>
+        item.ranges.map((r) => ({
+          number: item.number,
+          severity: item.flag.severity,
+          start: r.start,
+          end: r.end,
+        })),
+      )
+    : [];
+  const hashtagMarks: HighlightMark[] = hashtagLocated
+    ? hashtagLocated.items.flatMap((item) =>
+        item.ranges.map((r) => ({
+          number: item.number,
+          severity: item.flag.severity,
+          start: r.start,
+          end: r.end,
+        })),
+      )
+    : [];
+  const textAnchorNumbers = new Set(
+    (textLocated?.items ?? [])
+      .filter((item) => item.ranges.length > 0)
+      .map((item) => item.number),
+  );
+  const hashtagAnchorNumbers = new Set(
+    (hashtagLocated?.items ?? [])
+      .filter((item) => item.ranges.length > 0 && !textAnchorNumbers.has(item.number))
+      .map((item) => item.number),
+  );
+
+  function handleSelectFlag(num: number) {
+    const target = document.getElementById(`${idPrefix}-hl-${num}`);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashNumber(num);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlashNumber(null), 1500);
+  }
+
+  function startEditing() {
+    const formatted = formatDraftForEditing(draft);
+    setEditValue(formatted);
+    setPopoverInstruction("");
+    selectionPopover.close();
+    clearAppliedFlash();
+    setSelectionPreview(null);
+    setFlagFixPreview(null);
+    setAiError("");
+    setVersionHistory((prev) =>
+      prev.versions.length > 1 ? pushDraftVersion(prev, formatted) : createVersionHistory(formatted),
+    );
+    setEditing(true);
+  }
+
+  function handleDone() {
+    if (aiBusy) return;
+    selectionPopover.close();
+    clearAppliedFlash();
+    setSelectionPreview(null);
+    setAiError("");
+    onSaveEdit?.(ref, editValue);
+    setEditing(false);
+  }
+
+  function handleRevert() {
+    if (aiBusy) return;
+    selectionPopover.close();
+    clearAppliedFlash();
+    setSelectionPreview(null);
+    setFlagFixPreview(null);
+    setAiError("");
+    setAiInstruction("");
+    setPopoverInstruction("");
+    onRevertEdit?.(ref);
+    setEditing(false);
+  }
+
+  async function handleAiEditSelection() {
+    const activeSelection = selectionPopover.selection;
+    if (!onAiEdit || aiBusy || !activeSelection) return;
+    const selected = activeSelection.text;
+    const parsed = parseEditedDraftContent(editValue);
+    const instruction = popoverInstruction.trim() || DEFAULT_SELECTION_REWRITE_INSTRUCTION;
+    setAiError("");
+    setSelectionPreview(null);
+    setAiBusyMode("selection");
+    try {
+      const res = await onAiEdit({
+        ref,
+        draft,
+        mode: "selection",
+        currentText: parsed.text || editValue.trim(),
+        currentHashtags: parsed.hashtags,
+        selection: selected,
+        selectionStart: activeSelection.start,
+        selectionEnd: activeSelection.end,
+        instruction,
+      });
+      if (!res.ok) {
+        setAiError(res.error);
+        return;
+      }
+      if (res.mode === "selection") {
+        setSelectionPreview({
+          start: activeSelection.start,
+          end: activeSelection.end,
+          oldText: selected,
+          replacement: res.replacement,
+        });
+        selectionPopover.close();
+        setPopoverInstruction("");
+      }
+    } catch {
+      setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  async function handleAiRewriteFull() {
+    if (!onAiEdit || aiBusy) return;
+    const parsed = parseEditedDraftContent(editValue);
+    selectionPopover.close();
+    clearAppliedFlash();
+    setAiError("");
+    setSelectionPreview(null);
+    setAiBusyMode("full");
+    try {
+      const res = await onAiEdit({
+        ref,
+        draft,
+        mode: "full",
+        currentText: parsed.text || editValue.trim(),
+        currentHashtags: parsed.hashtags,
+        instruction: aiInstruction.trim() || undefined,
+      });
+      if (!res.ok) {
+        setAiError(res.error);
+        return;
+      }
+      if (res.mode === "full") {
+        const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
+        setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), nextFormatted));
+        setEditValue(nextFormatted);
+      }
+    } catch {
+      setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  function handleApplySelectionPreview() {
+    if (!selectionPreview) return;
+    const nextStart = selectionPreview.start;
+    const nextEnd = nextStart + selectionPreview.replacement.length;
+    const next = replaceTextRange(
+      editValue,
+      selectionPreview.start,
+      selectionPreview.end,
+      selectionPreview.replacement,
+    );
+    setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), next));
+    setEditValue(next);
+    setSelectionPreview(null);
+    selectionPopover.close();
+    clearAppliedFlash();
+    if (nextEnd > nextStart) {
+      setAppliedFlashRange({ start: nextStart, end: nextEnd });
+      appliedFlashTimerRef.current = setTimeout(() => {
+        setAppliedFlashRange(null);
+        appliedFlashTimerRef.current = null;
+      }, 1000);
+    }
+  }
+
+  function handleStepVersion(delta: -1 | 1) {
+    if (aiBusy) return;
+    selectionPopover.close();
+    clearAppliedFlash();
+    setSelectionPreview(null);
+    setVersionHistory((prev) => {
+      const next = stepDraftVersion(prev, delta);
+      const text = next.versions[next.index];
+      if (typeof text === "string") setEditValue(text);
+      return next;
+    });
+  }
+
+  async function handleAcceptFlagFix(flag: CheckFlag) {
+    if (!onAiEdit || aiBusy || !canEdit) return;
+    setAiError("");
+    setFlagFixPreview(null);
+    setAiBusyMode("flag");
+    try {
+      const instruction = buildFlagFixInstruction(flag);
+      const { text: nfcText, range } = locateSingleFlagRange(draft.text, flag);
+      if (range) {
+        const oldSlice = nfcText.slice(range.start, range.end);
+        const res = await onAiEdit({
+          ref,
+          draft,
+          mode: "selection",
+          currentText: nfcText,
+          currentHashtags: draft.hashtags,
+          selection: oldSlice,
+          selectionStart: range.start,
+          selectionEnd: range.end,
+          instruction,
+        });
+        if (!res.ok) {
+          setAiError(res.error);
+          return;
+        }
+        if (res.mode === "selection") {
+          setFlagFixPreview({
+            flag,
+            mode: "selection",
+            start: range.start,
+            end: range.end,
+            oldText: oldSlice,
+            replacement: res.replacement,
+            baseNfcText: nfcText,
+          });
+        }
+      } else {
+        const res = await onAiEdit({
+          ref,
+          draft,
+          mode: "full",
+          currentText: draft.text,
+          currentHashtags: draft.hashtags,
+          instruction,
+        });
+        if (!res.ok) {
+          setAiError(res.error);
+          return;
+        }
+        if (res.mode === "full") {
+          setFlagFixPreview({
+            flag,
+            mode: "full",
+            oldText: draft.text,
+            nextText: res.text,
+            nextHashtags: res.hashtags,
+          });
+        }
+      }
+    } catch {
+      setAiError("Không thể nhờ AI sửa lúc này. Bạn hãy thử lại hoặc tự sửa tay.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  function handleApplyFlagFixPreview() {
+    if (!flagFixPreview || !onApplyFlagFix) return;
+    let nextRaw = "";
+    if (flagFixPreview.mode === "selection") {
+      const nextText = replaceTextRange(
+        flagFixPreview.baseNfcText,
+        flagFixPreview.start,
+        flagFixPreview.end,
+        flagFixPreview.replacement,
+      );
+      nextRaw = formatDraftForEditing({ text: nextText, hashtags: draft.hashtags });
+    } else {
+      nextRaw = formatDraftForEditing({
+        text: flagFixPreview.nextText,
+        hashtags: flagFixPreview.nextHashtags,
+      });
+    }
+    onApplyFlagFix(ref, nextRaw, flagFixPreview.flag);
+    setFlagFixPreview(null);
+  }
+
+  const canUseFlagActions = canEdit && !editing;
+  const activeTextareaHighlight: TextareaHighlightRange | null = selectionPreview
+    ? { start: selectionPreview.start, end: selectionPreview.end, tone: "selection" }
+    : selectionPopover.isOpen && selectionPopover.selection
+      ? {
+          start: selectionPopover.selection.start,
+          end: selectionPopover.selection.end,
+          tone: "selection",
+        }
+      : appliedFlashRange
+        ? { start: appliedFlashRange.start, end: appliedFlashRange.end, tone: "applied" }
+        : null;
 
   return (
     <article
-      className="flex flex-col justify-between rounded-card border border-border bg-surface p-5"
+      className="flex flex-col justify-between rounded-card border border-border bg-surface p-3.5"
       aria-label={ref}
     >
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-section font-semibold text-foreground">
-            {CHANNEL_LABELS[draft.channel]}
-            {segmentName ? ` · ${segmentName}` : ""}
-          </h3>
-          <Badge
-            tone={status.tone}
-            icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
-            label={status.label}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="flex items-center gap-1.5 text-section font-semibold text-foreground">
+              <PlatformIcon platform={draft.channel} tone="brand" size={16} />
+              <span>
+                {CHANNEL_LABELS[draft.channel]}
+                {segmentName ? ` · ${segmentName}` : ""}
+              </span>
+            </h3>
+            {isEdited && (
+              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold leading-none text-primary">
+                Đã sửa
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasFlags ? (
+              <button
+                type="button"
+                aria-expanded={warningsOpen}
+                aria-controls={warningsListId}
+                onClick={onToggleWarnings}
+                className={[
+                  "inline-flex min-h-[2rem] cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  getStatusPillClass(status.tone),
+                ].join(" ")}
+              >
+                <span aria-hidden="true">
+                  {status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
+                </span>
+                <span>{status.label}</span>
+                <span aria-hidden="true" className="text-[11px]">
+                  {warningsOpen ? "▴" : "▾"}
+                </span>
+              </button>
+            ) : (
+              <Badge
+                tone={status.tone}
+                icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
+                label={status.label}
+              />
+            )}
+            {needsRecheck && onRecheckDraft && !editing && (
+              <button
+                type="button"
+                disabled={isChecking || aiBusy}
+                onClick={() => onRecheckDraft(ref)}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-2.5 py-0.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {isChecking ? "Đang kiểm tra…" : "Kiểm tra lại"}
+              </button>
+            )}
+            {canEdit && onSaveEdit && !editing && (
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={startEditing}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Sửa
+              </button>
+            )}
+          </div>
         </div>
 
         {draft.subject && (
-          <p className="mt-3 text-body font-semibold text-foreground">{draft.subject}</p>
+          <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
         )}
-        <p className="mt-3 whitespace-pre-line text-body text-foreground">{draft.text}</p>
-        {draft.hashtags.length > 0 && (
-          <p className="mt-2 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+
+        {editing ? (
+          <div className="flex flex-col gap-2">
+            <AutoGrowTextarea
+              textareaRef={editTextareaRef}
+              value={editValue}
+              onChange={(next) => {
+                setEditValue(next);
+                setSelectionPreview(null);
+                selectionPopover.close();
+                clearAppliedFlash();
+              }}
+              disabled={aiBusy}
+              highlight={activeTextareaHighlight}
+              onSelectionGesture={(opts) => {
+                clearAppliedFlash();
+                if (opts?.focusTrigger) setPopoverInstruction("");
+                selectionPopover.syncFromTextarea(opts);
+              }}
+              ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
+            />
+
+            {onAiEdit &&
+              selectionPopover.isOpen &&
+              selectionPopover.selection &&
+              selectionPopover.position && (
+                <div
+                  ref={selectionPopoverRef}
+                  role="dialog"
+                  aria-label="AI sửa đoạn đã chọn"
+                  style={{
+                    top: selectionPopover.position.top,
+                    left: selectionPopover.position.left,
+                  }}
+                  className="fixed z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1.5 rounded-card border border-primary/40 bg-surface p-2.5 shadow-lg"
+                >
+                  <p
+                    className="truncate border-l-2 border-primary/50 pl-2 text-caption text-muted-foreground"
+                    title={selectionPopover.selection.text}
+                  >
+                    &ldquo;{formatSelectionExcerpt(selectionPopover.selection.text, 56)}&rdquo;
+                  </p>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={popoverInputRef}
+                      type="text"
+                      maxLength={300}
+                      disabled={aiBusy}
+                      value={popoverInstruction}
+                      onChange={(event) => setPopoverInstruction(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void handleAiEditSelection();
+                        } else if (event.key === "Escape") {
+                          event.preventDefault();
+                          selectionPopover.close();
+                        }
+                      }}
+                      placeholder="Mô tả việc cần sửa…"
+                      aria-label="Mô tả việc cần sửa"
+                      className="min-w-0 flex-1 rounded-control border border-input bg-background px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    />
+                    <button
+                      type="button"
+                      disabled={aiBusy}
+                      title="AI sửa đoạn này"
+                      aria-label="AI sửa đoạn này"
+                      onClick={() => void handleAiEditSelection()}
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <SparkleSendIcon />
+                    </button>
+                  </div>
+
+                  {aiBusyMode === "selection" && (
+                    <p role="status" className="text-caption font-medium text-primary">
+                      AI đang sửa…
+                    </p>
+                  )}
+                </div>
+              )}
+
+            {onAiEdit && (
+              <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={300}
+                    disabled={aiBusy}
+                    value={aiInstruction}
+                    onChange={(event) => setAiInstruction(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void handleAiRewriteFull();
+                      }
+                    }}
+                    placeholder="Yêu cầu cho AI (tùy chọn)"
+                    aria-label="Yêu cầu cho AI"
+                    className="min-w-[11rem] flex-1 rounded-control border border-input bg-surface px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={handleAiRewriteFull}
+                    className="inline-flex min-h-[2rem] shrink-0 cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {aiBusyMode === "full"
+                      ? "AI đang sửa…"
+                      : aiInstruction.trim().length > 0
+                        ? "AI sửa theo yêu cầu"
+                        : "AI viết lại cả bài"}
+                  </button>
+
+                  {versionHistory.versions.length > 1 && (
+                    <div className="ml-auto inline-flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
+                      <button
+                        type="button"
+                        disabled={aiBusy || versionHistory.index === 0}
+                        aria-label="Phiên bản trước"
+                        onClick={() => handleStepVersion(-1)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ‹
+                      </button>
+                      <span className="px-1 font-medium text-foreground">
+                        Bản {versionHistory.index + 1}/{versionHistory.versions.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={aiBusy || versionHistory.index >= versionHistory.versions.length - 1}
+                        aria-label="Phiên bản sau"
+                        onClick={() => handleStepVersion(1)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {selectionPreview && (
+                  <div className="flex flex-col gap-1.5 rounded-control border border-primary/40 bg-surface p-2.5 text-caption">
+                    <p className="font-semibold text-foreground">Xem trước đoạn AI sửa</p>
+                    <p className="whitespace-pre-line text-muted-foreground line-through">
+                      {selectionPreview.oldText}
+                    </p>
+                    <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
+                      {selectionPreview.replacement}
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectionPreview(null)}
+                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                      >
+                        Bỏ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleApplySelectionPreview}
+                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
+                      >
+                        Dùng
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {aiError && (
+                  <p role="alert" className="text-caption text-state-action">
+                    {aiError}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {onRevertEdit && (
+                <button
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={handleRevert}
+                  className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Hoàn tác về bản AI
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={aiBusy}
+                onClick={handleDone}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Xong
+              </button>
+            </div>
+          </div>
+        ) : showWarnings && textLocated ? (
+          <>
+            <HighlightedText
+              text={textLocated.text}
+              marks={textMarks}
+              idPrefix={idPrefix}
+              flashNumber={flashNumber}
+              anchorNumbers={textAnchorNumbers}
+              className="mt-2 whitespace-pre-line text-body text-foreground"
+            />
+            {draft.hashtags.length > 0 && hashtagLocated && (
+              <HighlightedText
+                text={hashtagLocated.text}
+                marks={hashtagMarks}
+                idPrefix={idPrefix}
+                flashNumber={flashNumber}
+                anchorNumbers={hashtagAnchorNumbers}
+                className="mt-1.5 text-caption text-brand-dark"
+              />
+            )}
+          </>
+        ) : (
+          <>
+            <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
+            {draft.hashtags.length > 0 && (
+              <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+            )}
+          </>
+        )}
+
+        {!editing && aiBusyMode === "flag" && (
+          <p role="status" className="mt-2 text-caption font-medium text-primary">
+            AI đang sửa theo cảnh báo…
+          </p>
+        )}
+
+        {!editing && aiError && (
+          <p role="alert" className="mt-2 text-caption text-state-action">
+            {aiError}
+          </p>
+        )}
+
+        {!editing && flagFixPreview && (
+          <div className="mt-2.5 flex flex-col gap-1.5 rounded-control border border-primary/40 bg-background p-2.5 text-caption">
+            <p className="font-semibold text-foreground">
+              {flagFixPreview.mode === "selection"
+                ? "Xem trước đoạn AI sửa theo cảnh báo"
+                : "Xem trước bài AI viết lại theo cảnh báo"}
+            </p>
+            <p className="whitespace-pre-line text-muted-foreground line-through">
+              {flagFixPreview.oldText}
+            </p>
+            <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
+              {flagFixPreview.mode === "selection"
+                ? flagFixPreview.replacement
+                : flagFixPreview.nextText}
+            </p>
+            {flagFixPreview.mode === "full" && flagFixPreview.nextHashtags.length > 0 && (
+              <p className="text-caption text-brand-dark">{flagFixPreview.nextHashtags.join(" ")}</p>
+            )}
+            <div className="flex items-center justify-end gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setFlagFixPreview(null)}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+              >
+                Bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyFlagFixPreview}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
+              >
+                Dùng
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showWarnings && textLocated && (
+          <div
+            id={warningsListId}
+            className="mt-3 flex flex-col gap-2 border-t border-border pt-2.5"
+          >
+            <p className="text-caption font-semibold text-foreground">
+              Cảnh báo của bài này ({sortedFlags.length})
+            </p>
+            <ol className="flex flex-col gap-2">
+              {textLocated.items.map((item, idx) => {
+                const tagRanges = hashtagLocated?.items[idx]?.ranges ?? [];
+                const isLocated = item.ranges.length > 0 || tagRanges.length > 0;
+                return (
+                  <li key={`${item.flag.rule_id}-${idx}`}>
+                    <FlagCard
+                      flag={item.flag}
+                      number={item.number}
+                      located={isLocated}
+                      highlighted={flashNumber === item.number}
+                      onSelect={isLocated ? () => handleSelectFlag(item.number) : undefined}
+                      onAcceptFix={
+                        canUseFlagActions && onAiEdit
+                          ? () => handleAcceptFlagFix(item.flag)
+                          : undefined
+                      }
+                      onDismiss={
+                        canUseFlagActions && onDismissFlag
+                          ? () => onDismissFlag(ref, item.flag)
+                          : undefined
+                      }
+                      actionBusy={aiBusy}
+                    />
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+
+        {!editing && dismissedCount > 0 && onRestoreDismissed && (
+          <div className="mt-2">
+            <button
+              type="button"
+              onClick={() => onRestoreDismissed(ref)}
+              className="inline-flex cursor-pointer items-center text-[12px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Hiện {dismissedCount} cảnh báo đã bỏ qua
+            </button>
+          </div>
         )}
       </div>
 
@@ -108,6 +1137,14 @@ function DraftCard({
         model={model}
         reviewModel={reviewModel}
         reviewUsedFallback={reviewUsedFallback}
+        topic={topic}
+        onAcceptFlag={canUseFlagActions && onAiEdit ? handleAcceptFlagFix : undefined}
+        onDismissFlag={
+          canUseFlagActions && onDismissFlag ? (flag) => onDismissFlag(ref, flag) : undefined
+        }
+        flagActionBusy={aiBusy}
+        dismissedCount={dismissedCount}
+        onRestoreDismissed={onRestoreDismissed ? () => onRestoreDismissed(ref) : undefined}
       />
     </article>
   );
@@ -127,24 +1164,72 @@ export function DraftsReview({
   showManual,
   submittedForApproval,
   onSubmitForApproval,
+  hideSubmitFooter = false,
   facts = [],
   knowledgeUsed = [],
   knowledgeSource = "demo",
   model = "",
   reviewModel = "",
   reviewUsedFallback = false,
+  topic = "",
+  editedRefs,
+  onSaveEdit,
+  onRevertEdit,
+  onAiEdit,
+  onApplyFlagFix,
+  onDismissFlag,
+  onRestoreDismissed,
+  dismissedCountByRef,
+  dirtyRecheckRefs,
+  onRecheckDraft,
+  onOpenSummary,
 }: DraftsReviewProps) {
+  const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
+  const [openWarningRefs, setOpenWarningRefs] = useState<Set<string>>(() => new Set());
+
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
+
+  function toggleWarningRef(ref: string) {
+    setOpenWarningRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ref)) next.delete(ref);
+      else next.add(ref);
+      return next;
+    });
+  }
+
+  function toggleTabWarnings(tab: DraftPlatformTab) {
+    const flaggedRefs = tab.drafts
+      .map((d) => refOf(d))
+      .filter((ref) => (reviewByRef.get(ref)?.flags.length ?? 0) > 0);
+    if (flaggedRefs.length === 0) return;
+
+    const allOpen = flaggedRefs.every((ref) => openWarningRefs.has(ref));
+    if (allOpen) {
+      setOpenWarningRefs((prev) => {
+        const next = new Set(prev);
+        for (const ref of flaggedRefs) next.delete(ref);
+        return next;
+      });
+    } else {
+      setSelectedChannel(tab.channel);
+      setOpenWarningRefs((prev) => {
+        const next = new Set(prev);
+        for (const ref of flaggedRefs) next.add(ref);
+        return next;
+      });
+    }
+  }
 
   if (isWriting) return null;
 
   if (writeError) {
     return (
-      <div className="flex flex-col gap-4 rounded-card border border-border bg-surface p-5">
+      <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
         <Notice tone="action" title="Chưa viết được bài" description={writeError.error} />
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-2">
           {writeError.retryable && (
             <Button variant="primary" onClick={onRetryWrite}>
               Thử lại
@@ -162,18 +1247,17 @@ export function DraftsReview({
 
   if (!drafts || drafts.length === 0) return null;
 
-  const socialDrafts = drafts.filter((d) => d.channel === "facebook" || d.channel === "instagram");
-  const primaryDrafts = socialDrafts.length > 0 ? socialDrafts : drafts;
-  const extraDrafts = socialDrafts.length > 0
-    ? drafts.filter((d) => d.channel !== "facebook" && d.channel !== "instagram")
-    : [];
-
+  const tabs = buildDraftPlatformTabs(drafts, reviews);
+  const showTabs = shouldShowPlatformTabs(tabs);
+  const activeChannel = resolveActivePlatformTab(tabs, selectedChannel);
+  const activeTab = tabs.find((t) => t.channel === activeChannel) ?? tabs[0];
+  const visibleDrafts = activeTab ? activeTab.drafts : drafts;
   const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
 
   return (
-    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-5">
+    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-3">
       {!isChecking && reviewError && (
-        <div className="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
+        <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
           <Notice tone="action" title="Chưa kiểm tra được bản nháp" description={reviewError.error} />
           {reviewError.retryable && (
             <div>
@@ -185,72 +1269,148 @@ export function DraftsReview({
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {primaryDrafts.map((d) => (
-          <DraftCard
-            key={refOf(d)}
-            draft={d}
-            review={reviewByRef.get(refOf(d))}
-            segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
-            facts={facts}
-            knowledgeUsed={knowledgeUsed}
-            knowledgeSource={knowledgeSource}
-            model={model}
-            reviewModel={reviewModel}
-            reviewUsedFallback={reviewUsedFallback}
-          />
-        ))}
-      </div>
+      {(showTabs || onOpenSummary) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showTabs && (
+            <div
+              role="tablist"
+              aria-label="Chọn nền tảng xem bản nháp"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {tabs.map((tab) => {
+                const isActive = tab.channel === activeTab?.channel;
+                const statusPillClass = getStatusPillClass(tab.status.tone);
+                const flaggedRefs = tab.drafts
+                  .map((d) => refOf(d))
+                  .filter((ref) => (reviewByRef.get(ref)?.flags.length ?? 0) > 0);
+                const tabWarningsOpen =
+                  flaggedRefs.length > 0 && flaggedRefs.every((ref) => openWarningRefs.has(ref));
 
-      {extraDrafts.length > 0 && (
-        <details className="rounded-card border border-border bg-surface px-5 py-3">
-          <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-2 text-body font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-            <span>Xem thêm {extraDrafts.length} bản gửi riêng</span>
-          </summary>
-          <div className="mt-4 grid grid-cols-1 gap-4 border-t border-border pt-4 lg:grid-cols-2">
-            {extraDrafts.map((d) => (
-              <DraftCard
-                key={refOf(d)}
-                draft={d}
-                review={reviewByRef.get(refOf(d))}
-                segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
-                facts={facts}
-                knowledgeUsed={knowledgeUsed}
-                knowledgeSource={knowledgeSource}
-                model={model}
-                reviewModel={reviewModel}
-                reviewUsedFallback={reviewUsedFallback}
-              />
-            ))}
-          </div>
-        </details>
+                return (
+                  <div
+                    key={tab.channel}
+                    className={[
+                      "inline-flex min-h-[2.25rem] items-center gap-1 rounded-control border px-2 py-1 text-caption font-semibold transition-colors",
+                      getTabBrandClasses(tab.channel, isActive),
+                    ].join(" ")}
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setSelectedChannel(tab.channel)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <PlatformIcon
+                        platform={tab.channel}
+                        tone={isActive ? "inverse" : "brand"}
+                        size={16}
+                      />
+                      <span>{tab.label}</span>
+                    </button>
+                    {tab.status.count > 0 ? (
+                      <button
+                        type="button"
+                        aria-expanded={tabWarningsOpen}
+                        onClick={() => toggleTabWarnings(tab)}
+                        className={[
+                          "inline-flex cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          statusPillClass,
+                        ].join(" ")}
+                      >
+                        <span>{tab.status.label}</span>
+                        <span aria-hidden="true">{tabWarningsOpen ? "▴" : "▾"}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className={[
+                          "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                          statusPillClass,
+                        ].join(" ")}
+                      >
+                        {tab.status.label}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {onOpenSummary && (
+            <button
+              type="button"
+              onClick={onOpenSummary}
+              className="ml-auto inline-flex min-h-[2.25rem] shrink-0 cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Xem tóm tắt bài gốc
+            </button>
+          )}
+        </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        <Button variant="primary" fullWidth onClick={onSubmitForApproval} disabled={!canSubmit}>
-          {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
-        </Button>
-
-        {!isChecking && reviews && blockingCount > 0 && (
-          <p role="status" className="text-caption text-state-action">
-            Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
-          </p>
-        )}
-
-        {submittedForApproval && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-state-ok-bg px-4 py-3 text-caption font-semibold text-state-ok">
-            <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
-            {workspace && (
-              <Link
-                href={`/${workspace}/duyet`}
-                className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Mở mục Chờ duyệt
-              </Link>
-            )}
-          </div>
-        )}
+      <div role="tabpanel" className="flex flex-col gap-3">
+        {visibleDrafts.map((d) => {
+          const ref = refOf(d);
+          return (
+            <DraftCard
+              key={ref}
+              draft={d}
+              review={reviewByRef.get(ref)}
+              segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
+              facts={facts}
+              knowledgeUsed={knowledgeUsed}
+              knowledgeSource={knowledgeSource}
+              model={model}
+              reviewModel={reviewModel}
+              reviewUsedFallback={reviewUsedFallback}
+              topic={topic}
+              isEdited={Boolean(editedRefs?.has(ref))}
+              canEdit={!submittedForApproval}
+              isChecking={isChecking}
+              needsRecheck={Boolean(dirtyRecheckRefs?.has(ref))}
+              dismissedCount={dismissedCountByRef?.[ref] ?? 0}
+              warningsOpen={openWarningRefs.has(ref)}
+              onToggleWarnings={() => toggleWarningRef(ref)}
+              onSaveEdit={onSaveEdit}
+              onRevertEdit={onRevertEdit}
+              onAiEdit={onAiEdit}
+              onApplyFlagFix={onApplyFlagFix}
+              onDismissFlag={onDismissFlag}
+              onRestoreDismissed={onRestoreDismissed}
+              onRecheckDraft={onRecheckDraft}
+            />
+          );
+        })}
       </div>
+
+      {!hideSubmitFooter && (
+        <div className="flex flex-col gap-3">
+          <Button variant="primary" fullWidth onClick={onSubmitForApproval} disabled={!canSubmit}>
+            {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+          </Button>
+
+          {!isChecking && reviews && blockingCount > 0 && (
+            <p role="status" className="text-caption text-state-action">
+              Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
+            </p>
+          )}
+
+          {submittedForApproval && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-state-ok-bg px-4 py-3 text-caption font-semibold text-state-ok">
+              <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
+              {workspace && (
+                <Link
+                  href={`/${workspace}/duyet`}
+                  className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Mở mục Chờ duyệt
+                </Link>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }
