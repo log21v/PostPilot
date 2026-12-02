@@ -85,11 +85,11 @@ function DraftCard({
 
   return (
     <article
-      className="flex flex-col justify-between rounded-card border border-border bg-surface p-5"
+      className="flex flex-col justify-between rounded-card border border-border bg-surface p-3.5"
       aria-label={ref}
     >
       <div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
           <h3 className="text-section font-semibold text-foreground">
             {CHANNEL_LABELS[draft.channel]}
             {segmentName ? ` · ${segmentName}` : ""}
@@ -102,11 +102,11 @@ function DraftCard({
         </div>
 
         {draft.subject && (
-          <p className="mt-3 text-body font-semibold text-foreground">{draft.subject}</p>
+          <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
         )}
-        <p className="mt-3 whitespace-pre-line text-body text-foreground">{draft.text}</p>
+        <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
         {draft.hashtags.length > 0 && (
-          <p className="mt-2 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+          <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
         )}
       </div>
 
@@ -158,9 +158,9 @@ export function DraftsReview({
 
   if (writeError) {
     return (
-      <div className="flex flex-col gap-4 rounded-card border border-border bg-surface p-5">
+      <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
         <Notice tone="action" title="Chưa viết được bài" description={writeError.error} />
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-wrap gap-2">
           {writeError.retryable && (
             <Button variant="primary" onClick={onRetryWrite}>
               Thử lại
@@ -186,9 +186,9 @@ export function DraftsReview({
   const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
 
   return (
-    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-4">
+    <section aria-label="Bản nháp bài viết" className="flex flex-col gap-3">
       {!isChecking && reviewError && (
-        <div className="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
+        <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
           <Notice tone="action" title="Chưa kiểm tra được bản nháp" description={reviewError.error} />
           {reviewError.retryable && (
             <div>
@@ -204,7 +204,7 @@ export function DraftsReview({
         <div
           role="tablist"
           aria-label="Chọn nền tảng xem bản nháp"
-          className="flex flex-wrap items-center gap-2"
+          className="flex flex-wrap items-center gap-1.5"
         >
           {tabs.map((tab) => {
             const isActive = tab.channel === activeTab?.channel;
@@ -226,7 +226,7 @@ export function DraftsReview({
                 aria-selected={isActive}
                 onClick={() => setSelectedChannel(tab.channel)}
                 className={[
-                  "inline-flex min-h-[2.75rem] cursor-pointer items-center gap-2 rounded-control border px-3.5 py-1.5 text-caption font-semibold transition-colors",
+                  "inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1 text-caption font-semibold transition-colors",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isActive
                     ? "border-primary bg-primary text-primary-foreground"
@@ -234,7 +234,7 @@ export function DraftsReview({
                 ].join(" ")}
               >
                 <span>{tab.label}</span>
-                <span className={["rounded-full px-2 py-0.5 text-xs font-semibold", statusPillClass].join(" ")}>
+                <span className={["rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none", statusPillClass].join(" ")}>
                   {tab.status.label}
                 </span>
               </button>
@@ -243,7 +243,7 @@ export function DraftsReview({
         </div>
       )}
 
-      <div role="tabpanel" className="flex flex-col gap-4">
+      <div role="tabpanel" className="flex flex-col gap-3">
         {visibleDrafts.map((d) => (
           <DraftCard
             key={refOf(d)}

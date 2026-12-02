@@ -82,7 +82,7 @@ export function ChannelListBox({
         disabled={disabled}
         onClick={() => setOpen((prev) => !prev)}
         className={[
-          "mt-1.5 flex min-h-[3rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border bg-surface px-3.5 py-2 text-left text-body transition-colors",
+          "mt-1 flex min-h-[2.625rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border bg-surface px-2.5 py-1.5 text-left text-body transition-colors",
           "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
           open ? "border-primary" : "border-input hover:border-primary",
           noneSelected ? "text-muted-foreground" : "font-medium text-foreground",
@@ -99,7 +99,7 @@ export function ChannelListBox({
           role="listbox"
           aria-multiselectable="true"
           aria-labelledby={labelId}
-          className="absolute left-0 right-0 top-full z-20 mt-1.5 rounded-control border border-border bg-surface p-1.5 shadow-md"
+          className="absolute left-0 right-0 top-full z-20 mt-1 rounded-control border border-border bg-surface p-1 shadow-md"
         >
           {CHANNEL_OPTIONS.map((option) => {
             const checked = selection[option.key];
@@ -111,7 +111,7 @@ export function ChannelListBox({
                 role="option"
                 aria-selected={checked}
                 className={[
-                  "flex min-h-[2.75rem] cursor-pointer items-center gap-3 rounded-control px-3 py-1.5 text-body transition-colors",
+                  "flex min-h-[2.25rem] cursor-pointer items-center gap-2 rounded-control px-2.5 py-1 text-body transition-colors",
                   checked
                     ? "bg-primary-soft font-semibold text-brand-dark"
                     : "text-foreground hover:bg-background",
@@ -123,7 +123,7 @@ export function ChannelListBox({
                   checked={checked}
                   disabled={disabled}
                   onChange={() => onToggle(option.key)}
-                  className="h-4.5 w-4.5 accent-primary"
+                  className="h-4 w-4 accent-primary"
                 />
                 <span>{option.label}</span>
               </label>

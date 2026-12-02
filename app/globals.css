@@ -10,11 +10,11 @@
   --font-sans: var(--font-be-vietnam), system-ui, sans-serif;
   --font-display: var(--font-bricolage), var(--font-be-vietnam), system-ui, sans-serif; /* chỉ logo */
 
-  /* ---------- Cỡ chữ: theo rem để co giãn theo --ui-scale (ở 0.85: caption ~14px, body ~15.3px, section ~18.7px, page ~27.2px) ---------- */
-  --text-caption: 1.03rem;  /* chú thích */
-  --text-body: 1.125rem;    /* chữ thường, nút */
-  --text-section: 1.375rem; /* tiêu đề khối */
-  --text-page: 2rem;        /* tiêu đề trang */
+  /* ---------- Cỡ chữ: theo rem để co giãn theo --ui-scale (ở 0.85: caption ~12px, body ~13.6px, section ~15.3px, page ~18.7px) ---------- */
+  --text-caption: 0.875rem; /* chú thích, nhãn phụ */
+  --text-body: 1rem;        /* chữ thân bài, nút */
+  --text-section: 1.125rem; /* tiêu đề khối */
+  --text-page: 1.375rem;    /* tiêu đề trang */
 
   /* ---------- Màu bấm (nút, link, mục đang chọn) ---------- */
   --color-primary: #2C45BE;
@@ -53,9 +53,9 @@
   /* Nhãn "✦ AI viết nháp" dùng state-draft (xám), không có màu riêng */
 
   /* ---------- Bo góc & kích thước chạm (theo rem để co giãn theo --ui-scale) ---------- */
-  --radius-control: 0.875rem; /* nút, ô nhập */
-  --radius-card: 1.25rem;
-  --spacing-touch: 3.25rem;   /* chiều cao tối thiểu nút (~44px ở 0.85) */
+  --radius-control: 0.5rem;  /* nút, ô nhập */
+  --radius-card: 0.75rem;
+  --spacing-touch: 2.625rem; /* chiều cao tối thiểu nút/ô nhập (~36px ở 0.85) */
 }
 
 :root {
@@ -72,7 +72,7 @@ body {
   color: var(--color-foreground);
   font-family: var(--font-sans);
   font-size: var(--text-body);
-  line-height: 1.6;
+  line-height: 1.5;
 }
 
 /*

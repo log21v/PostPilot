@@ -34,7 +34,7 @@ export function Badge(props: BadgeProps) {
       : { tone: props.tone, icon: props.icon, label: props.label };
 
   const classes = [
-    "inline-flex items-center gap-1.5 rounded-control px-3 py-1 text-caption font-semibold",
+    "inline-flex items-center gap-1 rounded-control px-2 py-0.5 text-caption font-semibold",
     TONE_CLASSES[view.tone],
     props.className ?? "",
   ]

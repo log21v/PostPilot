@@ -198,13 +198,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
   const savedVariantIds = useRef<string[] | null>(null);
 
-  // Màn hẹp (dưới lg): tự cuộn tới khung kết quả khi có bản nháp mới.
+  // Màn hẹp (dưới lg): tự cuộn tới khung phải khi tới điểm dừng, cần xử lý lỗi link hoặc có bản nháp mới.
   useEffect(() => {
-    if (!drafts || drafts.length === 0) return;
+    const shouldScroll =
+      quickCheckState === "paused" || Boolean(fetchError) || Boolean(drafts && drafts.length > 0);
+    if (!shouldScroll) return;
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [drafts]);
+  }, [quickCheckState, fetchError, drafts]);
 
   function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
     setStages((prev) => updateStage(prev, id, patch));
@@ -460,9 +462,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       return;
     }
 
-    // Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở khung trái ngay sau bước 2 (Tóm tắt ý chính).
+    // Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở đầu khung phải ngay sau bước 2 (Tóm tắt ý chính).
     setQuickCheckState("paused");
-    setQuickCheckNote('Chọn chủ đề ở khung bên trái rồi bấm "Tiếp tục viết bài".');
+    setQuickCheckNote('Chọn chủ đề ở khung bên phải rồi bấm "Tiếp tục viết bài".');
     setShowSummaryDrawer(false);
   }
 
@@ -693,142 +695,165 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
   const hasDrafts = !!drafts && drafts.length > 0;
 
+  const hasRightDecisionOrResult =
+    Boolean(fetchError) || showTopicChoice || hasDrafts || Boolean(writeError) || hasSummarySection;
+
   return (
     <div
       data-full-bleed-workspace=""
-      className="flex flex-col lg:grid lg:h-[calc(100vh-4.0625rem)] lg:grid-cols-[minmax(22rem,42%)_1fr] lg:overflow-hidden"
+      className={[
+        "flex flex-col lg:grid lg:h-[calc(100vh-3.5625rem)] lg:grid-cols-[minmax(19rem,38%)_1fr] lg:overflow-hidden",
+        hasStarted ? "pb-14 lg:pb-0" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      {/* KHUNG TRÁI: Đầu vào và thao tác chính */}
+      {/* KHUNG TRÁI: Đầu vào + nút thao tác chính; tiến độ AI dính góc dưới cùng */}
       <section
         aria-label="Thiết lập bài viết"
-        className="flex flex-col gap-4 border-b border-border bg-surface p-4 sm:p-5 lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r"
+        className="flex flex-col border-b border-border bg-surface lg:h-full lg:overflow-y-auto lg:border-b-0 lg:border-r"
       >
-        <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-3">
-          <h1 className="text-section font-semibold text-foreground">Tạo bài mới</h1>
-          <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
-        </header>
+        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+          <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+            <h1 className="text-page font-semibold text-foreground">Tạo bài mới</h1>
+            <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
+          </header>
 
-        <ChannelListBox
-          selection={channels}
-          onToggle={handleToggleChannel}
-          disabled={isPipelineBusy}
-        />
-
-        <div>
-          <Field
-            id="source-input"
-            as="textarea"
-            label="Link bài gốc hoặc nội dung"
-            hint="Dán link bài viết công khai hoặc dán trực tiếp nội dung chính."
-            textareaProps={{
-              rows: 5,
-              value: sourceText,
-              placeholder: data.sourcePlaceholder,
-              onChange: (event) => setSourceText(event.target.value),
-            }}
+          <ChannelListBox
+            selection={channels}
+            onToggle={handleToggleChannel}
+            disabled={isPipelineBusy}
           />
-        </div>
 
-        {/* Mục Ảnh: chưa có xử lý ảnh trong luồng (MT-P3), vô hiệu hóa rõ ràng */}
-        <div className="flex flex-col gap-1.5">
-          <span className="text-caption font-semibold text-foreground">Ảnh</span>
-          <div className="flex items-center justify-between gap-3 rounded-control border border-dashed border-input bg-background px-3.5 py-2.5">
-            <button
-              type="button"
-              disabled
-              aria-disabled="true"
-              className="inline-flex cursor-not-allowed items-center gap-2 text-body font-medium text-muted-foreground opacity-75"
-            >
-              <ImagePlaceholderIcon />
-              <span>Thêm ảnh</span>
-            </button>
-            <span className="rounded-full bg-state-draft-bg px-2.5 py-0.5 text-xs font-semibold text-state-draft">
-              Sắp có
-            </span>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Button
-            variant={showTopicChoice || hasDrafts ? "secondary" : "primary"}
-            onClick={handleStartWrite}
-            disabled={isPipelineBusy || !sourceText.trim() || selectedChannelList.length === 0}
-          >
-            {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
-          </Button>
-
-          {facts && (
-            <Button
-              variant="secondary"
-              onClick={handleToggleSummaryDrawer}
-              disabled={isPipelineBusy}
-            >
-              {showSummaryDrawer ? "Ẩn tóm tắt" : "Sửa tóm tắt"}
-            </Button>
-          )}
-        </div>
-
-        {fetchError && (
-          <div className="flex flex-col gap-3 border-t border-border pt-4">
-            <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+          <div>
             <Field
-              id="source-paste"
+              id="source-input"
               as="textarea"
-              label="Dán nội dung bài gốc"
-              hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+              label="Link bài gốc hoặc nội dung"
+              hint="Dán link bài viết công khai hoặc dán trực tiếp nội dung chính."
               textareaProps={{
-                rows: 5,
-                value: pastedText,
-                onChange: (event) => setPastedText(event.target.value),
+                rows: 3,
+                value: sourceText,
+                placeholder: data.sourcePlaceholder,
+                onChange: (event) => setSourceText(event.target.value),
               }}
             />
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={handleUsePastedText}
-              disabled={!pastedText.trim() || isPipelineBusy}
-            >
-              Dùng nội dung này để viết bài
-            </Button>
           </div>
-        )}
 
-        {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ngay dưới form ở khung trái */}
-        {showTopicChoice && (
-          <TopicChoice
-            options={topicOptions}
-            selection={topicSelection}
-            customTopic={customTopic}
-            onSelect={setTopicSelection}
-            onCustomTopicChange={setCustomTopic}
-            onContinue={handleContinueWriteFromQuickCheck}
-            continueDisabled={!canContinueQuickCheck}
-            continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
-            busy={isPipelineBusy}
+          {/* Mục Ảnh: chưa có xử lý ảnh trong luồng (MT-P3), vô hiệu hóa rõ ràng */}
+          <div className="flex flex-col gap-1">
+            <span className="text-caption font-semibold text-foreground">Ảnh</span>
+            <div className="flex min-h-[2.5rem] items-center justify-between gap-2 rounded-control border border-dashed border-input bg-background px-2.5 py-1.5">
+              <button
+                type="button"
+                disabled
+                aria-disabled="true"
+                className="inline-flex cursor-not-allowed items-center gap-1.5 text-body font-medium text-muted-foreground opacity-75"
+              >
+                <ImagePlaceholderIcon />
+                <span>Thêm ảnh</span>
+              </button>
+              <span className="rounded-full bg-state-draft-bg px-2 py-0.5 text-[11px] font-semibold leading-none text-state-draft">
+                Sắp có
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <Button
+              variant={showTopicChoice || hasDrafts ? "secondary" : "primary"}
+              onClick={handleStartWrite}
+              disabled={isPipelineBusy || !sourceText.trim() || selectedChannelList.length === 0}
+            >
+              {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
+            </Button>
+
+            {facts && (
+              <Button
+                variant="secondary"
+                onClick={handleToggleSummaryDrawer}
+                disabled={isPipelineBusy}
+              >
+                {showSummaryDrawer ? "Ẩn tóm tắt" : "Sửa tóm tắt"}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {/* Tiến độ AI: chỉ hiện khi đã chạy, dính góc dưới cùng khung trái (mobile dính đáy màn hình) */}
+        {hasStarted && (
+          <PipelineProgress
+            stages={stages}
+            quickCheckState={quickCheckState}
+            quickCheckNote={quickCheckNote}
+            draftReviewState={draftReviewState}
+            timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
           />
         )}
       </section>
 
-      {/* KHUNG PHẢI: Tiến độ, bản nháp theo tab, tóm tắt thu gọn và nút Gửi duyệt dính đáy */}
+      {/* KHUNG PHẢI: Mọi quyết định của người dùng + bản nháp theo tab + tóm tắt thu gọn + Gửi duyệt dính đáy */}
       <section
         ref={rightPaneRef}
         aria-label="Kết quả bản nháp"
         className="flex flex-col bg-background lg:h-full lg:overflow-hidden"
       >
-        <div className="flex flex-1 flex-col gap-4 p-4 sm:p-5 lg:overflow-y-auto">
-          {!hasStarted ? (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-6 py-12 text-center">
+        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
+          {!hasStarted && (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-4 py-8 text-center">
               <p className="text-section font-semibold text-foreground">Bản nháp sẽ hiện ở đây</p>
-              <p className="mt-1.5 max-w-md text-caption text-muted-foreground">
+              <p className="mt-1 max-w-md text-caption text-muted-foreground">
                 Chọn kênh, dán link hoặc nội dung bài gốc ở khung bên trái rồi bấm &ldquo;Viết bài&rdquo; để bắt đầu.
               </p>
             </div>
-          ) : (
-            <PipelineProgress
-              stages={stages}
-              quickCheckState={quickCheckState}
-              quickCheckNote={quickCheckNote}
-              draftReviewState={draftReviewState}
+          )}
+
+          {hasStarted && !hasRightDecisionOrResult && (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-4 py-8 text-center">
+              <p className="text-section font-semibold text-foreground">Đang xử lý bài gốc…</p>
+              <p className="mt-1 max-w-md text-caption text-muted-foreground">
+                Khi có chủ đề cần chọn hoặc bản nháp sẵn sàng, nội dung sẽ hiện ngay tại đây.
+              </p>
+            </div>
+          )}
+
+          {fetchError && (
+            <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
+              <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+              <Field
+                id="source-paste"
+                as="textarea"
+                label="Dán nội dung bài gốc"
+                hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+                textareaProps={{
+                  rows: 3,
+                  value: pastedText,
+                  onChange: (event) => setPastedText(event.target.value),
+                }}
+              />
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={handleUsePastedText}
+                disabled={!pastedText.trim() || isPipelineBusy}
+              >
+                Dùng nội dung này để viết bài
+              </Button>
+            </div>
+          )}
+
+          {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở đầu khung phải */}
+          {showTopicChoice && (
+            <TopicChoice
+              options={topicOptions}
+              selection={topicSelection}
+              customTopic={customTopic}
+              onSelect={setTopicSelection}
+              onCustomTopicChange={setCustomTopic}
+              onContinue={handleContinueWriteFromQuickCheck}
+              continueDisabled={!canContinueQuickCheck}
+              continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+              busy={isPipelineBusy}
             />
           )}
 
@@ -877,19 +902,19 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {/* Mục thu gọn "Xem tóm tắt bài gốc" (mặc định đóng, mở khi bấm hoặc bấm "Sửa tóm tắt"; không lồng thẻ) */}
           {hasSummarySection && (
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               <button
                 type="button"
                 aria-expanded={showSummaryDrawer}
                 onClick={() => setShowSummaryDrawer((prev) => !prev)}
-                className="flex min-h-[3rem] w-full cursor-pointer items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-2.5 text-left text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="flex min-h-[2.5rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 py-2 text-left text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 <span>Xem tóm tắt bài gốc</span>
                 <ChevronDownIcon open={showSummaryDrawer} />
               </button>
 
               {showSummaryDrawer && (
-                <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3">
                   <FactsReview
                     facts={facts}
                     flags={factFlags}
@@ -923,18 +948,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               )}
             </div>
           )}
-
-          {timings.length > 0 && (
-            <p className="mt-auto pt-2 text-xs text-muted-foreground" data-testid="gemini-timings">
-              Thời gian gọi Gemini: {formatTimings(timings)}
-            </p>
-          )}
         </div>
 
         {/* Nút Gửi duyệt luôn nhìn thấy ở cuối khung phải */}
         {hasDrafts && (
-          <div className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-surface px-4 py-3 sm:px-5">
-            <div className="flex flex-col gap-2">
+          <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:bottom-0">
+            <div className="flex flex-col gap-1.5">
               <Button variant="primary" fullWidth onClick={() => setSubmittedForApproval(true)} disabled={!canSubmit}>
                 {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
               </Button>
@@ -946,7 +965,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               )}
 
               {submittedForApproval && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3.5 py-2 text-caption font-semibold text-state-ok">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
                   <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
                   {workspace && (
                     <Link

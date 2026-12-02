@@ -44,11 +44,11 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-surface">
-      <div className="mx-auto flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-1.5 sm:px-5 lg:h-16 lg:flex-nowrap lg:py-0">
+      <div className="mx-auto flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1 sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0">
         {/* Bên trái: logo gọn */}
         <Link
           href={`/${workspace}/tao-noi-dung`}
-          className="shrink-0 font-display text-section font-bold leading-none text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="shrink-0 font-display text-page font-bold leading-none text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           PostPilot
         </Link>
@@ -68,7 +68,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={[
-                  "inline-flex h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-3 text-caption transition-colors",
+                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-body transition-colors",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isActive
                     ? "bg-primary-soft font-semibold text-brand-dark"
@@ -96,7 +96,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
             aria-label="Thương hiệu"
             value={workspace}
             onChange={(event) => handleWorkspaceChange(event.target.value)}
-            className="h-10 max-w-[13rem] rounded-control border border-input bg-surface px-2.5 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="h-9 max-w-[12rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {workspaces.map((item) => (
               <option key={item.slug} value={item.slug}>
@@ -107,7 +107,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
           <form action={signOut}>
             <button
               type="submit"
-              className="inline-flex h-10 cursor-pointer items-center whitespace-nowrap rounded-control px-2.5 text-caption font-medium text-muted-foreground transition-colors hover:bg-primary-soft hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex h-9 cursor-pointer items-center whitespace-nowrap rounded-control px-2 text-caption font-medium text-muted-foreground transition-colors hover:bg-primary-soft hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Đăng xuất
             </button>

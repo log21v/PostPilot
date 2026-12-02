@@ -64,7 +64,7 @@ export function SegmentsReview({
   return (
     <Card title="Nhóm khách áp dụng">
       {!rows && !isLoading && !error && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
           <p className="text-body text-muted-foreground">Chọn xong các ý chính ở trên rồi bấm đánh giá.</p>
           <div>
             <Button variant="secondary" onClick={onAssess} disabled={!canAssess}>
@@ -81,7 +81,7 @@ export function SegmentsReview({
       )}
 
       {!isLoading && error && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           <Notice tone="action" title="Chưa đánh giá được nhóm khách" description={error.error} />
           {error.retryable && (
             <div>
@@ -94,7 +94,7 @@ export function SegmentsReview({
       )}
 
       {!isLoading && rows && (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2.5">
           {flags.length > 0 && (
             <Notice
               tone="waiting"
@@ -115,7 +115,7 @@ export function SegmentsReview({
               const view = STATUS_VIEW[row.status];
               const selectId = `segment-status-${row.segment_id}`;
               return (
-                <li key={row.segment_id} className="py-3 first:pt-0 last:pb-0">
+                <li key={row.segment_id} className="py-2 first:pt-0 last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-body font-semibold text-foreground">
                       {names.get(row.segment_id) ?? row.segment_id}
@@ -135,7 +135,7 @@ export function SegmentsReview({
                       {row.open_questions.join(" ")}
                     </p>
                   )}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-3">
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
                     <label htmlFor={selectId} className="text-caption font-semibold text-foreground">
                       Trạng thái
                     </label>
@@ -143,7 +143,7 @@ export function SegmentsReview({
                       id={selectId}
                       value={row.status}
                       onChange={(e) => onChangeStatus(row.segment_id, e.target.value as SegmentStatus)}
-                      className="min-h-[52px] rounded-control border border-input bg-surface px-3 text-body text-foreground"
+                      className="min-h-[2.5rem] rounded-control border border-input bg-surface px-2.5 text-body text-foreground"
                     >
                       {STATUS_ORDER.map((s) => (
                         <option key={s} value={s}>
@@ -162,7 +162,7 @@ export function SegmentsReview({
             })}
           </ul>
 
-          <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <div className="flex flex-col gap-2 border-t border-border pt-3">
             <Field
               id="expert-input"
               as="textarea"
@@ -173,7 +173,7 @@ export function SegmentsReview({
                 onChange: (e) => onExpertDraftChange(e.target.value),
               }}
             />
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="secondary" onClick={onSaveExpertNote} disabled={!expertDraft.trim()}>
                 Lưu ghi chú
               </Button>

@@ -36,7 +36,7 @@ export function Notice({
 }: NoticeProps) {
   const resolvedIcon = icon ?? DEFAULT_ICONS[tone];
   const classes = [
-    "rounded-card border p-5",
+    "rounded-card border p-3.5",
     TONE_CLASSES[tone],
     className,
   ]
@@ -45,8 +45,8 @@ export function Notice({
 
   return (
     <div role={tone === "action" ? "alert" : "status"} className={classes}>
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex items-start gap-2">
           <span
             aria-hidden="true"
             className="mt-0.5 shrink-0 text-body font-bold"
@@ -55,8 +55,8 @@ export function Notice({
           </span>
           <div className="min-w-0">
             <p className="text-body font-semibold">{title}</p>
-            {description && <p className="mt-1 text-caption">{description}</p>}
-            {children && <div className="mt-3 text-caption">{children}</div>}
+            {description && <p className="mt-0.5 text-caption">{description}</p>}
+            {children && <div className="mt-2 text-caption">{children}</div>}
           </div>
         </div>
         {action && <div className="shrink-0">{action}</div>}

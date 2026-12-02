@@ -1,6 +1,7 @@
 "use client";
-// MT-P1 (D45, D46, D48): Thẻ tiến độ hiện dần từng bước (xong nối tiếp, đang chạy ở cuối), mỗi dòng có icon "i" chú giải;
-// khi xong cả 9 bước mặc định thu gọn thành 1 dòng "Xong 9 bước" + nút "Xem các bước".
+// MT-P1 (D45, D46, D48): Khối tiến độ gọn dính đáy khung trái (mobile dính đáy màn hình).
+// Khi đang chạy mặc định mở danh sách các bước kèm icon "i" chú giải; khi xong thu gọn thành 1 dòng.
+// Dòng thời gian gọi Gemini (T20) đặt gọn trong phần mở rộng.
 import { useId, useState } from "react";
 import {
   getActivePipelineProgress,
@@ -15,6 +16,8 @@ export interface PipelineProgressProps {
   quickCheckNote?: string;
   /** Trạng thái điểm dừng 2 (Xem lại bản nháp). */
   draftReviewState: "idle" | "ready";
+  /** T20: Chuỗi thời gian gọi Gemini đã định dạng, hiển thị nhỏ trong phần mở rộng. */
+  timingsText?: string;
 }
 
 function InfoCircleIcon({ className }: { className?: string }) {
@@ -27,7 +30,7 @@ function InfoCircleIcon({ className }: { className?: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={className ?? "h-4 w-4 shrink-0"}
+      className={className ?? "h-3.5 w-3.5 shrink-0"}
     >
       <circle cx="10" cy="10" r="8" />
       <path d="M10 9v5" />
@@ -46,7 +49,7 @@ function CheckIcon({ className }: { className?: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={className ?? "h-4 w-4 shrink-0"}
+      className={className ?? "h-3.5 w-3.5 shrink-0"}
     >
       <path d="M4.5 10.5 8.5 14.5 15.5 6.5" />
     </svg>
@@ -63,7 +66,7 @@ function AlertIcon({ className }: { className?: string }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={className ?? "h-4 w-4 shrink-0"}
+      className={className ?? "h-3.5 w-3.5 shrink-0"}
     >
       <path d="M10 5.5v5.5" />
       <circle cx="10" cy="14.2" r="0.8" fill="currentColor" stroke="none" />
@@ -80,10 +83,30 @@ function PauseIcon({ className }: { className?: string }) {
       strokeWidth={2.2}
       strokeLinecap="round"
       aria-hidden="true"
-      className={className ?? "h-4 w-4 shrink-0"}
+      className={className ?? "h-3.5 w-3.5 shrink-0"}
     >
       <path d="M7.5 6v8" />
       <path d="M12.5 6v8" />
+    </svg>
+  );
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={[
+        "h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
+        open ? "rotate-180" : "",
+      ].join(" ")}
+    >
+      <path d="m5 12.5 5-5 5 5" />
     </svg>
   );
 }
@@ -119,7 +142,7 @@ function StageInfoButton({ label, description }: { label: string; description: s
             setFocused(false);
           }
         }}
-        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-primary transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full text-primary transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <InfoCircleIcon />
       </button>
@@ -127,7 +150,7 @@ function StageInfoButton({ label, description }: { label: string; description: s
         <span
           id={tooltipId}
           role="tooltip"
-          className="absolute left-0 top-full z-20 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-control border border-border bg-surface p-2.5 text-caption font-normal text-foreground shadow-md"
+          className="absolute bottom-full left-0 z-30 mb-1.5 w-64 max-w-[calc(100vw-3rem)] rounded-control border border-border bg-surface p-2 text-caption font-normal text-foreground shadow-md"
         >
           {description}
         </span>
@@ -141,9 +164,9 @@ function StageStatusGlyph({ status }: { status: PipelineStage["status"] }) {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
       >
-        <CheckIcon className="h-3.5 w-3.5" />
+        <CheckIcon className="h-3 w-3" />
       </span>
     );
   }
@@ -151,9 +174,9 @@ function StageStatusGlyph({ status }: { status: PipelineStage["status"] }) {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-action-bg text-state-action"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-state-action-bg text-state-action"
       >
-        <AlertIcon className="h-3.5 w-3.5" />
+        <AlertIcon className="h-3 w-3" />
       </span>
     );
   }
@@ -161,16 +184,16 @@ function StageStatusGlyph({ status }: { status: PipelineStage["status"] }) {
     return (
       <span
         aria-hidden="true"
-        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
       >
-        <PauseIcon className="h-3.5 w-3.5" />
+        <PauseIcon className="h-3 w-3" />
       </span>
     );
   }
   return (
     <span
       aria-hidden="true"
-      className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary-soft border-t-primary"
+      className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-primary-soft border-t-primary"
     />
   );
 }
@@ -180,119 +203,152 @@ export function PipelineProgress({
   quickCheckState,
   quickCheckNote,
   draftReviewState,
+  timingsText,
 }: PipelineProgressProps) {
-  const [showCompletedList, setShowCompletedList] = useState(false);
+  const [toggleOverride, setToggleOverride] = useState<{ forDone: boolean; open: boolean } | null>(
+    null,
+  );
 
   const progress = getActivePipelineProgress(stages, quickCheckState, draftReviewState);
   const visibleStages = getVisiblePipelineStages(stages);
   const isDone = progress.status === "done";
-  const showList = !isDone || showCompletedList;
+  const isExpanded =
+    toggleOverride && toggleOverride.forDone === isDone ? toggleOverride.open : !isDone;
   const hasExplicitPausedStage = visibleStages.some((s) => s.status === "paused");
+
+  const headline =
+    progress.status === "running"
+      ? progress.stageLabel
+      : progress.status === "done"
+        ? `Xong ${progress.total} bước`
+        : progress.status === "paused"
+          ? "Chờ bạn quyết định"
+          : progress.title;
 
   return (
     <section
       aria-label="Tiến độ viết bài"
-      className="rounded-card border border-border bg-surface px-4 py-3.5"
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-3 py-2 shadow-[0_-2px_8px_rgba(15,23,42,0.08)] sm:px-4 lg:sticky lg:inset-x-auto lg:z-20 lg:shadow-none"
     >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <p role="status" className="text-section font-semibold text-foreground">
-            {progress.title}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2.5">
-          <span className="text-body font-semibold tabular-nums text-foreground">
-            {progress.stepNumber}/{progress.total}
-          </span>
-
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {progress.status === "running" && (
             <span
               aria-hidden="true"
-              className="h-8 w-8 animate-spin rounded-full border-4 border-primary-soft border-t-primary"
+              className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary-soft border-t-primary"
             />
           )}
           {progress.status === "done" && (
             <span
               aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
             >
-              <CheckIcon className="h-4.5 w-4.5" />
+              <CheckIcon className="h-3.5 w-3.5" />
             </span>
           )}
           {progress.status === "error" && (
             <span
               aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-state-action-bg text-state-action"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-action-bg text-state-action"
             >
-              <AlertIcon className="h-4.5 w-4.5" />
+              <AlertIcon className="h-3.5 w-3.5" />
             </span>
           )}
           {progress.status === "paused" && (
             <span
               aria-hidden="true"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
+              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
             >
-              <PauseIcon className="h-4.5 w-4.5" />
+              <PauseIcon className="h-3.5 w-3.5" />
             </span>
           )}
+
+          <p
+            role="status"
+            className={[
+              "truncate text-caption font-semibold",
+              progress.status === "done"
+                ? "text-state-ok"
+                : progress.status === "error"
+                  ? "text-state-action"
+                  : progress.status === "paused"
+                    ? "text-state-waiting"
+                    : "text-foreground",
+            ].join(" ")}
+          >
+            {headline}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-caption font-semibold tabular-nums text-muted-foreground">
+            {progress.stepNumber}/{progress.total}
+          </span>
+
+          <button
+            type="button"
+            aria-expanded={isExpanded}
+            onClick={() => setToggleOverride({ forDone: isDone, open: !isExpanded })}
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-control border border-input bg-surface px-2 text-caption font-medium text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span>{isExpanded ? "Thu gọn" : "Các bước"}</span>
+            <ChevronIcon open={isExpanded} />
+          </button>
         </div>
       </div>
 
-      {isDone && (
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-          <span className="inline-flex items-center gap-2 text-caption font-semibold text-state-ok">
-            <CheckIcon className="h-4 w-4" />
-            <span>Xong {progress.total} bước</span>
-          </span>
-          <button
-            type="button"
-            aria-expanded={showCompletedList}
-            onClick={() => setShowCompletedList((prev) => !prev)}
-            className="inline-flex min-h-[2.25rem] cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            {showCompletedList ? "Thu gọn" : "Xem các bước"}
-          </button>
-        </div>
-      )}
+      {isExpanded && (
+        <div className="mt-2 max-h-[40vh] overflow-y-auto border-t border-border pt-1.5 lg:max-h-none lg:overflow-visible">
+          <ol className="flex flex-col gap-0.5">
+            {visibleStages.map((stage) => {
+              const textClass =
+                stage.status === "error"
+                  ? "font-semibold text-state-action"
+                  : stage.status === "paused"
+                    ? "font-semibold text-state-waiting"
+                    : stage.status === "running"
+                      ? "font-semibold text-foreground"
+                      : "text-muted-foreground";
+              return (
+                <li key={stage.id} className="flex items-center gap-1.5 py-0.5 text-caption">
+                  <StageStatusGlyph status={stage.status} />
+                  <span className={["min-w-0 truncate", textClass].join(" ")}>{stage.label}</span>
+                  <StageInfoButton
+                    label={stage.label}
+                    description={
+                      stage.status === "error" && stage.summary ? stage.summary : stage.description
+                    }
+                  />
+                </li>
+              );
+            })}
 
-      {showList && (
-        <ol className="mt-2 flex flex-col gap-1 border-t border-border pt-2">
-          {visibleStages.map((stage) => {
-            const textClass =
-              stage.status === "error"
-                ? "font-semibold text-state-action"
-                : stage.status === "paused"
-                  ? "font-semibold text-state-waiting"
-                  : stage.status === "running"
-                    ? "font-semibold text-foreground"
-                    : "text-muted-foreground";
-            return (
-              <li key={stage.id} className="flex items-center gap-2 py-0.5 text-caption">
-                <StageStatusGlyph status={stage.status} />
-                <span className={textClass}>{stage.label}</span>
+            {quickCheckState === "paused" && !hasExplicitPausedStage && (
+              <li className="flex items-center gap-1.5 py-0.5 text-caption">
+                <StageStatusGlyph status="paused" />
+                <span className="min-w-0 truncate font-semibold text-state-waiting">
+                  Tạm dừng: chọn chủ đề
+                </span>
                 <StageInfoButton
-                  label={stage.label}
-                  description={stage.status === "error" && stage.summary ? stage.summary : stage.description}
+                  label="Tạm dừng: chọn chủ đề"
+                  description={
+                    quickCheckNote ||
+                    "PostPilot tạm dừng để bạn chọn chủ đề đăng bài ở khung bên phải trước khi viết tiếp."
+                  }
                 />
               </li>
-            );
-          })}
+            )}
+          </ol>
 
-          {quickCheckState === "paused" && !hasExplicitPausedStage && (
-            <li className="flex items-center gap-2 py-0.5 text-caption">
-              <StageStatusGlyph status="paused" />
-              <span className="font-semibold text-state-waiting">Tạm dừng: chọn chủ đề</span>
-              <StageInfoButton
-                label="Tạm dừng: chọn chủ đề"
-                description={
-                  quickCheckNote ||
-                  "PostPilot tạm dừng để bạn chọn chủ đề đăng bài trước khi viết tiếp."
-                }
-              />
-            </li>
+          {timingsText && (
+            <p
+              className="mt-1.5 border-t border-border pt-1 text-[11px] leading-snug text-muted-foreground"
+              data-testid="gemini-timings"
+            >
+              Thời gian gọi Gemini: {timingsText}
+            </p>
           )}
-        </ol>
+        </div>
       )}
     </section>
   );

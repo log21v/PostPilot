@@ -64,9 +64,9 @@ export function DraftReport({
   });
 
   return (
-    <div className="mt-4 border-t border-border pt-3">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <ul className="flex flex-col gap-1 text-caption text-muted-foreground">
+    <div className="mt-3 border-t border-border pt-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <ul className="flex flex-col gap-0.5 text-caption text-muted-foreground">
           {summaryLines.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -76,14 +76,14 @@ export function DraftReport({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
-          className="inline-flex min-h-[3.25rem] shrink-0 cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-4 py-2 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-[2.25rem] shrink-0 cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {expanded ? "Thu gọn" : "Xem chi tiết"}
         </button>
       </div>
 
       {expanded && (
-        <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4 text-caption text-foreground">
+        <div className="mt-3 flex flex-col gap-2.5 border-t border-border pt-2.5 text-caption text-foreground">
           {topic.trim() && (
             <div>
               <p className="font-semibold text-foreground">Chủ đề đã chọn</p>

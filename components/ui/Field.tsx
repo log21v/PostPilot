@@ -38,7 +38,7 @@ export type FieldProps = FieldInputProps | FieldTextareaProps | FieldCustomProps
 
 function controlClasses(hasError: boolean, extraClassName = ""): string {
   return [
-    "w-full min-h-[3.25rem] rounded-control border bg-surface px-3.5 py-2.5 text-body text-foreground placeholder:text-muted-foreground",
+    "w-full min-h-[2.625rem] rounded-control border bg-surface px-2.5 py-2 text-body text-foreground placeholder:text-muted-foreground",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     "disabled:cursor-not-allowed disabled:opacity-50",
     hasError ? "border-state-action" : "border-input",
@@ -54,13 +54,13 @@ export function Field(props: FieldProps) {
   const errorId = error ? `${id}-error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
 
-  const wrapperClasses = ["flex flex-col gap-2", className]
+  const wrapperClasses = ["flex flex-col gap-1", className]
     .filter(Boolean)
     .join(" ");
 
   return (
     <div className={wrapperClasses}>
-      <label htmlFor={id} className="text-body font-semibold text-foreground">
+      <label htmlFor={id} className="text-caption font-semibold text-foreground">
         {label}
         {required && (
           <span className="ml-1 text-state-action" aria-hidden="true">
@@ -77,7 +77,7 @@ export function Field(props: FieldProps) {
           required={required}
           aria-invalid={Boolean(error)}
           aria-describedby={describedBy}
-          rows={props.textareaProps?.rows ?? 4}
+          rows={props.textareaProps?.rows ?? 3}
           {...props.textareaProps}
           className={controlClasses(
             Boolean(error),

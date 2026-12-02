@@ -67,9 +67,9 @@ export function FactsReview({
         )}
 
         {!isLoading && error && (
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2.5">
             <Notice tone="action" title="Chưa rút được ý chính" description={error.error} />
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-wrap gap-2">
               {error.retryable && (
                 <Button variant="primary" onClick={onRetry}>
                   Thử lại
@@ -89,21 +89,21 @@ export function FactsReview({
         )}
 
         {!isLoading && facts && facts.length > 0 && (
-          <ul className="flex flex-col gap-3">
+          <ul className="flex flex-col gap-2">
             {facts.map((fact) => {
               const factFlags = flagsById.get(fact.id) ?? [];
               const checked = selected.has(fact.id);
               return (
-                <li key={fact.id} className="rounded-control border border-border bg-background px-4 py-3">
-                  <label className="flex cursor-pointer items-start gap-3">
+                <li key={fact.id} className="rounded-control border border-border bg-background px-3 py-2">
+                  <label className="flex cursor-pointer items-start gap-2.5">
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => onToggle(fact.id)}
-                      className="mt-1 h-5 w-5 shrink-0 accent-primary"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                       aria-label={`Dùng ý ${fact.id}`}
                     />
-                    <span className="flex flex-col gap-2">
+                    <span className="flex flex-col gap-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="text-body font-semibold text-brand-dark">{fact.id}</span>
                         <span className="text-caption text-muted-foreground">{TYPE_LABELS[fact.type]}</span>
@@ -137,7 +137,7 @@ export function FactsReview({
             as="textarea"
             label="Bản nháp"
             textareaProps={{
-              rows: 8,
+              rows: 5,
               value: manualDraft,
               onChange: (event) => onManualDraftChange(event.target.value),
             }}
