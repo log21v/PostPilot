@@ -34,8 +34,13 @@ import {
   type PipelineStageId,
 } from "./pipelineState";
 import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+import { suggestMode, type ModeSuggestion, type SuggestedMode } from "./suggestMode";
 
 const CURRENT_EDITOR = "Bạn";
+
+function toPipelineMode(mode: CreateMode): SuggestedMode {
+  return mode === "promo" ? "campaign" : "update";
+}
 
 interface SourceDraft {
   title: string;
@@ -72,17 +77,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
 
   const [mode, setMode] = useState<CreateMode>(data.defaultMode);
+  const [modeSuggestion, setModeSuggestion] = useState<ModeSuggestion | null>(null);
+  const [modeConfirmed, setModeConfirmed] = useState<boolean>(false);
+  const [modeOverridden, setModeOverridden] = useState<boolean>(false);
+  const [modeSwitchHint, setModeSwitchHint] = useState<string>("");
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
   const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean; email: boolean }>({
     facebook: true,
     instagram: true,
     email: false,
   });
-
-  // Trạng thái luồng mẫu cho chế độ quảng bá (giữ nguyên ngoài phạm vi MT-P1).
-  const [promoStep, setPromoStep] = useState<1 | 2>(1);
-  const [showAllPoints, setShowAllPoints] = useState<boolean>(false);
-  const [promoSubmitted, setPromoSubmitted] = useState<boolean>(false);
 
   // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng.
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -177,6 +181,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setQuickCheckNote("");
     setDraftReviewState("idle");
     setShowQuickCheckEditor(false);
+    setModeSwitchHint("");
     setStages(createInitialStages());
   }
 
@@ -195,6 +200,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     list: VariantDraft[],
     flags: VariantFlag[],
     variantIds: string[] | null,
+    pipelineMode: SuggestedMode,
   ) {
     setReviewError(null);
     setReviewModel("");
@@ -205,6 +211,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     const res = await reviewDraftsAction({
       workspace,
+      mode: pipelineMode,
       facts: chosen,
       source: {
         title: src.title,
@@ -253,6 +260,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     chosen: Fact[],
     segments: SegmentRow[],
     srcId: string | null,
+    pipelineMode: SuggestedMode,
     noteText?: string,
   ) {
     setDrafts(null);
@@ -273,6 +281,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     const writeRes = await generateVariantsAction({
       workspace,
+      mode: pipelineMode,
       facts: chosen,
       segments,
       channels: selectedChannels(),
@@ -321,11 +330,24 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     });
 
     // Bước 4 là một Server Action riêng để tránh vượt giới hạn maxDuration 300 giây.
-    await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds);
+    await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds, pipelineMode);
   }
 
   async function executeFromSource(run: number, resolvedSource: SourceDraft) {
     setSource(resolvedSource);
+
+    // Gợi ý chế độ tự động từ nội dung nguồn (trừ khi người dùng vừa chủ động đổi chế độ trước khi bấm Viết lại).
+    let effectivePipelineMode: SuggestedMode;
+    if (modeOverridden) {
+      effectivePipelineMode = toPipelineMode(mode);
+      setModeConfirmed(true);
+    } else {
+      const suggestion = suggestMode(resolvedSource.text);
+      effectivePipelineMode = suggestion.mode;
+      setMode(suggestion.mode === "campaign" ? "promo" : "news");
+      setModeSuggestion(suggestion);
+      setModeConfirmed(false);
+    }
 
     // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction).
     setIsExtracting(true);
@@ -416,12 +438,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
     });
 
-    // Điểm dừng 1: chỉ dừng khi có nhóm "unclear" (hoặc 0 ý chính đã xử lý ở trên).
-    if (decision.pause) {
+    // Điểm dừng 1: dừng khi có nhóm "unclear", 0 ý chính (ở trên), hoặc gợi ý chế độ quảng bá cần xác nhận.
+    const needsCampaignConfirm = !modeOverridden && effectivePipelineMode === "campaign";
+    if (decision.pause || needsCampaignConfirm) {
       setQuickCheckState("paused");
-      setQuickCheckNote(
-        `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Hãy xem lại hoặc bổ sung góp ý rồi bấm "Tiếp tục viết bài".`,
-      );
+      if (needsCampaignConfirm && decision.pause) {
+        setQuickCheckNote(
+          `PostPilot gợi ý chế độ quảng bá, khuyến mãi và có ${decision.unclearSegmentIds.length} nhóm khách Chưa rõ. Hãy xác nhận chế độ và xem lại rồi bấm "Tiếp tục viết bài".`,
+        );
+      } else if (needsCampaignConfirm) {
+        setQuickCheckNote(
+          'PostPilot gợi ý đây là bài quảng bá, khuyến mãi. Hãy xác nhận hoặc đổi chế độ bên dưới rồi bấm "Tiếp tục viết bài".',
+        );
+      } else {
+        setQuickCheckNote(
+          `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Hãy xem lại hoặc bổ sung góp ý rồi bấm "Tiếp tục viết bài".`,
+        );
+      }
       setShowQuickCheckEditor(true);
       return;
     }
@@ -431,15 +464,18 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setShowQuickCheckEditor(false);
 
     // Đủ điều kiện → chạy thẳng bước 3 (viết) rồi bước 4 (kiểm) tới Điểm dừng 2.
-    await runWriteAndReview(run, updatedSource, extractRes.facts, assessRes.segments, extractRes.sourceId, expertNote?.text);
+    await runWriteAndReview(
+      run,
+      updatedSource,
+      extractRes.facts,
+      assessRes.segments,
+      extractRes.sourceId,
+      effectivePipelineMode,
+      expertNote?.text,
+    );
   }
 
   async function handleStartWrite() {
-    if (mode !== "news") {
-      setPromoSubmitted(false);
-      setPromoStep(2);
-      return;
-    }
     if (!sourceText.trim()) return;
 
     const run = ++pipelineRun.current;
@@ -510,7 +546,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setQuickCheckNote("");
     setShowQuickCheckEditor(false);
     try {
-      await runWriteAndReview(run, source, chosen, segmentRows ?? [], sourceId, expertNote?.text);
+      await runWriteAndReview(
+        run,
+        source,
+        chosen,
+        segmentRows ?? [],
+        sourceId,
+        toPipelineMode(mode),
+        expertNote?.text,
+      );
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -561,7 +605,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
     try {
-      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current);
+      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current, toPipelineMode(mode));
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -589,56 +633,21 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
-  // Luồng mẫu chế độ quảng bá (giữ nguyên cho tới khi làm chế độ quảng bá).
-  if (mode === "promo" && promoStep === 2) {
-    const visiblePoints = showAllPoints ? data.keyPoints : data.keyPoints.slice(0, 4);
-    return (
-      <div className="flex flex-col gap-6">
-        <Card
-          title="Nội dung quảng bá mẫu"
-          description={`Đang hiển thị ${visiblePoints.length} trong ${data.keyPoints.length} ý chính.`}
-        >
-          <ul className="flex flex-col gap-3">
-            {visiblePoints.map((point, index) => (
-              <li
-                key={point}
-                className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
-              >
-                <span className="font-semibold text-brand-dark">Ý {index + 1}: </span>
-                {point}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-4">
-            <Button variant="secondary" onClick={() => setShowAllPoints((p) => !p)}>
-              {showAllPoints ? "Thu gọn còn 4 ý" : `Xem cả ${data.keyPoints.length} ý`}
-            </Button>
-          </div>
-        </Card>
-
-        {promoSubmitted && (
-          <Notice
-            tone="ok"
-            title="Đã ghi nhận yêu cầu viết bài"
-            description="Mẫu giao diện quảng bá đã ghi nhận lựa chọn trên trình duyệt."
-          />
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Button variant="secondary" onClick={() => setPromoStep(1)}>
-            Quay lại
-          </Button>
-          <Button variant="primary" onClick={() => setPromoSubmitted(true)}>
-            Viết bài
-          </Button>
-        </div>
-      </div>
-    );
+  function handleSwitchMode(nextMode: CreateMode) {
+    setMode(nextMode);
+    setModeOverridden(true);
+    setModeConfirmed(true);
+    if (drafts && drafts.length > 0) {
+      const label = nextMode === "promo" ? "bài quảng bá, khuyến mãi" : "tin cập nhật theo bài gốc";
+      setModeSwitchHint(`Đã đổi sang ${label}. Bấm "Viết lại" ở phía trên để tạo bản nháp theo chế độ mới.`);
+    } else {
+      setModeSwitchHint("");
+    }
   }
 
   const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
-  const isAtStop1 = (showQuickCheckEditor || !!extractError || !!assessError) && mode === "news" && !!source;
-  const isAtStop2 = mode === "news" && draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
+  const isAtStop1 = (showQuickCheckEditor || !!extractError || !!assessError) && !!source;
+  const isAtStop2 = draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
 
   const quickCheckInstruction =
     facts && facts.length === 0
@@ -650,59 +659,21 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   return (
     <div className="flex flex-col gap-4">
       <Card title="Nhập bài gốc và chọn kênh">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() => setMode("news")}
-            aria-pressed={mode === "news"}
-            className={[
-              "flex min-h-[3.25rem] cursor-pointer flex-col items-start justify-center rounded-control border p-3.5 text-left transition-colors",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              mode === "news"
-                ? "border-primary bg-primary-soft text-brand-dark"
-                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-            ].join(" ")}
-          >
-            <span className="text-body font-semibold">Báo tin mới (viết đúng theo bài gốc)</span>
-            <span className="mt-1 text-caption text-muted-foreground">
-              Giữ sát thông tin, ngày công bố và nguồn chính thức.
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMode("promo")}
-            aria-pressed={mode === "promo"}
-            className={[
-              "flex min-h-[3.25rem] cursor-pointer flex-col items-start justify-center rounded-control border p-3.5 text-left transition-colors",
-              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-              mode === "promo"
-                ? "border-primary bg-primary-soft text-brand-dark"
-                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-            ].join(" ")}
-          >
-            <span className="text-body font-semibold">Quảng bá, khuyến mãi</span>
-            <span className="mt-1 text-caption text-muted-foreground">
-              Giới thiệu ưu đãi, thời gian áp dụng và cách đăng ký.
-            </span>
-          </button>
-        </div>
-
-        <div className="mt-4">
+        <div>
           <Field
             id="source-input"
             as="textarea"
-            label={
-              mode === "news"
-                ? "Link bài gốc hoặc nội dung muốn báo tin"
-                : "Nội dung muốn quảng bá, khuyến mãi"
-            }
-            hint="Dán link bài viết công khai hoặc dán trực tiếp đoạn nội dung chính."
+            label="Link bài gốc hoặc nội dung muốn viết bài"
+            hint="Dán link bài viết công khai hoặc dán trực tiếp đoạn nội dung chính. PostPilot sẽ tự nhận diện chế độ viết phù hợp."
             textareaProps={{
               rows: 4,
               value: sourceText,
               placeholder: data.sourcePlaceholder,
-              onChange: (event) => setSourceText(event.target.value),
+              onChange: (event) => {
+                setSourceText(event.target.value);
+                setModeOverridden(false);
+                setModeSwitchHint("");
+              },
             }}
           />
         </div>
@@ -789,7 +760,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </div>
       </Card>
 
-      {hasStarted && mode === "news" && (
+      {hasStarted && (
         <PipelineProgress
           stages={stages}
           quickCheckState={quickCheckState}
@@ -828,12 +799,46 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </p>
       )}
 
-      {/* Điểm dừng 1 (Kiểm tra nhanh): một câu nói rõ cần bạn làm gì, một nút chính. */}
+      {/* Điểm dừng 1 (Kiểm tra nhanh): luôn hiện dòng gợi ý chế độ, một câu nói rõ cần làm gì, một nút chính. */}
       {isAtStop1 && (
-        <section aria-label="Kiểm tra nhanh" className="flex flex-col gap-5">
+        <section aria-label="Kiểm tra nhanh" className="flex flex-col gap-4">
           <div>
             <h2 className="text-section font-semibold text-foreground">Kiểm tra nhanh</h2>
             <p className="mt-1 text-body text-muted-foreground">{quickCheckInstruction}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-3">
+            <div className="min-w-0 flex-1">
+              <p className="text-body text-foreground">
+                {mode === "promo"
+                  ? "PostPilot hiểu đây là bài quảng bá, khuyến mãi. Đúng không?"
+                  : "PostPilot hiểu đây là tin cập nhật cần giữ đúng theo bài gốc. Đúng không?"}
+              </p>
+              {modeSuggestion?.reason && !modeOverridden && (
+                <p className="mt-0.5 text-caption text-muted-foreground">{modeSuggestion.reason}</p>
+              )}
+              {modeConfirmed && (
+                <p className="mt-0.5 text-caption font-semibold text-state-ok">
+                  Đã xác nhận: {mode === "promo" ? "Bài quảng bá, khuyến mãi" : "Tin cập nhật theo bài gốc"}.
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => setModeConfirmed(true)}
+                disabled={isPipelineBusy}
+              >
+                Đúng
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => handleSwitchMode(mode === "promo" ? "news" : "promo")}
+                disabled={isPipelineBusy}
+              >
+                {mode === "promo" ? "Đổi sang tin cập nhật" : "Đổi sang quảng bá, khuyến mãi"}
+              </Button>
+            </div>
           </div>
 
           <FactsReview
@@ -880,8 +885,32 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       )}
 
       {/* Điểm dừng 2 (Xem lại bản nháp): hai thẻ bài (Facebook, Instagram) + 1 nút lớn Gửi duyệt. */}
-      {mode === "news" && (drafts || writeError) && (
+      {(drafts || writeError) && (
         <div className="flex flex-col gap-4">
+          {drafts && drafts.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-border bg-surface px-4 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-caption text-foreground">
+                  {mode === "promo"
+                    ? "PostPilot đang viết theo chế độ bài quảng bá, khuyến mãi."
+                    : "PostPilot hiểu đây là tin cập nhật cần giữ đúng theo bài gốc."}
+                </p>
+                {modeSwitchHint && (
+                  <p role="status" className="mt-0.5 text-caption font-semibold text-brand-dark">
+                    {modeSwitchHint}
+                  </p>
+                )}
+              </div>
+              <Button
+                variant="secondary"
+                onClick={() => handleSwitchMode(mode === "promo" ? "news" : "promo")}
+                disabled={isPipelineBusy}
+              >
+                {mode === "promo" ? "Đổi sang tin cập nhật" : "Đổi sang quảng bá, khuyến mãi"}
+              </Button>
+            </div>
+          )}
+
           {draftSaveWarning && (
             <p role="status" className="text-caption text-muted-foreground">
               {draftSaveWarning}

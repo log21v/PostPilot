@@ -217,6 +217,7 @@ const SourceInfoSchema = z.object({
 
 const WriteInputSchema = z.object({
   workspace: z.string().max(100),
+  mode: z.enum(["update", "campaign"]).optional(),
   facts: FactListSchema,
   segments: SegmentRowsSchema,
   channels: z.array(z.enum(["facebook", "instagram", "email"])).max(3),
@@ -315,7 +316,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, facts, segments, channels, source, sourceText, expertNote, sourceId } = parsed.data;
+  const { workspace, mode = "update", facts, segments, channels, source, sourceText, expertNote, sourceId } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   if (facts.length === 0) {
@@ -340,7 +341,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   try {
     const result = await generateVariants(
       {
-        mode: "update",
+        mode,
         brand,
         source,
         sourceText,
@@ -395,7 +396,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, facts, source, sourceText, variants, variantFlags, variantIds } = parsed.data;
+  const { workspace, mode = "update", facts, source, sourceText, variants, variantFlags, variantIds } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   try {
@@ -410,7 +411,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           hashtags: v.hashtags,
         })),
         brand,
-        mode: "update",
+        mode,
         source,
         sourceText,
         facts,
