@@ -1,5 +1,5 @@
 // Người giữ: Ngân (C04), dùng chung với Thùy (hợp đồng schema DB — sửa phải báo nhau).
-// Schema DB: migrations 0001–0004.
+// Schema DB: migrations 0001–0006.
 
 /** 8 trạng thái chuẩn theo GIC_01 §8 (không thêm "Đang kiểm"). */
 export type ContentStatus =
@@ -49,7 +49,7 @@ export type ApprovalAction =
 
 export type ScheduleJobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
 
-export type PublishRecordStatus = "success" | "failed";
+export type PublishRecordStatus = "publishing" | "success" | "failed";
 
 export type KnowledgeDocType = "brand_guide" | "brief" | "sample_post" | "faq";
 
