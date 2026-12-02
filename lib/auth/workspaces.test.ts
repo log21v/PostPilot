@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/server", () => ({ connection: vi.fn().mockResolvedValue(undefined) }));
 const { getUser, eq, order, requireMembership } = vi.hoisted(() => ({
   getUser: vi.fn(), eq: vi.fn(), order: vi.fn(), requireMembership: vi.fn(),
 }));

@@ -1,0 +1,126 @@
+// MT-P1 (D45, D46): unit test cho thanh 9 giai đoạn, logic điểm dừng 1 (Kiểm tra nhanh) và tách kết quả bước 4.
+import { describe, expect, it } from "vitest";
+import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import {
+  PIPELINE_STAGE_DEFS,
+  createInitialStages,
+  evaluateQuickCheckStop,
+  summarizeReviewStages,
+  updateStage,
+} from "./pipelineState";
+
+describe("MT-P1: thanh 9 giai đoạn", () => {
+  it("khởi tạo đủ 9 giai đoạn theo đúng thứ tự, mọi vạch ban đầu ở trạng thái pending và không có dòng giả", () => {
+    const stages = createInitialStages();
+    expect(stages).toHaveLength(9);
+    expect(stages.map((s) => s.id)).toEqual(PIPELINE_STAGE_DEFS.map((d) => d.id));
+    expect(stages.every((s) => s.status === "pending" && s.summary === "")).toBe(true);
+    expect(stages[2].label).toContain("dữ liệu mẫu");
+  });
+
+  it("updateStage chỉ cập nhật đúng vạch mục tiêu, không làm đổi các vạch khác", () => {
+    const next = updateStage(createInitialStages(), "extract_facts", {
+      status: "done",
+      summary: "Đã rút 5 ý chính.",
+    });
+    expect(next.find((s) => s.id === "extract_facts")).toMatchObject({
+      status: "done",
+      summary: "Đã rút 5 ý chính.",
+    });
+    expect(next.filter((s) => s.status === "pending")).toHaveLength(8);
+  });
+});
+
+describe("MT-P1 (D46): Điểm dừng 1 (Kiểm tra nhanh)", () => {
+  it("dừng khi không trích được ý chính nào (facts.length === 0)", () => {
+    const decision = evaluateQuickCheckStop([], [{ segment_id: "S1", status: "applies" }]);
+    expect(decision).toEqual({ pause: true, reason: "no_facts", unclearSegmentIds: [] });
+  });
+
+  it("dừng khi có ít nhất 1 tệp khách ở trạng thái unclear", () => {
+    const decision = evaluateQuickCheckStop(
+      [{ id: "F1" }, { id: "F2" }],
+      [
+        { segment_id: "S1", status: "applies" },
+        { segment_id: "S5", status: "unclear" },
+      ],
+    );
+    expect(decision).toEqual({
+      pause: true,
+      reason: "unclear_segments",
+      unclearSegmentIds: ["S5"],
+    });
+  });
+
+  it("KHÔNG dừng khi đã có ý chính và không có tệp nào unclear", () => {
+    const decision = evaluateQuickCheckStop(
+      [{ id: "F1" }],
+      [
+        { segment_id: "S1", status: "applies" },
+        { segment_id: "S2", status: "conditional" },
+        { segment_id: "S3", status: "other_product" },
+        { segment_id: "S4", status: "not_applicable" },
+      ],
+    );
+    expect(decision).toEqual({ pause: false, reason: null, unclearSegmentIds: [] });
+  });
+});
+
+describe("MT-P1: tóm tắt kết quả thật từ bước 4 cho các vạch thương hiệu, nền tảng và nhạy cảm", () => {
+  it("không có cờ nào → cả 3 dòng đều báo đạt", () => {
+    const reviews: DraftReview[] = [{ ref: "facebook:public", blocking: false, needs_review: false, flags: [] }];
+    const s = summarizeReviewStages(reviews);
+    expect(s.blockingCount).toBe(0);
+    expect(s.reviewCount).toBe(0);
+    expect(s.brandSummary).toContain("không có cờ");
+    expect(s.platformSummary).toContain("Đạt");
+    expect(s.sensitiveSummary).toContain("Không phát hiện");
+  });
+
+  it("phân tách đúng cờ platform_spec, voice/structure và content/grounding", () => {
+    const reviews: DraftReview[] = [
+      {
+        ref: "instagram:public",
+        blocking: true,
+        needs_review: true,
+        flags: [
+          {
+            rule_id: "IG_CAPTION_MAX",
+            category: "platform_spec",
+            detected_by: "code",
+            severity: "block",
+            overridable: false,
+            evidence: "x",
+            explanation: "Quá dài",
+            suggestion: "Rút gọn",
+          },
+          {
+            rule_id: "VOICE_TONE",
+            category: "voice",
+            detected_by: "gemini",
+            severity: "info",
+            overridable: true,
+            evidence: "y",
+            explanation: "Giọng hơi cứng",
+            suggestion: "Mềm hơn",
+          },
+          {
+            rule_id: "BANNED_TERM",
+            category: "content",
+            detected_by: "code",
+            severity: "review",
+            overridable: true,
+            evidence: "z",
+            explanation: "Từ cam kết tuyệt đối",
+            suggestion: "Đổi từ",
+          },
+        ],
+      },
+    ];
+    const s = summarizeReviewStages(reviews);
+    expect(s.blockingCount).toBe(1);
+    expect(s.brandSummary).toContain("1 lưu ý");
+    expect(s.platformSummary).toContain("1 cờ quy cách");
+    expect(s.sensitiveSummary).toContain("1 cờ nội dung");
+  });
+});
