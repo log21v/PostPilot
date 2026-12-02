@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
+import { connection } from "next/server";
 import { WorkspaceNav } from "./_components/WorkspaceNav";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
@@ -11,6 +12,9 @@ async function WorkspaceShell({
   params: Promise<{ workspace: string }>;
 }) {
   const { workspace } = await params;
+  // Supabase Auth gọi Date.now() khi tải phiên; buộc render lúc request để
+  // không bị Next chặn prerender (cacheComponents).
+  await connection();
   try {
     await requireWorkspace(workspace);
   } catch (error) {

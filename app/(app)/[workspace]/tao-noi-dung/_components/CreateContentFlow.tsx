@@ -8,6 +8,7 @@ import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { StepError } from "@/lib/pipeline/errors";
+import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/timing";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
@@ -131,6 +132,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
+  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước, hiện một dòng nhỏ để người chạy chụp lại. */
+  const [timings, setTimings] = useState<StepTiming[]>([]);
+  function recordTimings(step: StepName, list: StepTiming[] | undefined) {
+    setTimings((prev) => [...prev.filter((t) => t.step !== step), ...(list ?? [])]);
+  }
+  /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
   const savedVariantIds = useRef<string[] | null>(null);
 
   function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
@@ -159,6 +166,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setKnowledgeUsed([]);
     setUsedModel("");
     setSubmittedForApproval(false);
+    setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
     setQuickCheckNote("");
@@ -205,6 +213,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (run !== pipelineRun.current) return;
     setIsChecking(false);
+    recordTimings("step4", res.timings);
 
     if (!res.ok) {
       setReviewError(res);
@@ -272,6 +281,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (run !== pipelineRun.current) return;
     setIsWriting(false);
+    recordTimings("step3", writeRes.timings);
 
     if (!writeRes.ok) {
       setWriteError(writeRes);
@@ -322,6 +332,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (run !== pipelineRun.current) return;
     setIsExtracting(false);
+    recordTimings("step1", extractRes.timings);
 
     if (!extractRes.ok) {
       setExtractError(extractRes);
@@ -379,6 +390,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (run !== pipelineRun.current) return;
     setIsAssessing(false);
+    recordTimings("step2", assessRes.timings);
 
     if (!assessRes.ok) {
       setAssessError(assessRes);
@@ -513,6 +525,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         source: { title: source.title, url: source.url },
       });
       if (run !== pipelineRun.current) return;
+      recordTimings("step2", res.timings);
       if (!res.ok) {
         setAssessError(res);
         setStage("assess_segments", { status: "error", summary: res.error });
@@ -871,6 +884,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           />
         </div>
       )}
+
+      {timings.length > 0 ? (
+        <p className="text-caption text-muted-foreground" data-testid="gemini-timings">
+          Thời gian gọi Gemini: {formatTimings(timings)}
+        </p>
+      ) : null}
     </div>
   );
 }

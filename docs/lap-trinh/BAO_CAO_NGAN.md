@@ -55,3 +55,125 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Thay đổi hợp đồng: bổ sung helper và biến SEED_PASSWORD cho script seed, giữ chữ ký requireMembership. Seed 2 thương hiệu và 5 tài khoản demo bằng node --env-file=.env.local supabase/seed-c05.mjs; chạy lại dùng tài khoản và membership hiện có.
 - Kiểm tra: typecheck, lint, 249 test đạt, 1 expected fail. npm run build mặc định Turbopack đạt, 12/12 trang. Có 3 test mới cho phiên, vai trò và workspace ngoài quyền.
 - Chưa xác minh trên Supabase chung: chạy seed hai lần, đăng nhập Mai/Vy/Tuấn/Hạnh, kiểm màn duyệt và đổi URL. SEED_PASSWORD chưa có lúc kiểm. API duyệt thật thuộc C13; TC-AUTH-02 đầu cuối chờ C13.
+
+## C13 lõi — màn Duyệt cho 1 bài (N3, việc d2) — 01/12/2026 01:45 (giờ VN)
+- Người giao: Ngân · Nhánh: `feat/c13-approval-core` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Xong phần code, chờ người kiểm chạy migration 0005 + seed + kiểm E2E
+- File đã thêm/sửa/xóa:
+  - Sửa `app/(app)/[workspace]/duyet/page.tsx` (nối dữ liệu thật, giữ khung W3)
+  - Sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` (tab kênh, xem trước FB/IG, nút Duyệt, form sửa caption, lịch sử)
+  - Thêm `app/(app)/[workspace]/duyet/[itemId]/decision/route.ts` + `route.test.ts` (POST duyệt, PATCH sửa caption)
+  - Thêm `lib/approval/status.ts` + `status.test.ts` (state machine 8 trạng thái, `canApprove`/`canEdit`)
+  - Thêm `lib/approval/hash.ts`, `lib/approval/read.ts`
+  - Thêm `supabase/migrations/0005_approval_core.sql` (hàm `approval_hash`, trigger vô hiệu hoá duyệt khi sửa, RPC `approve_content_item`, `edit_variant_caption`)
+  - Thêm `supabase/seed-c13.mjs` + `seed-c13.test.ts`, ảnh `supabase/fixtures/c13-demo.jpg` (JPEG 1080×1350, minh hoạ, không có người)
+  - Sửa comment đầu `lib/types/db.ts` (0001–0005)
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có — thêm migration 0005 với 2 RPC + 1 trigger + 1 hàm hash; không đổi bảng/cột, không thêm biến môi trường (SEED_PASSWORD đã có từ C05); thêm route `/[workspace]/duyet/[itemId]/decision` (POST/PATCH).
+- Kết quả `npm run check` và `npm run build`:
+  - `npm run check`: xanh (typecheck ✓, lint ✓, vitest **27 file / 348 test** qua).
+  - `npm run build`: xanh, 12/12 trang; route `ƒ /[workspace]/duyet/[itemId]/decision` xuất hiện trong bảng route.
+- Cách tự kiểm theo cột "Xong khi":
+  - Unit test: đủ 64 cặp chuyển trạng thái (TC-APR-01); hash đổi khi sửa nội dung/thứ tự ảnh/hashtag; vai trò editor/reviewer/specialist/admin (TC-AUTH-02 phần logic); route trả 403 trước khi ghi DB, 409 khi hash cũ, 400 khi mất dòng chân, 200 khi sửa hợp lệ.
+  - Seed: test chạy lại hai lần vẫn chỉ có 1 ContentItem, 1 asset, 2 Variant, giữ trạng thái đã duyệt, ảnh đúng JPEG 1080×1350.
+  - **Chưa kiểm E2E** vì chưa chạy migration 0005 và seed trên Supabase chung (cần người làm theo mục dưới).
+- Lệch so với `GIAO_VIEC_NGAN.md`:
+  - Giao diện: giữ khung W3 (tab kênh, Card, Badge, lịch sử) nhưng bỏ các phần ngoài phạm vi N3 (cờ kiểm tra/"Sửa giúp tôi", nút gửi duyệt, yêu cầu sửa/từ chối); thêm form sửa caption để làm bước 3.
+  - `lib/approval/status.ts` chỉ là hàm thuần kiểm tra (`canTransition`, `canApprove`, `canEdit`); việc đổi trạng thái + đổi `content_hash` khi sửa được thực thi ở SQL (trigger + RPC) để không có đường ghi nào bỏ qua kiểm tra.
+  - Ảnh seed lưu theo quy ước C04 `{workspace_id}/{asset_id}.jpg` (bản trước dùng `{workspace_id}/c13/{digest}.jpg`).
+- Việc người kiểm cần làm (chưa làm được từ agent):
+  1. Dán `supabase/migrations/0005_approval_core.sql` vào Supabase SQL Editor, chạy 2 lần, cả hai phải Success.
+  2. Thêm `SEED_PASSWORD` vào `.env.local` (không commit), chạy `supabase/seed-c05.mjs` nếu DB còn trống, rồi `supabase/seed-c13.mjs`.
+  3. Đăng nhập Mai → không thấy nút Duyệt, gọi thẳng API duyệt phải 403; đăng nhập Tuấn → duyệt được, trạng thái đổi, lịch sử có tên + giờ.
+  4. Sửa caption bản đã duyệt → về Chờ duyệt, `content_hash` đổi, lịch sử có dòng "đưa về Chờ duyệt".
+- Câu hỏi cho luồng Lập trình: không
+- Giờ push cuối cùng lên GitHub: 01/12/2026 01:46 (giờ VN)
+
+## C13 lõi — cập nhật tiến độ, 01/12/2026 07:36 (giờ VN)
+
+- Thay cho các dòng "Chưa kiểm E2E" ở mục C13 phía trên: migration `0005_approval_core.sql` đã chạy trên Supabase và seed C13 đã có dữ liệu.
+- Kiểm trực tiếp DB bằng service role:
+  - `public.approval_hash` tồn tại; hash JS của seed khớp hash SQL cho cả Facebook và Instagram (`khop = true`).
+  - 1 ContentItem "Một buổi chiều bên biển", 2 Variant facebook/instagram, 1 asset JPEG 1080×1350, 0 ApprovalEvent trước khi kiểm.
+- Kiểm end-to-end thật qua route `/[workspace]/duyet/[itemId]/decision` bằng phiên đăng nhập của 3 tài khoản:
+  - Mai (editor) POST duyệt → 403; Vy (không thuộc ecomdy-demo) → 403; Tuấn (reviewer) duyệt → 200, item và 2 variant chuyển `approved`, sinh 2 ApprovalEvent `approve`.
+  - Mai sửa caption bản đã duyệt → 200, item về `pending_review`, sinh event `reopen`, `content_hash` đổi; Tuấn duyệt lại → 200.
+  - Tuấn duyệt với hash cũ → 409 "Bài đã thay đổi"; Tuấn gọi PATCH sửa → 403.
+  - Giao diện: Tuấn thấy nút "Duyệt bài này" khi có bản chờ duyệt và mất nút sau khi duyệt; Mai thấy form sửa và không thấy nút duyệt; Vy thấy thông báo không có quyền. Ảnh trong bài render qua signed URL.
+- Sửa 4 lỗi khi chạy local (không do C13 gây ra):
+  - Hydration mismatch: Grammarly chèn `data-gr-ext-installed`, `data-new-gr-c-s-check-loaded` vào `<body>`; thêm `suppressHydrationWarning` cho `<html>` và `<body>`.
+  - Next 16 `cacheComponents` chặn `Date.now()` khi prerender vì Supabase Auth gọi hàm này lúc tải phiên; thêm `await connection()` ở `WorkspaceShell`, `WorkspaceRedirect` và `ApprovalBody`.
+- `npm run check`: typecheck và lint sạch; 27 file / 348 test qua. Dev server chạy lại không còn lỗi trong log.
+- Lưu ý còn lại: ảnh seed trong DB đang ở đường dẫn cũ `{workspace_id}/c13/{sha256}.jpg` (seed chạy trước khi đổi quy ước C04). Chạy lại seed sẽ tải thêm object theo đường dẫn mới nhưng không cập nhật dòng `assets` cũ; không ảnh hưởng hiển thị, chỉ dư 1 object trong Storage.
+
+## N4 + C15 — công cụ đăng bài Meta (script token, cổng đăng, connector) — 01/12/2026 09:10 (giờ VN) (N4)
+
+- Người giao: Ngân · Nhánh: `feat/c15-publish` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Đang test đăng thật (DB đã cập nhật tới `0006_publish_claim.sql`, đang xử lý lỗi HTTP 403 khi đăng Facebook)
+- File đã thêm/sửa/xóa (theo `git status` thực tế):
+  - Thêm `supabase/migrations/0006_publish_claim.sql`
+  - Thêm `lib/publish/publish.ts` (cổng đăng: kiểm duyệt + hash + claim rồi mới gọi Meta)
+  - Thêm `lib/publish/facebook.ts` (POST `/{page_id}/photos`, lớp lỗi dùng chung), `lib/publish/instagram.ts` (`/{ig_id}/media` → `/{ig_id}/media_publish`)
+  - Thêm `lib/publish/image.ts` (kiểm bytes ảnh IG bằng sharp, tạo URL ký mới hạn 2 giờ và kiểm HEAD 200)
+  - Thêm `lib/publish/publish.test.ts`, `connectors.test.ts`, `image.test.ts` (mock HTTP, không gọi Meta)
+  - Thêm `app/(app)/[workspace]/duyet/[itemId]/publish/route.ts` + `route.test.ts` (POST đăng, chỉ reviewer/admin)
+  - Thêm `scripts/import-page-token.mjs` + `scripts/import-page-token.test.ts` (nhập Page token vào `channel_connections`, mã hóa trước khi lưu)
+  - Sửa `lib/types/db.ts` (`PublishRecordStatus` thêm `publishing`, comment schema 0001–0006)
+  - Sửa `lib/approval/read.ts` (đọc `publish_records` trả `publishResults` cho màn Duyệt)
+  - Sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` (nút "Đăng ngay" chỉ khi bài đã duyệt + thẻ "Kết quả đăng bài" theo kênh, giữ kết quả sau khi tải lại)
+  - Sửa `tsconfig.json` (`allowImportingTsExtensions: true`) và `lib/supabase/crypto.ts` (import `../env.ts`) để script `.mjs` dùng chung hàm mã hóa
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có
+  - Migration 0006: nới CHECK `publish_records.status` thêm `publishing`, thêm RPC `claim_publish` (SECURITY INVOKER, chỉ `service_role` được EXECUTE) và trigger `block_edit_during_publish` (chặn sửa body/asset_ids/hashtags khi đang đăng hoặc còn `unknown`). Không tắt RLS, không thêm policy, không đổi bảng/cột.
+  - `lib/types/db.ts`: thêm trạng thái `publishing` cho `PublishRecordStatus` — file dùng chung, cần Long/Thùy rà.
+  - Route mới `POST /[workspace]/duyet/[itemId]/publish`.
+  - Không thêm biến môi trường vào `.env.example`: script nhập token dùng `META_PAGE_TOKEN`, `PUBLISH_WORKSPACE_SLUG`, `META_PAGE_ID`, `META_IG_ID` do người chạy cấp trong môi trường của tiến trình (không ghi file, không đặt trên dòng lệnh); `META_GRAPH_VERSION` đã có từ trước.
+- Kết quả `npm run check` và `npm run build`:
+  - `npm run check`: xanh (typecheck ✓, lint ✓, vitest **32 file / 426 test** qua).
+  - `npm run build`: xanh, 12/12 trang; route `ƒ /[workspace]/duyet/[itemId]/publish` có trong bảng route.
+- Cách tự kiểm theo cột "Xong khi":
+  - Cổng chặn ở server: 403 trước khi đọc DB khi người gọi không phải reviewer/admin; chặn khi bài/variant chưa duyệt; chặn khi `content_hash` khác bản đã duyệt hoặc khác `content_hash_snapshot` của lần duyệt cuối; claim bị từ chối (40001/22023) thì trả 409 `overridable=false` và không gọi Meta; sai origin/thiếu JSON/id sai → 400.
+  - Đăng và chống trùng: đăng thành công cả Facebook và Instagram, lưu `platform_post_id`; bấm lại cùng `idempotency_key` trả kết quả cũ, không gọi Meta lần hai; đang có lượt đăng khác thì báo bận; một kênh lỗi kênh kia vẫn đăng (Đăng một phần).
+  - Lỗi Meta: 400/401/403/429/5xx là từ chối đã biết (câu lỗi không lộ token/phản hồi thô); lỗi mạng, quá hạn 30 giây, 2xx không có `id` là "chưa rõ" → ghi `failed` + `error='unknown'`, lần sau không đăng lại.
+  - Ảnh IG: kiểm bytes thật (không tin MIME/tên file): JPEG, ≤ 8 MB, rộng 320–1440 px, tỷ lệ 4:5–1.91:1; URL ký mới hạn 2 giờ phải mở được HTTP 200 trước khi gửi Meta.
+  - Script token: đọc đủ biến và cắt khoảng trắng; thiếu biến chỉ báo **tên** biến; ghi 2 dòng facebook/instagram riêng, chạy lại không tạo dòng trùng; token mã hóa trước khi lưu; lỗi DB chỉ in bước làm + mã lỗi, không in payload.
+  - **Chưa kiểm:** chưa gọi Meta thật, chưa chạy SQL 0006 trên Supabase SQL Editor, chưa chạy script token thật (không có token của đội). Đây là các bước người kiểm làm ở mục dưới.
+- Mốc N4: **script sẵn sàng** (01/12/2026 09:10 giờ VN) — Long có thể chuẩn bị Page token để chạy; token do Long tự cấp cho môi trường phiên chạy, không gửi qua chat hay file.
+- Việc người kiểm cần làm (chưa làm được từ agent):
+  1. **Long:** dán `supabase/migrations/0006_publish_claim.sql` vào SQL Editor, chạy **2 lần**, cả hai phải Success, áp **sau** 0005.
+  2. **Long:** cấp `META_PAGE_TOKEN`, `PUBLISH_WORKSPACE_SLUG`, `META_PAGE_ID`, `META_IG_ID` cho môi trường của tiến trình rồi chạy `node --conditions=react-server --env-file=.env.local scripts/import-page-token.mjs`. Không dán token vào lệnh, chat, báo cáo; `.env.local` chỉ giữ cấu hình Supabase + khóa mã hóa.
+  3. **Tuấn** đăng nhập, bấm Duyệt; **sau đó Long** bấm "Đăng ngay". Kiểm: app hiện ID bài từng kênh; bấm lại không sinh bài trùng; tắt 1 kênh thì kênh kia vẫn đăng.
+  4. **Long/Thùy** rà phần dùng chung: `lib/types/db.ts` (`PublishRecordStatus` thêm `publishing`), `tsconfig.json` và import `.ts` trong `lib/supabase/crypto.ts`, cùng CHECK `publish_records.status` ở 0006.
+- Cảnh báo:
+  - **ID bài trên giao diện:** N4 mục 7 yêu cầu "hiện ID bài từng kênh", nhưng rules (mục Giao diện) cấm hiện mã kỹ thuật/ID bài. Code đang hiện "ID bài viết: …" theo N4 — xin xác nhận đây là ngoại lệ (xem Q-AG-4).
+  - **Trạng thái `unknown`:** bài ở trạng thái này bị khóa, không có nút thử lại; người dùng phải **đối soát thủ công** trên nền tảng rồi mới xử lý. Script/route không tự mở khóa.
+  - Ảnh IG phải đúng JPEG và tỷ lệ theo quy cách; ảnh WebP/PNG từ kho sẽ bị chặn trước khi gọi IG cho tới khi C09 xuất JPEG.
+- Lệch so với `GIAO_VIEC_NGAN.md`:
+  - Thêm trạng thái `publishing` cho `publish_records` + RPC `claim_publish` + trigger khóa sửa để giữ lượt đăng nguyên tử và chống sửa nội dung giữa lúc đăng; giấy giao việc chỉ nói "mỗi lần đăng một PublishRecord với idempotency_key".
+  - Thêm `allowImportingTsExtensions` và đổi import trong `lib/supabase/crypto.ts` sang `../env.ts` để script chạy bằng Node đọc chung được hàm mã hóa (không nhân bản code crypto).
+  - `readReview` đọc thêm `publish_records` để màn Duyệt giữ kết quả đăng sau khi tải lại trang.
+  - Không thêm biến môi trường vào `.env.example` cho 4 biến riêng của script; chúng chỉ sống trong phiên chạy của người nhập token.
+- Câu hỏi cho luồng Lập trình:
+  - Q-AG-4: N4 mục 7 yêu cầu hiện ID bài từng kênh trên màn Duyệt, trái rules cấm hiện ID bài. Chọn (a) cho phép ngoại lệ này, hay (b) chỉ hiện "Đã đăng" kèm liên kết mở bài, không hiện ID?
+  - Q-AG-5: Việc thêm `publishing` vào `publish_records.status` và `PublishRecordStatus` (file dùng chung) chưa có trong giấy giao việc. Xác nhận giữ, hay cần cách khóa khác không đổi schema chung?
+- Cập nhật test thực tế (01/12/2026):
+  - DB đã chạy xong tới migration `0006_publish_claim.sql`.
+  - **Lỗi đăng bài Facebook (Task N4 - C15):** Luồng gọi Graph API (`POST /{page_id}/photos` trong `lib/publish/facebook.ts`) đã tới server Meta nhưng nhận HTTP 403: `(#200) The permission(s) publish_actions are not available. It has been deprecated.`
+  - **Đã xác minh:** Page Access Token kiểm tra trên Meta Access Token Debugger hợp lệ, loại `PAGE`, không hết hạn, có đủ quyền `pages_manage_posts`, `pages_read_engagement`.
+  - **Hướng xử lý tiếp theo:**
+    1. Kiểm tra dữ liệu bảng `channel_connections` (Supabase): đối chiếu `page_id` / `external_id` có đang lưu đúng ID của Page (`843275...`) hay nhầm sang User ID (`228490...`), và bản ghi đang chọn có phải bản ghi vừa nạp token mới nhất không.
+    2. Kiểm tra khâu đọc & giải mã (`lib/publish/publish.ts`): đảm bảo lấy đúng `pageId` của Page và giải mã đúng token từ DB (trùng `ENCRYPTION_KEY` giữa local và DB).
+    3. Dọn dẹp trước khi merge: sau khi test đăng thành công, xóa log debug tạm thời trong `lib/publish/facebook.ts` để không in phản hồi thô ra server log.
+- Giờ push cuối cùng lên GitHub: (chưa push, người làm điền khi đẩy)
+
+## C15 — Dọn cổng G0.5 trước PR — 02/12/2026 19:03 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c15-g05-hide-post-id` (tách từ `origin/feat/c15-publish`) · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Xong phần code, chờ người kiểm và gộp PR C13 rồi C15
+- File đã thêm/sửa/xóa: sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` để kết quả theo kênh chỉ hiện "Đã đăng", không hiện ID bài; sửa `lib/publish/facebook.ts` để không ghi phản hồi lỗi thô của Meta vào server log. ID vẫn lưu ở `publish_records.platform_post_id`; không sửa logic duyệt, Membership, chống trùng hay đăng.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: xanh; typecheck và lint đạt, 32 file / 426 test qua; Turbopack build thành công, 12/12 trang.
+- Cách tự kiểm theo cột "Xong khi": C05 đã gộp `main`; báo cáo E2E trước đó ghi Tuấn duyệt 200, Mai bị từ chối 403, sửa caption về Chờ duyệt; người giao xác nhận `0005_approval_core.sql` và `0006_publish_claim.sql` đã chạy trên Supabase, đồng thời xác nhận Facebook và Instagram đã đăng thật thành công. Lượt sửa này kiểm bằng test mock và build, không gọi Meta thật hoặc tự đăng lại. Cần kiểm lại trên bản đã gộp và triển khai: giao diện không hiện ID bài, vẫn hiện kết quả từng kênh; lần đăng lại không tạo bài trùng.
+- Lệch so với giấy 1.7: giấy yêu cầu hiện ID bài, nhưng rules D21 cấm hiện mã kỹ thuật. Người giao xác nhận phương án Q-AG-4: ẩn ID trên giao diện, giữ trong DB. Không sửa giấy giao việc.
+- Câu hỏi cho luồng Lập trình: Q-AG-5 vẫn cần Long/Thùy rà và ghi nhận thay đổi hợp đồng `publish_records.status` có `publishing` (đã nằm trong nhánh C15 trước lượt sửa này). Chưa xác minh `.env.local` trên máy dùng nhập token đã xóa giá trị token.
+- Giờ push cuối cùng lên GitHub: chưa push; người giao yêu cầu cung cấp lệnh để tự push sau khi hoàn tất.

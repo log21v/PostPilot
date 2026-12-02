@@ -1,0 +1,203 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { contentHash } from "@/lib/approval/hash";
+import { requireMembership } from "@/lib/auth/membership";
+import { createAdminClient } from "@/lib/supabase/server";
+import { decryptToken } from "@/lib/supabase/crypto";
+import { serverEnv } from "@/lib/env";
+import { signedImageForPublish, validateInstagramImage, PublishImageError } from "./image";
+import { MetaInputError, MetaRejectionError, publishFacebookPhoto } from "./facebook";
+import { publishInstagramPhoto } from "./instagram";
+
+type Channel = "facebook" | "instagram";
+export interface ChannelResult {
+  channel: Channel;
+  status: "success" | "failed" | "busy";
+  postId?: string;
+  message?: string;
+  overridable?: false;
+}
+
+export class PublishGateError extends Error {
+  readonly status = 409;
+  readonly overridable = false;
+  constructor(message = "Bài chưa được duyệt hoặc đã thay đổi. Vui lòng tải lại trang.") {
+    super(message);
+    this.name = "PublishGateError";
+  }
+}
+
+class PublishPreflightError extends Error {
+  readonly overridable = false;
+  constructor(readonly reason: "token" | "connection" | "asset", message: string) {
+    super(message);
+    this.name = "PublishPreflightError";
+  }
+}
+
+type VariantRow = {
+  id: string; workspace_id: string; content_item_id: string;
+  channel: Channel; status: string; content_hash: string; body: string;
+  asset_ids: string[]; hashtags: string[];
+};
+
+function keyFor(variant: VariantRow): string {
+  return createHash("sha256").update(
+    `${variant.id}:${variant.content_hash}:${variant.channel}`, "utf8"
+  ).digest("hex");
+}
+
+function fail(message: string, channel: Channel, overridable?: false): ChannelResult {
+  return { channel, status: "failed", message, ...(overridable === false ? { overridable } : {}) };
+}
+
+async function runChannel(variant: VariantRow, actorId: string): Promise<ChannelResult> {
+  const db = createAdminClient();
+  const channel = variant.channel;
+  const { data: claims, error: claimError } = await db.rpc("claim_publish", {
+    p_workspace_id: variant.workspace_id, p_variant_id: variant.id,
+    p_actor_id: actorId, p_key: keyFor(variant),
+  });
+  if (claimError) {
+    if (claimError.code === "40001" || claimError.code === "22023") throw new PublishGateError();
+    throw new Error("Không giữ được lượt đăng. Vui lòng thử lại.");
+  }
+  const claim = (claims as { claim: string; record_id: string; previous_post_id: string | null }[] | null)?.[0];
+  if (!claim) throw new Error("Không giữ được lượt đăng. Vui lòng thử lại.");
+  if (claim.claim === "success") {
+    if (!claim.previous_post_id) {
+      return { channel, status: "busy", message: "Thiếu mã bài đã đăng. Cần đối soát trước khi thử lại." };
+    }
+    return { channel, status: "success", postId: claim.previous_post_id ?? undefined };
+  }
+  if (claim.claim === "busy") {
+    return { channel, status: "busy", message: "Bài đang được đăng hoặc cần đối soát trước khi thử lại." };
+  }
+  if (claim.claim !== "claimed") throw new Error("Không giữ được lượt đăng. Vui lòng thử lại.");
+
+  let externalCallStarted = false;
+  try {
+    const { data: connection, error: connectionError } = await db.from("channel_connections")
+      .select("page_id,ig_id,token_encrypted,token_expires_at,status")
+      .eq("workspace_id", variant.workspace_id).eq("channel", channel).eq("status", "active")
+      .limit(1).maybeSingle();
+    if (connectionError || !connection) {
+      throw new PublishPreflightError("connection", "Chưa kết nối kênh đăng hoặc cần cập nhật token.");
+    }
+    if (connection.token_expires_at) {
+      const expiresAt = Date.parse(connection.token_expires_at);
+      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        throw new PublishPreflightError("token", "Token đã hết hạn hoặc ngày hết hạn không hợp lệ. Cần kết nối lại kênh.");
+      }
+    }
+    let token: string;
+    try {
+      token = decryptToken(connection.token_encrypted);
+    } catch {
+      throw new PublishPreflightError("token", "Token không dùng được. Cần kết nối lại kênh.");
+    }
+    const assetId = variant.asset_ids[0];
+    if (!assetId || variant.asset_ids.length !== 1) {
+      throw new PublishPreflightError("asset", "Bài đăng cần đúng một ảnh trong kho riêng.");
+    }
+    const { data: asset, error: assetError } = await db.from("assets")
+      .select("storage_path").eq("id", assetId)
+      .eq("workspace_id", variant.workspace_id).maybeSingle();
+    if (assetError || !asset) {
+      throw new PublishPreflightError("asset", "Không tìm thấy ảnh của bài trong kho riêng.");
+    }
+    if ((channel === "facebook" && !connection.page_id) ||
+        (channel === "instagram" && !connection.ig_id)) {
+      throw new PublishPreflightError("connection", "Kênh chưa có mã trang để đăng.");
+    }
+    if (channel === "instagram") await validateInstagramImage(asset.storage_path, variant.workspace_id);
+    const imageUrl = await signedImageForPublish(asset.storage_path, variant.workspace_id);
+    const version = serverEnv().META_GRAPH_VERSION;
+    // A timed-out request may already have created a post. Never retry it blindly.
+    externalCallStarted = true;
+    const published = channel === "facebook"
+      ? await publishFacebookPhoto({
+          pageId: connection.page_id!, accessToken: token, imageUrl, caption: variant.body, version,
+        })
+      : await publishInstagramPhoto({
+          igId: connection.ig_id!, accessToken: token, imageUrl, caption: variant.body, version,
+        });
+    const postId = published.platformPostId;
+    const saved = await db.from("publish_records")
+      .update({ status: "success", platform_post_id: postId, error: null,
+        published_at: new Date().toISOString() })
+      .eq("id", claim.record_id).eq("workspace_id", variant.workspace_id)
+      .eq("status", "publishing").select("id").single();
+    if (saved.error || !saved.data) {
+      return { channel, status: "busy", message: "Meta đã nhận bài nhưng chưa lưu được kết quả. Cần đối soát trước khi thử lại." };
+    }
+    return { channel, status: "success", postId };
+  } catch (error) {
+    // Before Meta is contacted we know it is safe to try again after correction.
+    // Once contacted, a timeout/parse error is ambiguous: leave the record blocked.
+    const safe = !externalCallStarted ||
+      error instanceof MetaInputError || error instanceof MetaRejectionError;
+    const message = error instanceof PublishPreflightError ||
+      error instanceof PublishImageError ||
+      error instanceof MetaInputError || error instanceof MetaRejectionError ? error.message
+      : "Không đăng được lên kênh. Kiểm tra kết nối và thử lại.";
+    const needsReconnect = error instanceof PublishPreflightError &&
+      (error.reason === "token" || error.reason === "connection");
+    const metaTokenRejected = error instanceof MetaRejectionError &&
+      (error.status === 401 || error.status === 403);
+    const displayMessage = needsReconnect || metaTokenRejected
+      ? `Lỗi – cần xử lý: ${message}` : message;
+    await db.from("publish_records")
+      .update({ status: "failed", error: safe ? displayMessage : "unknown" })
+      .eq("id", claim.record_id).eq("workspace_id", variant.workspace_id)
+      .eq("status", "publishing");
+    return fail(safe
+      ? displayMessage
+      : "Không rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.", channel,
+      error instanceof PublishImageError || error instanceof PublishPreflightError ? false : undefined);
+  }
+}
+
+/** Caller must have authenticated membership and pass its server-derived actor/workspace IDs. */
+export async function publishApprovedItem(
+  workspaceId: string,
+  itemId: string,
+  actorId: string
+): Promise<{ status: "success" | "partial" | "failed"; channels: ChannelResult[] }> {
+  await requireMembership(actorId, workspaceId, ["reviewer", "admin"]);
+  const db = createAdminClient();
+  const { data: item, error: itemError } = await db.from("content_items")
+    .select("id,status").eq("id", itemId).eq("workspace_id", workspaceId).maybeSingle();
+  if (itemError || !item || item.status !== "approved") throw new PublishGateError();
+  const { data: rows, error: variantError } = await db.from("variants")
+    .select("id,workspace_id,content_item_id,channel,status,content_hash,body,asset_ids,hashtags")
+    .eq("workspace_id", workspaceId).eq("content_item_id", itemId)
+    .in("channel", ["facebook", "instagram"]);
+  if (variantError || !rows || !rows.length) throw new PublishGateError();
+  const variants = rows as VariantRow[];
+  // Validate the entire group before posting either channel.
+  if (variants.some(v => v.status !== "approved" ||
+    v.content_hash !== contentHash(v.body, v.asset_ids, v.hashtags)) ||
+    new Set(variants.map(v => v.channel)).size !== variants.length) throw new PublishGateError();
+  for (const variant of variants) {
+    const { data: event, error } = await db.from("approval_events")
+      .select("content_hash_snapshot").eq("workspace_id", workspaceId)
+      .eq("variant_id", variant.id).eq("action", "approve")
+      .order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (error || event?.content_hash_snapshot !== variant.content_hash) throw new PublishGateError();
+  }
+  const channels: ChannelResult[] = [];
+  for (const variant of variants) {
+    try {
+      channels.push(await runChannel(variant, actorId));
+    } catch (error) {
+      if (error instanceof PublishGateError && !channels.some(result => result.status === "success")) {
+        throw error;
+      }
+      channels.push(fail(error instanceof PublishGateError ? error.message
+        : "Chưa đăng được. Vui lòng thử lại sau.", variant.channel));
+    }
+  }
+  const successes = channels.filter(result => result.status === "success").length;
+  return { status: successes === channels.length ? "success" : successes ? "partial" : "failed", channels };
+}
