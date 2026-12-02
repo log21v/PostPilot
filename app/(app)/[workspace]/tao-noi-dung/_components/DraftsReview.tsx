@@ -1,8 +1,8 @@
 "use client";
-// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (khi > 1 kênh) + thẻ bản nháp + báo cáo cách làm.
-import { useState } from "react";
+// Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Notice } from "@/components/ui";
+import { Badge, Button, Notice, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { Fact } from "@/lib/pipeline/extractFacts";
@@ -11,6 +11,7 @@ import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { KnowledgeReference } from "../actions";
 import { DraftReport } from "./DraftReport";
+import { formatDraftForEditing } from "./draftEditLogic";
 import { summarizeDraftStatus } from "./draftSummary";
 import {
   buildDraftPlatformTabs,
@@ -27,6 +28,41 @@ const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
 
 export function refOf(v: Pick<VariantDraft, "channel" | "segment_id">): string {
   return `${v.channel}:${v.segment_id ?? "public"}`;
+}
+
+function getTabBrandClasses(channel: VariantDraft["channel"], isActive: boolean): string {
+  if (channel === "facebook") {
+    return isActive
+      ? "border-brand-facebook bg-brand-facebook text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-facebook/60 hover:bg-brand-facebook/5";
+  }
+  if (channel === "instagram") {
+    return isActive
+      ? "border-brand-instagram bg-brand-instagram text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-instagram/60 hover:bg-brand-instagram/5";
+  }
+  if (channel === "email") {
+    return isActive
+      ? "border-brand-email bg-brand-email text-white"
+      : "border-input bg-surface text-foreground hover:border-brand-email/60 hover:bg-brand-email/5";
+  }
+  return isActive
+    ? "border-primary bg-primary text-primary-foreground"
+    : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft";
+}
+
+function getTabDotClass(channel: VariantDraft["channel"]): string {
+  if (channel === "facebook") return "bg-brand-facebook";
+  if (channel === "instagram") return "pp-brand-instagram-dot";
+  if (channel === "email") return "bg-brand-email";
+  return "bg-primary";
+}
+
+function getStatusPillClass(tone: StatusTone): string {
+  if (tone === "ok") return "bg-state-ok-bg text-state-ok";
+  if (tone === "action") return "bg-state-action-bg text-state-action";
+  if (tone === "waiting") return "bg-state-waiting-bg text-state-waiting";
+  return "bg-state-draft-bg text-state-draft";
 }
 
 export interface DraftsReviewProps {
@@ -55,6 +91,42 @@ export interface DraftsReviewProps {
   reviewModel?: string;
   reviewUsedFallback?: boolean;
   topic?: string;
+  /** Chỉnh sửa tay từng bản nháp. */
+  editedRefs?: ReadonlySet<string>;
+  onSaveEdit?: (ref: string, rawText: string) => void;
+  onRevertEdit?: (ref: string) => void;
+  /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
+  onOpenSummary?: () => void;
+}
+
+function AutoGrowTextarea({
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  ariaLabel: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      aria-label={ariaLabel}
+      rows={5}
+      className="mt-2 w-full resize-none overflow-hidden rounded-control border border-primary bg-background px-3 py-2 text-body leading-relaxed text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    />
+  );
 }
 
 function DraftCard({
@@ -68,6 +140,10 @@ function DraftCard({
   reviewModel,
   reviewUsedFallback,
   topic,
+  isEdited,
+  canEdit,
+  onSaveEdit,
+  onRevertEdit,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -79,9 +155,30 @@ function DraftCard({
   reviewModel: string;
   reviewUsedFallback: boolean;
   topic: string;
+  isEdited: boolean;
+  canEdit: boolean;
+  onSaveEdit?: (ref: string, rawText: string) => void;
+  onRevertEdit?: (ref: string) => void;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
+  const [editing, setEditing] = useState(false);
+  const [editValue, setEditValue] = useState("");
+
+  function startEditing() {
+    setEditValue(formatDraftForEditing(draft));
+    setEditing(true);
+  }
+
+  function handleDone() {
+    onSaveEdit?.(ref, editValue);
+    setEditing(false);
+  }
+
+  function handleRevert() {
+    onRevertEdit?.(ref);
+    setEditing(false);
+  }
 
   return (
     <article
@@ -90,23 +187,73 @@ function DraftCard({
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <h3 className="text-section font-semibold text-foreground">
-            {CHANNEL_LABELS[draft.channel]}
-            {segmentName ? ` · ${segmentName}` : ""}
-          </h3>
-          <Badge
-            tone={status.tone}
-            icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
-            label={status.label}
-          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h3 className="text-section font-semibold text-foreground">
+              {CHANNEL_LABELS[draft.channel]}
+              {segmentName ? ` · ${segmentName}` : ""}
+            </h3>
+            {isEdited && (
+              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold leading-none text-primary">
+                Đã sửa tay
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              tone={status.tone}
+              icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
+              label={status.label}
+            />
+            {canEdit && onSaveEdit && !editing && (
+              <button
+                type="button"
+                onClick={startEditing}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Sửa
+              </button>
+            )}
+          </div>
         </div>
 
         {draft.subject && (
           <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
         )}
-        <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
-        {draft.hashtags.length > 0 && (
-          <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+
+        {editing ? (
+          <div className="flex flex-col gap-2">
+            <AutoGrowTextarea
+              value={editValue}
+              onChange={setEditValue}
+              ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
+            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {onRevertEdit && (
+                <button
+                  type="button"
+                  onClick={handleRevert}
+                  className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Hoàn tác về bản AI
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleDone}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Xong
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
+            {draft.hashtags.length > 0 && (
+              <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+            )}
+          </>
         )}
       </div>
 
@@ -147,6 +294,10 @@ export function DraftsReview({
   reviewModel = "",
   reviewUsedFallback = false,
   topic = "",
+  editedRefs,
+  onSaveEdit,
+  onRevertEdit,
+  onOpenSummary,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
 
@@ -200,65 +351,87 @@ export function DraftsReview({
         </div>
       )}
 
-      {showTabs && (
-        <div
-          role="tablist"
-          aria-label="Chọn nền tảng xem bản nháp"
-          className="flex flex-wrap items-center gap-1.5"
-        >
-          {tabs.map((tab) => {
-            const isActive = tab.channel === activeTab?.channel;
-            const statusPillClass = isActive
-              ? "bg-surface/20 text-primary-foreground"
-              : tab.status.tone === "ok"
-                ? "bg-state-ok-bg text-state-ok"
-                : tab.status.tone === "action"
-                  ? "bg-state-action-bg text-state-action"
-                  : tab.status.tone === "waiting"
-                    ? "bg-state-waiting-bg text-state-waiting"
-                    : "bg-state-draft-bg text-state-draft";
+      {(showTabs || onOpenSummary) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {showTabs && (
+            <div
+              role="tablist"
+              aria-label="Chọn nền tảng xem bản nháp"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {tabs.map((tab) => {
+                const isActive = tab.channel === activeTab?.channel;
+                const statusPillClass = getStatusPillClass(tab.status.tone);
 
-            return (
-              <button
-                key={tab.channel}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setSelectedChannel(tab.channel)}
-                className={[
-                  "inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1 text-caption font-semibold transition-colors",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  isActive
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-                ].join(" ")}
-              >
-                <span>{tab.label}</span>
-                <span className={["rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none", statusPillClass].join(" ")}>
-                  {tab.status.label}
-                </span>
-              </button>
-            );
-          })}
+                return (
+                  <button
+                    key={tab.channel}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setSelectedChannel(tab.channel)}
+                    className={[
+                      "inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1 text-caption font-semibold transition-colors",
+                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      getTabBrandClasses(tab.channel, isActive),
+                    ].join(" ")}
+                  >
+                    {!isActive && (
+                      <span
+                        aria-hidden="true"
+                        className={["h-2 w-2 shrink-0 rounded-full", getTabDotClass(tab.channel)].join(" ")}
+                      />
+                    )}
+                    <span>{tab.label}</span>
+                    <span
+                      className={[
+                        "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                        statusPillClass,
+                      ].join(" ")}
+                    >
+                      {tab.status.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {onOpenSummary && (
+            <button
+              type="button"
+              onClick={onOpenSummary}
+              className="ml-auto inline-flex min-h-[2.25rem] shrink-0 cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Xem tóm tắt bài gốc
+            </button>
+          )}
         </div>
       )}
 
       <div role="tabpanel" className="flex flex-col gap-3">
-        {visibleDrafts.map((d) => (
-          <DraftCard
-            key={refOf(d)}
-            draft={d}
-            review={reviewByRef.get(refOf(d))}
-            segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
-            facts={facts}
-            knowledgeUsed={knowledgeUsed}
-            knowledgeSource={knowledgeSource}
-            model={model}
-            reviewModel={reviewModel}
-            reviewUsedFallback={reviewUsedFallback}
-            topic={topic}
-          />
-        ))}
+        {visibleDrafts.map((d) => {
+          const ref = refOf(d);
+          return (
+            <DraftCard
+              key={ref}
+              draft={d}
+              review={reviewByRef.get(ref)}
+              segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
+              facts={facts}
+              knowledgeUsed={knowledgeUsed}
+              knowledgeSource={knowledgeSource}
+              model={model}
+              reviewModel={reviewModel}
+              reviewUsedFallback={reviewUsedFallback}
+              topic={topic}
+              isEdited={Boolean(editedRefs?.has(ref))}
+              canEdit={!submittedForApproval}
+              onSaveEdit={onSaveEdit}
+              onRevertEdit={onRevertEdit}
+            />
+          );
+        })}
       </div>
 
       {!hideSubmitFooter && (

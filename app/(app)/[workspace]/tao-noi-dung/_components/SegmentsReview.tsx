@@ -1,6 +1,7 @@
 "use client";
-// Người giữ: Thùy (C10). Bước A3: bảng tệp khách, sửa được trạng thái, ô góp ý chuyên môn.
-import { Badge, Button, Card, Field, Notice, type StatusTone } from "@/components/ui";
+// Người giữ: Thùy (C10). Bước A3: danh sách gọn các nhóm khách áp dụng, sửa trạng thái inline, chi tiết trong tooltip "i".
+import { useId, useState } from "react";
+import { Button, Field, Notice, type StatusTone } from "@/components/ui";
 import type { SegmentAssessment, SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { StepError } from "@/lib/pipeline/errors";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
@@ -8,7 +9,7 @@ import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 export const STATUS_VIEW: Record<SegmentStatus, { label: string; tone: StatusTone; icon: string }> = {
   applies: { label: "Áp dụng", tone: "ok", icon: "✓" },
   conditional: { label: "Có điều kiện", tone: "waiting", icon: "•" },
-  other_product: { label: "Áp dụng sản phẩm khác", tone: "ok", icon: "✓" },
+  other_product: { label: "Sản phẩm khác", tone: "ok", icon: "✓" },
   not_applicable: { label: "Không áp dụng", tone: "draft", icon: "•" },
   unclear: { label: "Chưa rõ", tone: "waiting", icon: "•" },
 };
@@ -29,6 +30,92 @@ export interface ExpertNote extends EditStamp {
 
 function formatTime(iso: string): string {
   return new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" });
+}
+
+function InfoCircleIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0"
+    >
+      <circle cx="10" cy="10" r="8" />
+      <path d="M10 9v5" />
+      <circle cx="10" cy="6.2" r="0.7" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function SegmentInfoTooltip({ name, row }: { name: string; row: SegmentRow }) {
+  const tooltipId = useId();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const open = hovered || focused || pinned;
+
+  return (
+    <span
+      className="relative inline-flex shrink-0 items-center"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <button
+        type="button"
+        aria-label={`Xem lý do đánh giá nhóm: ${name}`}
+        aria-expanded={open}
+        aria-describedby={open ? tooltipId : undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => {
+          setFocused(false);
+          setPinned(false);
+        }}
+        onClick={() => setPinned((prev) => !prev)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setPinned(false);
+            setHovered(false);
+            setFocused(false);
+          }
+        }}
+        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <InfoCircleIcon />
+      </button>
+
+      {open && (
+        <span
+          id={tooltipId}
+          role="tooltip"
+          className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-control border border-border bg-surface p-2.5 text-left text-caption font-normal text-foreground shadow-lg"
+        >
+          <span className="block font-semibold text-foreground">{name}</span>
+          {row.reason && <span className="mt-1 block text-muted-foreground">{row.reason}</span>}
+          {row.conditions.length > 0 && (
+            <span className="mt-1.5 block text-foreground">
+              <span className="font-semibold">Điều kiện: </span>
+              {row.conditions.join("; ")}
+            </span>
+          )}
+          {row.open_questions.length > 0 && (
+            <span className="mt-1.5 block text-state-waiting">
+              <span className="font-semibold">Cần làm rõ: </span>
+              {row.open_questions.join(" ")}
+            </span>
+          )}
+          {row.edited && (
+            <span className="mt-1.5 block text-[11px] text-muted-foreground">
+              Đã sửa bởi {row.edited.by}, {formatTime(row.edited.at)}
+            </span>
+          )}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export interface SegmentsReviewProps {
@@ -62,26 +149,26 @@ export function SegmentsReview({
   const allUnclear = rows !== null && rows.length > 0 && rows.every((r) => r.status === "unclear");
 
   return (
-    <Card title="Nhóm khách áp dụng">
+    <div className="flex flex-col gap-2.5 border-t border-border pt-3">
+      <p className="text-caption font-semibold text-foreground">Nhóm khách áp dụng</p>
+
       {!rows && !isLoading && !error && (
-        <div className="flex flex-col gap-2">
-          <p className="text-body text-muted-foreground">Chọn xong các ý chính ở trên rồi bấm đánh giá.</p>
-          <div>
-            <Button variant="secondary" onClick={onAssess} disabled={!canAssess}>
-              Đánh giá nhóm khách
-            </Button>
-          </div>
+        <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-background px-2.5 py-2">
+          <p className="text-caption text-muted-foreground">Chưa đánh giá nhóm khách.</p>
+          <Button variant="secondary" onClick={onAssess} disabled={!canAssess}>
+            Đánh giá
+          </Button>
         </div>
       )}
 
       {isLoading && (
-        <p role="status" className="text-body text-muted-foreground">
+        <p role="status" className="text-caption text-muted-foreground">
           Đang đánh giá từng nhóm khách…
         </p>
       )}
 
       {!isLoading && error && (
-        <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col gap-2">
           <Notice tone="action" title="Chưa đánh giá được nhóm khách" description={error.error} />
           {error.retryable && (
             <div>
@@ -110,40 +197,22 @@ export function SegmentsReview({
             />
           )}
 
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border rounded-control border border-border bg-surface">
             {rows.map((row) => {
-              const view = STATUS_VIEW[row.status];
+              const name = names.get(row.segment_id) ?? row.segment_id;
               const selectId = `segment-status-${row.segment_id}`;
               return (
-                <li key={row.segment_id} className="py-2 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-body font-semibold text-foreground">
-                      {names.get(row.segment_id) ?? row.segment_id}
-                    </p>
-                    <Badge tone={view.tone} icon={view.icon} label={view.label} />
-                  </div>
-                  <p className="mt-1 text-caption text-muted-foreground">{row.reason}</p>
-                  {row.conditions.length > 0 && (
-                    <p className="mt-1 text-caption text-foreground">
-                      <span className="font-semibold">Điều kiện: </span>
-                      {row.conditions.join("; ")}
-                    </p>
-                  )}
-                  {row.open_questions.length > 0 && (
-                    <p className="mt-1 text-caption text-state-waiting">
-                      <span className="font-semibold">Cần làm rõ: </span>
-                      {row.open_questions.join(" ")}
-                    </p>
-                  )}
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <label htmlFor={selectId} className="text-caption font-semibold text-foreground">
-                      Trạng thái
-                    </label>
+                <li key={row.segment_id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                  <label htmlFor={selectId} className="min-w-0 flex-1 truncate text-body text-foreground">
+                    {name}
+                  </label>
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <select
                       id={selectId}
                       value={row.status}
                       onChange={(e) => onChangeStatus(row.segment_id, e.target.value as SegmentStatus)}
-                      className="min-h-[2.5rem] rounded-control border border-input bg-surface px-2.5 text-body text-foreground"
+                      aria-label={`Trạng thái nhóm ${name}`}
+                      className="min-h-[2rem] rounded-control border border-input bg-background px-2 py-0.5 text-caption font-medium text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {STATUS_ORDER.map((s) => (
                         <option key={s} value={s}>
@@ -151,18 +220,14 @@ export function SegmentsReview({
                         </option>
                       ))}
                     </select>
-                    {row.edited && (
-                      <span className="text-caption text-muted-foreground">
-                        Đã sửa bởi {row.edited.by}, {formatTime(row.edited.at)}
-                      </span>
-                    )}
+                    <SegmentInfoTooltip name={name} row={row} />
                   </div>
                 </li>
               );
             })}
           </ul>
 
-          <div className="flex flex-col gap-2 border-t border-border pt-3">
+          <div className="flex flex-col gap-1.5">
             <Field
               id="expert-input"
               as="textarea"
@@ -186,6 +251,6 @@ export function SegmentsReview({
           </div>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

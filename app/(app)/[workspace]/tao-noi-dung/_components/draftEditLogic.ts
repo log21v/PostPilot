@@ -1,0 +1,178 @@
+// Logic thuần cho chỉnh sửa caption từng bản nháp và chạy lại các kiểm tra xác định phía client (không gọi Gemini).
+import { checkContent } from "@/lib/checks/content";
+import { checkConversationalOpening } from "@/lib/checks/opening";
+import { checkInstagramCaption } from "@/lib/checks/platform";
+import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
+import type { VariantDraft } from "@/lib/pipeline/generateVariants";
+
+/** Bản chỉnh sửa tay theo ref bản nháp (ví dụ "facebook:public", "email:S1"). */
+export type DraftEditsMap = Readonly<Record<string, string>>;
+
+const CLIENT_RECHECK_RULE_IDS = new Set<string>([
+  "IG_CAPTION_LENGTH",
+  "IG_HASHTAG_COUNT",
+  "IG_MENTION_COUNT",
+  "VOICE_CONVERSATIONAL_OPENING",
+  "CNT-01",
+  "CNT-03",
+  "CNT-06",
+  "CNT-07",
+  "CNT-08",
+]);
+
+const HASHTAG_ONLY_LINE_RE = /^(?:#[\p{L}\p{N}_]+(?:\s+|$))+$/u;
+
+export function draftRefOf(draft: Pick<VariantDraft, "channel" | "segment_id">): string {
+  return `${draft.channel}:${draft.segment_id ?? "public"}`;
+}
+
+/** Gộp nội dung chính và dòng hashtag thành chuỗi đầy đủ để người dùng sửa trong 1 textarea. */
+export function formatDraftForEditing(draft: Pick<VariantDraft, "text" | "hashtags">): string {
+  const body = draft.text.replace(/\r\n?/g, "\n").trimEnd();
+  if (draft.hashtags.length === 0) return body;
+  const tagLine = draft.hashtags.join(" ").trim();
+  if (!tagLine) return body;
+  if (body.includes(tagLine)) return body;
+  return body ? `${body}\n\n${tagLine}` : tagLine;
+}
+
+/**
+ * Tách nội dung đã sửa tay thành `text` và `hashtags` (giữ nguyên định dạng xuống dòng).
+ * Nếu dòng cuối chỉ chứa hashtag thì tách vào `hashtags` để hiển thị nhất quán và tránh lặp.
+ */
+export function parseEditedDraftContent(raw: string): { text: string; hashtags: string[] } {
+  const normalized = raw.replace(/\r\n?/g, "\n").trimEnd();
+  if (!normalized.trim()) {
+    return { text: "", hashtags: [] };
+  }
+
+  const lines = normalized.split("\n");
+  let lastNonEmpty = lines.length - 1;
+  while (lastNonEmpty >= 0 && !lines[lastNonEmpty].trim()) {
+    lastNonEmpty -= 1;
+  }
+
+  if (lastNonEmpty > 0 && HASHTAG_ONLY_LINE_RE.test(lines[lastNonEmpty].trim())) {
+    const hashtags = lines[lastNonEmpty]
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t.startsWith("#"));
+    const body = lines.slice(0, lastNonEmpty).join("\n").trimEnd();
+    return { text: body, hashtags };
+  }
+
+  return { text: normalized, hashtags: [] };
+}
+
+/** Kiểm tra bản nháp có khác bản AI gốc hay không. */
+export function isDraftManuallyEdited(
+  original: Pick<VariantDraft, "channel" | "segment_id" | "text" | "hashtags">,
+  edits: DraftEditsMap,
+): boolean {
+  const ref = draftRefOf(original);
+  if (!(ref in edits)) return false;
+  return edits[ref].replace(/\r\n?/g, "\n").trimEnd() !== formatDraftForEditing(original);
+}
+
+/** Cập nhật map bản sửa tay: nếu giống hệt bản gốc AI thì tự xóa khỏi map (không đánh dấu Đã sửa tay). */
+export function setDraftEdit(
+  edits: DraftEditsMap,
+  original: Pick<VariantDraft, "channel" | "segment_id" | "text" | "hashtags">,
+  nextRaw: string,
+): Record<string, string> {
+  const ref = draftRefOf(original);
+  const normalized = nextRaw.replace(/\r\n?/g, "\n");
+  const next = { ...edits };
+  if (normalized.trimEnd() === formatDraftForEditing(original)) {
+    delete next[ref];
+  } else {
+    next[ref] = normalized;
+  }
+  return next;
+}
+
+/** Hoàn tác một bản nháp về đúng bản AI gốc. */
+export function revertDraftEdit(edits: DraftEditsMap, ref: string): Record<string, string> {
+  if (!(ref in edits)) return { ...edits };
+  const next = { ...edits };
+  delete next[ref];
+  return next;
+}
+
+/** Áp các bản sửa tay lên danh sách bản nháp gốc (dùng để hiển thị, kiểm tra lại, và Gửi duyệt). */
+export function applyDraftEdits(
+  originals: readonly VariantDraft[],
+  edits: DraftEditsMap,
+): VariantDraft[] {
+  return originals.map((draft) => {
+    if (!isDraftManuallyEdited(draft, edits)) return draft;
+    const raw = edits[draftRefOf(draft)];
+    const parsed = parseEditedDraftContent(raw);
+    return {
+      ...draft,
+      text: parsed.text || raw.trim(),
+      hashtags: parsed.hashtags,
+    };
+  });
+}
+
+/**
+ * Chạy lại các kiểm tra xác định phía client (độ dài/hashtag IG, luật mở đầu kiểu trò chuyện, luật nội dung CNT)
+ * cho 1 bản nháp đã sửa tay, không gọi lại Gemini.
+ */
+export function recheckEditedDraftClient(
+  draft: VariantDraft,
+  baseReview?: DraftReview,
+): DraftReview {
+  const ref = draftRefOf(draft);
+  const combined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+  const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+
+  const freshFlags: CheckFlag[] = [
+    ...checkConversationalOpening(draft.channel, draft.text),
+    ...(draft.channel === "instagram"
+      ? checkInstagramCaption(captionWithTags).map((f) => ({ ...f, detected_by: "code" as const }))
+      : []),
+    ...checkContent(combined).map((f) => ({ ...f, detected_by: "code" as const })),
+  ];
+
+  const preserved = (baseReview?.flags ?? []).filter((f) => !CLIENT_RECHECK_RULE_IDS.has(f.rule_id));
+  const flags = [...preserved, ...freshFlags];
+
+  return {
+    ref,
+    flags,
+    blocking: flags.some((f) => f.severity === "block"),
+    needs_review: flags.some((f) => f.severity === "review"),
+  };
+}
+
+/** Áp kết quả kiểm tra lại phía client cho các bản đã sửa tay; bản chưa sửa giữ nguyên kết quả bước 4. */
+export function applyClientRechecks(
+  effectiveDrafts: readonly VariantDraft[],
+  originals: readonly VariantDraft[],
+  edits: DraftEditsMap,
+  baseReviews: readonly DraftReview[] | null,
+): DraftReview[] | null {
+  if (!baseReviews) return null;
+  const originalByRef = new Map(originals.map((d) => [draftRefOf(d), d]));
+  const reviewByRef = new Map(baseReviews.map((r) => [r.ref, r]));
+
+  return effectiveDrafts.map((draft) => {
+    const ref = draftRefOf(draft);
+    const original = originalByRef.get(ref);
+    const base = reviewByRef.get(ref);
+    if (!original || !isDraftManuallyEdited(original, edits)) {
+      return (
+        base ?? {
+          ref,
+          flags: [],
+          blocking: false,
+          needs_review: false,
+        }
+      );
+    }
+    return recheckEditedDraftClient(draft, base);
+  });
+}

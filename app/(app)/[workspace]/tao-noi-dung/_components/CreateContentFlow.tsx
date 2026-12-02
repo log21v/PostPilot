@@ -32,8 +32,18 @@ import {
   type ChannelSelection,
 } from "./channelListBoxLogic";
 import { DraftsReview } from "./DraftsReview";
+import {
+  applyClientRechecks,
+  applyDraftEdits,
+  draftRefOf,
+  isDraftManuallyEdited,
+  revertDraftEdit,
+  setDraftEdit,
+} from "./draftEditLogic";
+import { truncateReportTopic } from "./draftSummary";
 import { FactsReview } from "./FactsReview";
 import { PipelineProgress } from "./PipelineProgress";
+import { PipelineWaiting } from "./PipelineWaiting";
 import {
   createInitialStages,
   evaluateQuickCheckStop,
@@ -42,11 +52,13 @@ import {
   type PipelineStage,
   type PipelineStageId,
 } from "./pipelineState";
-import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+import { SegmentsReview, STATUS_VIEW, type ExpertNote, type SegmentRow } from "./SegmentsReview";
+import { SummaryDrawer } from "./SummaryDrawer";
 import { suggestMode, type SuggestedMode } from "./suggestMode";
 import { TopicChoice } from "./TopicChoice";
 import {
   createDefaultTopicSelection,
+  getTopicModeLabel,
   resolveSelectedMode,
   resolveSelectedTopic,
   type TopicChoiceOption,
@@ -100,24 +112,19 @@ function ImagePlaceholderIcon() {
   );
 }
 
-function ChevronDownIcon({ open }: { open: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={[
-        "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
-        open ? "rotate-180" : "",
-      ].join(" ")}
-    >
-      <path d="m5 7.5 5 5 5-5" />
-    </svg>
-  );
+function buildSegmentSummary(rows: readonly SegmentRow[]): { short: string; full: string } {
+  const counts = new Map<SegmentStatus, number>();
+  for (const row of rows) {
+    counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  }
+  const parts: string[] = [];
+  const order: SegmentStatus[] = ["applies", "conditional", "other_product", "unclear", "not_applicable"];
+  for (const status of order) {
+    const n = counts.get(status);
+    if (n) parts.push(`${n} ${STATUS_VIEW[status].label.toLowerCase()}`);
+  }
+  const full = rows.map((r) => `${r.segment_id}: ${STATUS_VIEW[r.status].label}`).join(" · ");
+  return { short: parts.join(", "), full };
 }
 
 interface CreateContentFlowProps {
@@ -184,7 +191,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
+  const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [factsDirtyAfterDrafts, setFactsDirtyAfterDrafts] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
+  const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
@@ -235,7 +245,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setUsedModel("");
     setReviewModel("");
     setReviewUsedFallback(false);
+    setDraftEdits({});
+    setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
+    setSubmittedDrafts(null);
     setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
@@ -332,7 +345,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviewError(null);
     setDraftSaveWarning(null);
     setDraftReviewState("idle");
+    setDraftEdits({});
+    setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
+    setSubmittedDrafts(null);
 
     setIsWriting(true);
     setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
@@ -645,10 +661,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleRetryReview() {
     if (!source || !facts || !drafts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const currentDrafts = applyDraftEdits(drafts, draftEdits);
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
     try {
-      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current, activeMode);
+      await runReviewStep(run, source, chosen, currentDrafts, draftFlags, savedVariantIds.current, activeMode);
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -661,6 +678,25 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       else next.add(id);
       return next;
     });
+    if (drafts && drafts.length > 0) {
+      setFactsDirtyAfterDrafts(true);
+    }
+  }
+
+  function handleSaveDraftEdit(ref: string, rawText: string) {
+    const original = drafts?.find((d) => draftRefOf(d) === ref);
+    if (!original) return;
+    setDraftEdits((prev) => setDraftEdit(prev, original, rawText));
+  }
+
+  function handleRevertDraftEdit(ref: string) {
+    setDraftEdits((prev) => revertDraftEdit(prev, ref));
+  }
+
+  function handleSubmitForApproval() {
+    if (!effectiveDrafts || !canSubmit) return;
+    setSubmittedDrafts(effectiveDrafts);
+    setSubmittedForApproval(true);
   }
 
   function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
@@ -668,6 +704,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSegmentRows((prev) =>
       prev ? prev.map((r) => (r.segment_id === segmentId ? { ...r, status, edited: stamp } : r)) : prev,
     );
+    if (drafts && drafts.length > 0) {
+      setFactsDirtyAfterDrafts(true);
+    }
   }
 
   function handleSaveExpertNote() {
@@ -689,14 +728,34 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const selectedChannelList = getSelectedChannelKeys(channels);
   const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
   const isChoosingTopic = quickCheckState === "paused" && !!facts && facts.length > 0;
-  const showTopicChoice = !!source && !!facts && facts.length > 0 && (isChoosingTopic || showSummaryDrawer);
+  const showTopicChoice = isChoosingTopic;
+  const showTopicSummary = quickCheckState === "passed" && !!facts && facts.length > 0;
   const hasSummarySection = !!facts || !!extractError || !!assessError;
-  const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
-  const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
-  const hasDrafts = !!drafts && drafts.length > 0;
 
-  const hasRightDecisionOrResult =
-    Boolean(fetchError) || showTopicChoice || hasDrafts || Boolean(writeError) || hasSummarySection;
+  const effectiveDrafts = drafts ? applyDraftEdits(drafts, draftEdits) : null;
+  const editedRefs = new Set(
+    (drafts ?? []).filter((d) => isDraftManuallyEdited(d, draftEdits)).map((d) => draftRefOf(d)),
+  );
+  const effectiveReviews =
+    drafts && effectiveDrafts
+      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews)
+      : reviews;
+
+  const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
+  const canSubmit = !isChecking && !!effectiveReviews && blockingCount === 0 && !submittedForApproval;
+  const hasDrafts = !!effectiveDrafts && effectiveDrafts.length > 0;
+  const showWaiting =
+    hasStarted &&
+    !hasDrafts &&
+    !showTopicChoice &&
+    !fetchError &&
+    !extractError &&
+    !writeError &&
+    (isPipelineBusy || !hasSummarySection || quickCheckState === "passed");
+  const segmentSummary = segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows) : null;
+  const submittedEditedCount = submittedDrafts
+    ? submittedDrafts.filter((d) => editedRefs.has(draftRefOf(d))).length
+    : 0;
 
   return (
     <div
@@ -762,8 +821,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Button
               variant={showTopicChoice || hasDrafts ? "secondary" : "primary"}
-              onClick={handleStartWrite}
-              disabled={isPipelineBusy || !sourceText.trim() || selectedChannelList.length === 0}
+              onClick={factsDirtyAfterDrafts && hasDrafts ? handleContinueWriteFromQuickCheck : handleStartWrite}
+              disabled={
+                isPipelineBusy ||
+                !sourceText.trim() ||
+                selectedChannelList.length === 0 ||
+                (factsDirtyAfterDrafts && hasDrafts && selectedFacts.size === 0)
+              }
             >
               {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
             </Button>
@@ -792,11 +856,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         )}
       </section>
 
-      {/* KHUNG PHẢI: Mọi quyết định của người dùng + bản nháp theo tab + tóm tắt thu gọn + Gửi duyệt dính đáy */}
+      {/* KHUNG PHẢI: Mọi quyết định của người dùng + bản nháp theo tab + drawer tóm tắt + Gửi duyệt dính đáy */}
       <section
         ref={rightPaneRef}
         aria-label="Kết quả bản nháp"
-        className="flex flex-col bg-background lg:h-full lg:overflow-hidden"
+        className="relative flex flex-col bg-background lg:h-full lg:overflow-hidden"
       >
         <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
           {!hasStarted && (
@@ -808,12 +872,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             </div>
           )}
 
-          {hasStarted && !hasRightDecisionOrResult && (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-surface px-4 py-8 text-center">
-              <p className="text-section font-semibold text-foreground">Đang xử lý bài gốc…</p>
-              <p className="mt-1 max-w-md text-caption text-muted-foreground">
-                Khi có chủ đề cần chọn hoặc bản nháp sẵn sàng, nội dung sẽ hiện ngay tại đây.
-              </p>
+          {/* Trước khi có bản nháp: nút "Xem tóm tắt bài gốc" nằm ở hàng trên cùng khung phải, căn phải */}
+          {!hasDrafts && hasSummarySection && (
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setShowSummaryDrawer(true)}
+                className="inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Xem tóm tắt bài gốc
+              </button>
             </div>
           )}
 
@@ -857,6 +925,38 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             />
           )}
 
+          {/* Sau khi đã chọn chủ đề và chạy tiếp: thu gọn thành 1–2 dòng tóm tắt */}
+          {showTopicSummary && (
+            <div className="flex flex-col gap-1 rounded-control border border-border bg-surface px-3 py-2 text-caption">
+              <p
+                className="line-clamp-2 text-foreground"
+                title={activeTopic || "Toàn bộ ý chính từ bài gốc"}
+              >
+                <span className="font-semibold">Chủ đề: </span>
+                <span>{activeTopic ? truncateReportTopic(activeTopic, 110) : "Toàn bộ ý chính"}</span>
+                <span className="text-muted-foreground"> · {getTopicModeLabel(activeMode)}</span>
+              </p>
+              {segmentSummary && (
+                <p className="truncate text-muted-foreground" title={segmentSummary.full}>
+                  <span className="font-semibold text-foreground">Nhóm khách: </span>
+                  <span>{segmentSummary.short}</span>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Khối chờ có animation nhẹ (hiện trước điểm dừng và sau điểm dừng tới khi có bản nháp) */}
+          {showWaiting && (
+            <PipelineWaiting
+              stages={stages}
+              hint={
+                showTopicSummary
+                  ? "Bản nháp cho từng kênh sẽ hiện ngay tại đây sau vài giây."
+                  : "Khi có chủ đề cần chọn hoặc bản nháp sẵn sàng, nội dung sẽ hiện ngay tại đây."
+              }
+            />
+          )}
+
           {saveWarning && (
             <p role="status" className="text-caption text-muted-foreground">
               {saveWarning}
@@ -869,16 +969,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             </p>
           )}
 
-          {(drafts || writeError) && (
+          {(effectiveDrafts || writeError) && (
             <DraftsReview
               workspace={workspace}
-              drafts={drafts}
+              drafts={effectiveDrafts}
               draftFlags={draftFlags}
               matrix={matrix}
               isWriting={isWriting}
               writeError={writeError}
               onRetryWrite={handleContinueWriteFromQuickCheck}
-              reviews={reviews}
+              reviews={effectiveReviews}
               isChecking={isChecking}
               reviewError={reviewError}
               onRetryReview={handleRetryReview}
@@ -888,7 +988,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               }}
               showManual={showManual}
               submittedForApproval={submittedForApproval}
-              onSubmitForApproval={() => setSubmittedForApproval(true)}
+              onSubmitForApproval={handleSubmitForApproval}
               hideSubmitFooter
               facts={facts ?? []}
               knowledgeUsed={knowledgeUsed}
@@ -897,68 +997,69 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               reviewModel={reviewModel}
               reviewUsedFallback={reviewUsedFallback}
               topic={activeTopic}
+              editedRefs={editedRefs}
+              onSaveEdit={handleSaveDraftEdit}
+              onRevertEdit={handleRevertDraftEdit}
+              onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
             />
           )}
+        </div>
 
-          {/* Mục thu gọn "Xem tóm tắt bài gốc" (mặc định đóng, mở khi bấm hoặc bấm "Sửa tóm tắt"; không lồng thẻ) */}
-          {hasSummarySection && (
-            <div className="flex flex-col gap-2.5">
-              <button
-                type="button"
-                aria-expanded={showSummaryDrawer}
-                onClick={() => setShowSummaryDrawer((prev) => !prev)}
-                className="flex min-h-[2.5rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-border bg-surface px-3 py-2 text-left text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <span>Xem tóm tắt bài gốc</span>
-                <ChevronDownIcon open={showSummaryDrawer} />
-              </button>
+        {/* Drawer trượt từ cạnh phải chứa danh sách ý chính + nhóm khách gọn */}
+        {hasSummarySection && (
+          <SummaryDrawer
+            open={showSummaryDrawer}
+            onClose={() => setShowSummaryDrawer(false)}
+            title="Tóm tắt bài gốc"
+            notice={
+              hasDrafts && factsDirtyAfterDrafts
+                ? 'Bạn vừa đổi danh sách ý chính. Bấm "Viết lại" để áp dụng.'
+                : undefined
+            }
+          >
+            <div className="flex flex-col gap-3">
+              <FactsReview
+                facts={facts}
+                flags={factFlags}
+                selected={selectedFacts}
+                onToggle={handleToggleFact}
+                isLoading={isExtracting}
+                error={extractError}
+                onRetry={handleStartWrite}
+                manualDraft={manualDraft}
+                onManualDraftChange={setManualDraft}
+                showManual={showManual}
+                onShowManual={() => setShowManual(true)}
+              />
 
-              {showSummaryDrawer && (
-                <div className="flex flex-col gap-3">
-                  <FactsReview
-                    facts={facts}
-                    flags={factFlags}
-                    selected={selectedFacts}
-                    onToggle={handleToggleFact}
-                    isLoading={isExtracting}
-                    error={extractError}
-                    onRetry={handleStartWrite}
-                    manualDraft={manualDraft}
-                    onManualDraftChange={setManualDraft}
-                    showManual={showManual}
-                    onShowManual={() => setShowManual(true)}
-                  />
-
-                  {facts && facts.length > 0 && (
-                    <SegmentsReview
-                      rows={segmentRows}
-                      flags={segmentFlags}
-                      isLoading={isAssessing}
-                      error={assessError}
-                      canAssess={selectedFacts.size > 0 && !isPipelineBusy}
-                      onAssess={handleRetryAssess}
-                      onChangeStatus={handleChangeSegmentStatus}
-                      expertDraft={expertDraft}
-                      onExpertDraftChange={setExpertDraft}
-                      expertNote={expertNote}
-                      onSaveExpertNote={handleSaveExpertNote}
-                    />
-                  )}
-                </div>
+              {facts && facts.length > 0 && (
+                <SegmentsReview
+                  rows={segmentRows}
+                  flags={segmentFlags}
+                  isLoading={isAssessing}
+                  error={assessError}
+                  canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                  onAssess={handleRetryAssess}
+                  onChangeStatus={handleChangeSegmentStatus}
+                  expertDraft={expertDraft}
+                  onExpertDraftChange={setExpertDraft}
+                  expertNote={expertNote}
+                  onSaveExpertNote={handleSaveExpertNote}
+                />
               )}
             </div>
-          )}
-        </div>
+          </SummaryDrawer>
+        )}
 
         {/* Nút Gửi duyệt luôn nhìn thấy ở cuối khung phải */}
         {hasDrafts && (
           <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:bottom-0">
             <div className="flex flex-col gap-1.5">
-              <Button variant="primary" fullWidth onClick={() => setSubmittedForApproval(true)} disabled={!canSubmit}>
+              <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
                 {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
               </Button>
 
-              {!isChecking && reviews && blockingCount > 0 && (
+              {!isChecking && effectiveReviews && blockingCount > 0 && (
                 <p role="status" className="text-caption text-state-action">
                   Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
                 </p>
@@ -966,7 +1067,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
               {submittedForApproval && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
-                  <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
+                  <span>
+                    {submittedEditedCount > 0
+                      ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa tay) sang mục Chờ duyệt.`
+                      : "Đã chuyển bản nháp sang mục Chờ duyệt."}
+                  </span>
                   {workspace && (
                     <Link
                       href={`/${workspace}/duyet`}

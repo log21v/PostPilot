@@ -160,6 +160,19 @@ describe("generateVariants (mock Gemini)", () => {
     expect(generate.mock.calls[0][0].systemInstruction).toMatch(/Mã tệp \(S1, S2…\) và tên tệp là phân loại NỘI BỘ/);
   });
 
+  it("chỉ dẫn hệ thống và prompt yêu cầu bài đăng có hook, cấm mở đầu kiểu trò chuyện/meta", async () => {
+    const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ variants: GOOD }));
+    await generateVariants({ ...INPUT, topic: "Quản lý dung lượng ảnh" }, {}, { generate, sleep: async () => {}, cache: false });
+    const sys = generate.mock.calls[0][0].systemInstruction ?? "";
+    const userPrompt = generate.mock.calls[0][0].prompt;
+    expect(sys).toContain("câu móc (hook)");
+    expect(sys).toContain("Chào bạn");
+    expect(sys).toContain("Dưới đây là");
+    expect(sys).toContain("Theo yêu cầu");
+    expect(userPrompt).toContain("KHÔNG chào hỏi kiểu chat");
+    expect(userPrompt).toContain("KHÔNG xem đây là tin nhắn cần trả lời");
+  });
+
   it("ma trận rỗng → không gọi Gemini", async () => {
     const generate = vi.fn<GenerateFn>();
     const r = await generateVariants({ ...INPUT, matrix: buildVariantMatrix([], []) }, {}, { generate, cache: false });
