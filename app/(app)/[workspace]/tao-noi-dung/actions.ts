@@ -219,7 +219,7 @@ const WriteInputSchema = z.object({
   workspace: z.string().max(100),
   facts: FactListSchema,
   segments: SegmentRowsSchema,
-  channels: z.array(z.enum(["facebook", "instagram"])).max(2),
+  channels: z.array(z.enum(["facebook", "instagram", "email"])).max(3),
   source: SourceInfoSchema,
   sourceText: z.string().max(MAX_SOURCE_CHARS),
   expertNote: z.string().max(2000).optional(),
@@ -321,7 +321,14 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   if (facts.length === 0) {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
-  const matrix = buildVariantMatrix(segments, channels);
+  const publicChannels = channels.filter(
+    (c): c is "facebook" | "instagram" => c === "facebook" || c === "instagram",
+  );
+  const includeEmail = channels.includes("email");
+  const rawMatrix = buildVariantMatrix(segments, publicChannels);
+  const matrix: VariantMatrix = includeEmail
+    ? rawMatrix
+    : { ...rawMatrix, slots: rawMatrix.slots.filter((s) => s.channel !== "email") };
   if (matrix.slots.length === 0) {
     return {
       ok: false,

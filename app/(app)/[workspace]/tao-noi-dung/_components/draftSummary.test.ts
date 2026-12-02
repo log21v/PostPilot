@@ -30,7 +30,7 @@ describe("formatPipelineStatusLine", () => {
       summary: "Đang đánh giá…",
     });
     expect(formatPipelineStatusLine(stages, "idle", "idle")).toBe(
-      "Đang viết bài, bước 4 trên 9: xác định tệp khách",
+      "Đang viết bài, bước 4 trên 9: xác định tệp khách hàng",
     );
   });
 
@@ -57,7 +57,7 @@ describe("formatPipelineStatusLine", () => {
       summary: "Lỗi mạng",
     });
     expect(formatPipelineStatusLine(stages, "passed", "idle")).toBe(
-      "Chưa xong ở bước 5 trên 9: viết caption",
+      "Chưa xong ở bước 5 trên 9: đang viết nội dung",
     );
   });
 });

@@ -21,22 +21,163 @@ export interface PipelineStage {
   id: PipelineStageId;
   order: number;
   label: string;
+  /** Câu giải thích ngắn bằng chữ thường ngày cho tooltip icon "i". */
+  description: string;
   status: PipelineStageStatus;
   /** 1 dòng kết quả thật sau khi xong (hoặc lý do dừng/lỗi). Không tạo dòng giả. */
   summary: string;
 }
 
-export const PIPELINE_STAGE_DEFS: readonly { id: PipelineStageId; order: number; label: string }[] = [
-  { id: "read_source", order: 1, label: "Đọc bài gốc / mô tả" },
-  { id: "extract_facts", order: 2, label: "Tóm tắt ý chính" },
-  { id: "retrieve_rag", order: 3, label: "Tra kho tri thức (dữ liệu mẫu)" },
-  { id: "assess_segments", order: 4, label: "Xác định tệp khách" },
-  { id: "write_captions", order: 5, label: "Viết caption" },
-  { id: "optimize_brand", order: 6, label: "Tối ưu thương hiệu" },
-  { id: "check_platform", order: 7, label: "Kiểm chính sách nền tảng" },
-  { id: "check_sensitive", order: 8, label: "Kiểm từ ngữ nhạy cảm" },
-  { id: "deliver_drafts", order: 9, label: "Gửi bản nháp" },
+export const PIPELINE_STAGE_DEFS: readonly {
+  id: PipelineStageId;
+  order: number;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "read_source",
+    order: 1,
+    label: "Đang đọc bài viết hoặc mô tả của bạn",
+    description: "PostPilot đang xem nội dung bạn đưa ra để nắm được mong muốn của bạn.",
+  },
+  {
+    id: "extract_facts",
+    order: 2,
+    label: "Tóm tắt ý chính",
+    description: "PostPilot rút ra các thông tin quan trọng nhất từ bài gốc để giữ đúng sự thật.",
+  },
+  {
+    id: "retrieve_rag",
+    order: 3,
+    label: "Kiểm tra kho dữ liệu",
+    description: "PostPilot tra lại tài liệu và bài mẫu của thương hiệu để viết đúng thông tin và giọng văn.",
+  },
+  {
+    id: "assess_segments",
+    order: 4,
+    label: "Xác định tệp khách hàng",
+    description: "PostPilot xem tin này ảnh hưởng tới nhóm khách nào để viết cho phù hợp.",
+  },
+  {
+    id: "write_captions",
+    order: 5,
+    label: "Đang viết nội dung",
+    description: "PostPilot soạn bài nháp riêng cho từng kênh bạn đã chọn.",
+  },
+  {
+    id: "optimize_brand",
+    order: 6,
+    label: "Tối ưu hóa nội dung theo thương hiệu",
+    description: "PostPilot rà lại cách xưng hô và giọng văn cho đúng phong cách thương hiệu của bạn.",
+  },
+  {
+    id: "check_platform",
+    order: 7,
+    label: "Kiểm tra chính sách nền tảng",
+    description: "PostPilot kiểm tra độ dài bài viết, thẻ từ khóa và quy định của từng mạng xã hội.",
+  },
+  {
+    id: "check_sensitive",
+    order: 8,
+    label: "Kiểm tra từ ngữ và chủ đề nhạy cảm",
+    description: "PostPilot rà soát từ ngữ chưa phù hợp hoặc thông tin thiếu căn cứ từ bài gốc.",
+  },
+  {
+    id: "deliver_drafts",
+    order: 9,
+    label: "Đang hoàn thiện bản nháp",
+    description: "PostPilot hoàn tất và lưu các bản nháp để bạn đọc lại trước khi gửi duyệt.",
+  },
 ];
+
+export interface ActivePipelineProgress {
+  title: string;
+  stepNumber: number;
+  total: number;
+  stageLabel: string;
+  stageDescription: string;
+  status: "running" | "done" | "paused" | "error";
+}
+
+/**
+ * Tính trạng thái hiện tại cho thẻ tiến độ gọn dạng vòng tròn (N/9) từ dữ liệu thật của các bước.
+ */
+export function getActivePipelineProgress(
+  stages: readonly PipelineStage[],
+  quickCheckState: "idle" | "paused" | "passed",
+  draftReviewState: "idle" | "ready",
+): ActivePipelineProgress {
+  const total = stages.length;
+  const fallbackStage = stages[0] ?? {
+    id: "read_source" as PipelineStageId,
+    order: 1,
+    label: PIPELINE_STAGE_DEFS[0].label,
+    description: PIPELINE_STAGE_DEFS[0].description,
+    status: "pending" as PipelineStageStatus,
+    summary: "",
+  };
+
+  const errored = stages.find((s) => s.status === "error");
+  if (errored) {
+    return {
+      title: "PostPilot gặp trục trặc",
+      stepNumber: errored.order,
+      total,
+      stageLabel: errored.label,
+      stageDescription: errored.summary || errored.description,
+      status: "error",
+    };
+  }
+
+  const running = stages.find((s) => s.status === "running");
+  if (running) {
+    return {
+      title: "PostPilot đang xử lý",
+      stepNumber: running.order,
+      total,
+      stageLabel: running.label,
+      stageDescription: running.description,
+      status: "running",
+    };
+  }
+
+  const doneCount = stages.filter((s) => s.status === "done").length;
+  if (quickCheckState === "paused") {
+    const pausedStage =
+      stages.find((s) => s.status === "paused") ??
+      stages.find((s) => s.id === "assess_segments") ??
+      fallbackStage;
+    return {
+      title: "PostPilot tạm dừng để bạn kiểm tra",
+      stepNumber: Math.max(1, doneCount),
+      total,
+      stageLabel: pausedStage.label,
+      stageDescription: pausedStage.description,
+      status: "paused",
+    };
+  }
+
+  if (draftReviewState === "ready" || (total > 0 && doneCount === total)) {
+    const lastStage = stages[stages.length - 1] ?? fallbackStage;
+    return {
+      title: "PostPilot đã xử lý xong",
+      stepNumber: total,
+      total,
+      stageLabel: lastStage.label,
+      stageDescription: lastStage.description,
+      status: "done",
+    };
+  }
+
+  return {
+    title: "PostPilot đang xử lý",
+    stepNumber: 1,
+    total,
+    stageLabel: fallbackStage.label,
+    stageDescription: fallbackStage.description,
+    status: "running",
+  };
+}
 
 export function createInitialStages(): PipelineStage[] {
   return PIPELINE_STAGE_DEFS.map((def) => ({

@@ -56,9 +56,35 @@ afterEach(() => {
 });
 
 describe("generateVariantsAction (bước 3)", () => {
-  it("D25: dựng ma trận ở server từ bảng tệp đã xác nhận; S5 Chưa rõ không có bản; gọi bước 3 ở LOW", async () => {
+  it("D25: dựng ma trận ở server từ bảng tệp đã xác nhận; S5 Chưa rõ không có bản; không chọn Email thì bỏ slot email", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const r = await generateVariantsAction(WRITE);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.matrix.slots.map((s) => `${s.channel}:${s.segment_id ?? "public"}`)).toEqual([
+      "facebook:public",
+      "instagram:public",
+      "message:S1",
+    ]);
+    expect(r.model).toBe("gemini-3.8-flash");
+    expect(r.knowledgeSource).toBe("demo");
+    expect(Array.isArray(r.knowledgeUsed)).toBe(true);
+    expect(r.knowledgeUsed.length).toBeGreaterThan(0);
+    expect(generateVariants).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "update",
+        brand: expect.objectContaining({ name: "Ecomdy" }),
+        matrix: expect.objectContaining({
+          slots: expect.not.arrayContaining([expect.objectContaining({ channel: "email" })]),
+        }),
+      }),
+      { thinkingLevel: ThinkingLevel.LOW },
+      expect.anything(),
+    );
+  });
+
+  it("chỉ sinh nháp email khi người dùng chọn kênh Email", async () => {
+    const r = await generateVariantsAction({ ...WRITE, channels: ["facebook", "instagram", "email"] });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.matrix.slots.map((s) => `${s.channel}:${s.segment_id ?? "public"}`)).toEqual([
@@ -67,15 +93,6 @@ describe("generateVariantsAction (bước 3)", () => {
       "email:S1",
       "message:S1",
     ]);
-    expect(r.model).toBe("gemini-3.8-flash");
-    expect(r.knowledgeSource).toBe("demo");
-    expect(Array.isArray(r.knowledgeUsed)).toBe(true);
-    expect(r.knowledgeUsed.length).toBeGreaterThan(0);
-    expect(generateVariants).toHaveBeenCalledWith(
-      expect.objectContaining({ mode: "update", brand: expect.objectContaining({ name: "Ecomdy" }) }),
-      { thinkingLevel: ThinkingLevel.LOW },
-      expect.anything(),
-    );
   });
 
   it("hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace", async () => {

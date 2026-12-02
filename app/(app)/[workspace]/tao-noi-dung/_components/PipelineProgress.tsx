@@ -1,8 +1,7 @@
 "use client";
-// MT-P1 (D45, D46, D48): Khi chạy chỉ hiện 1 dòng tiến độ gọn; thanh 9 giai đoạn chi tiết ẩn sau nút "Xem chi tiết".
-import { useState } from "react";
-import { formatPipelineStatusLine } from "./draftSummary";
-import type { PipelineStage, PipelineStageStatus } from "./pipelineState";
+// MT-P1 (D45, D46, D48): Thẻ tiến độ gọn dạng vòng tròn N/9 có icon "i" giải thích bước hiện tại, bỏ danh sách 9 dòng dài.
+import { useId, useState } from "react";
+import { getActivePipelineProgress, type PipelineStage } from "./pipelineState";
 
 export interface PipelineProgressProps {
   stages: readonly PipelineStage[];
@@ -13,22 +12,21 @@ export interface PipelineProgressProps {
   draftReviewState: "idle" | "ready";
 }
 
-function HandStopIcon({ className }: { className?: string }) {
+function InfoCircleIcon({ className }: { className?: string }) {
   return (
     <svg
-      viewBox="0 0 24 24"
+      viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       className={className ?? "h-5 w-5 shrink-0"}
     >
-      <path d="M18 11V6a2 2 0 0 0-4 0v4" />
-      <path d="M14 10V4a2 2 0 0 0-4 0v6" />
-      <path d="M10 10.5V5a2 2 0 0 0-4 0v9" />
-      <path d="M6 14v-1a2 2 0 0 0-4 0v2a8 8 0 0 0 8 8h2a8 8 0 0 0 8-8v-4a2 2 0 0 0-4 0" />
+      <circle cx="10" cy="10" r="8" />
+      <path d="M10 9v5" />
+      <circle cx="10" cy="6.2" r="0.7" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -39,88 +37,49 @@ function CheckIcon({ className }: { className?: string }) {
       viewBox="0 0 20 20"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2.2}
+      strokeWidth={2.4}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className={className ?? "h-4 w-4 shrink-0"}
+      className={className ?? "h-5 w-5 shrink-0"}
     >
       <path d="M4.5 10.5 8.5 14.5 15.5 6.5" />
     </svg>
   );
 }
 
-const STATUS_STYLE: Record<PipelineStageStatus, { badge: string; label: string }> = {
-  pending: {
-    badge: "bg-state-draft-bg text-state-draft",
-    label: "Chờ lượt",
-  },
-  running: {
-    badge: "bg-primary-soft text-brand-dark",
-    label: "Đang chạy",
-  },
-  done: {
-    badge: "bg-state-ok-bg text-state-ok",
-    label: "Xong",
-  },
-  paused: {
-    badge: "bg-state-waiting-bg text-state-waiting",
-    label: "Tạm dừng",
-  },
-  error: {
-    badge: "bg-state-action-bg text-state-action",
-    label: "Cần xử lý",
-  },
-};
-
-function StageRow({ stage }: { stage: PipelineStage }) {
-  const style = STATUS_STYLE[stage.status];
+function AlertIcon({ className }: { className?: string }) {
   return (
-    <li className="border-b border-border py-2.5 last:border-b-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-3">
-          <span
-            className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-caption font-semibold ${style.badge}`}
-          >
-            {stage.status === "done" ? <CheckIcon /> : stage.order}
-          </span>
-          <span className="text-body font-semibold text-foreground">{stage.label}</span>
-        </div>
-        <span className={`inline-flex items-center rounded-full px-3 py-0.5 text-caption font-semibold ${style.badge}`}>
-          {style.label}
-        </span>
-      </div>
-      {stage.summary && (
-        <p className="mt-1 pl-10 text-caption text-muted-foreground">{stage.summary}</p>
-      )}
-    </li>
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className ?? "h-5 w-5 shrink-0"}
+    >
+      <path d="M10 5.5v5.5" />
+      <circle cx="10" cy="14.2" r="0.8" fill="currentColor" stroke="none" />
+    </svg>
   );
 }
 
-function StopMarker({
-  title,
-  description,
-  tone,
-}: {
-  title: string;
-  description: string;
-  tone: "idle" | "waiting" | "ok";
-}) {
-  const toneClass =
-    tone === "waiting"
-      ? "bg-state-waiting-bg text-state-waiting"
-      : tone === "ok"
-        ? "bg-state-ok-bg text-state-ok"
-        : "bg-state-draft-bg text-state-draft";
-
+function PauseIcon({ className }: { className?: string }) {
   return (
-    <li className={`flex items-start gap-3 rounded-control px-3 py-2.5 ${toneClass}`}>
-      <HandStopIcon className="mt-0.5 h-5 w-5 shrink-0" />
-      <div className="min-w-0">
-        <p className="text-body font-semibold">{title}</p>
-        <p className="text-caption">{description}</p>
-      </div>
-    </li>
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      aria-hidden="true"
+      className={className ?? "h-5 w-5 shrink-0"}
+    >
+      <path d="M7.5 6v8" />
+      <path d="M12.5 6v8" />
+    </svg>
   );
 }
 
@@ -130,62 +89,104 @@ export function PipelineProgress({
   quickCheckNote,
   draftReviewState,
 }: PipelineProgressProps) {
-  const [expanded, setExpanded] = useState(false);
-  const statusLine = formatPipelineStatusLine(stages, quickCheckState, draftReviewState);
-  const firstHalf = stages.slice(0, 4);
-  const secondHalf = stages.slice(4);
+  const tooltipId = useId();
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [pinned, setPinned] = useState(false);
+
+  const progress = getActivePipelineProgress(stages, quickCheckState, draftReviewState);
+  const showTooltip = hovered || focused || pinned;
 
   return (
     <section
       aria-label="Tiến độ viết bài"
-      className="rounded-card border border-border bg-surface px-5 py-3"
+      className="rounded-card border border-border bg-surface px-5 py-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-body font-semibold text-foreground">
-          {statusLine}
-        </p>
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((prev) => !prev)}
-          className="inline-flex min-h-[52px] cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-4 py-2 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          {expanded ? "Thu gọn" : "Xem chi tiết"}
-        </button>
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-section font-semibold text-foreground">{progress.title}</p>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-body text-muted-foreground">
+            <span role="status">{progress.stageLabel}</span>
+            <span
+              className="relative inline-flex items-center"
+              onMouseEnter={() => setHovered(true)}
+              onMouseLeave={() => setHovered(false)}
+            >
+              <button
+                type="button"
+                aria-label={`Giải thích bước: ${progress.stageLabel}`}
+                aria-expanded={showTooltip}
+                aria-describedby={showTooltip ? tooltipId : undefined}
+                onFocus={() => setFocused(true)}
+                onBlur={() => {
+                  setFocused(false);
+                  setPinned(false);
+                }}
+                onClick={() => setPinned((prev) => !prev)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setPinned(false);
+                    setHovered(false);
+                    setFocused(false);
+                  }
+                }}
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-primary transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <InfoCircleIcon />
+              </button>
+              {showTooltip && (
+                <span
+                  id={tooltipId}
+                  role="tooltip"
+                  className="absolute left-0 top-full z-20 mt-2 w-72 max-w-[calc(100vw-3rem)] rounded-control border border-border bg-surface p-3 text-caption font-normal text-foreground shadow-md"
+                >
+                  {progress.stageDescription}
+                </span>
+              )}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="text-body font-semibold tabular-nums text-foreground">
+            {progress.stepNumber}/{progress.total}
+          </span>
+
+          {progress.status === "running" && (
+            <span
+              aria-hidden="true"
+              className="h-9 w-9 animate-spin rounded-full border-4 border-primary-soft border-t-primary"
+            />
+          )}
+          {progress.status === "done" && (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
+            >
+              <CheckIcon />
+            </span>
+          )}
+          {progress.status === "error" && (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-state-action-bg text-state-action"
+            >
+              <AlertIcon />
+            </span>
+          )}
+          {progress.status === "paused" && (
+            <span
+              aria-hidden="true"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
+            >
+              <PauseIcon />
+            </span>
+          )}
+        </div>
       </div>
 
-      {expanded && (
-        <ol className="mt-3 flex flex-col gap-1 border-t border-border pt-3">
-          {firstHalf.map((stage) => (
-            <StageRow key={stage.id} stage={stage} />
-          ))}
-
-          <StopMarker
-            title="Điểm dừng 1: Kiểm tra nhanh"
-            description={
-              quickCheckState === "paused"
-                ? quickCheckNote || "Hệ thống tạm dừng để bạn xem lại ý chính và nhóm khách trước khi viết."
-                : quickCheckState === "passed"
-                  ? "Đã đủ thông tin, hệ thống tự động đi tiếp sang bước viết bài."
-                  : "Chỉ dừng khi thiếu ý chính hoặc có nhóm khách Chưa rõ."
-            }
-            tone={quickCheckState === "paused" ? "waiting" : quickCheckState === "passed" ? "ok" : "idle"}
-          />
-
-          {secondHalf.map((stage) => (
-            <StageRow key={stage.id} stage={stage} />
-          ))}
-
-          <StopMarker
-            title="Điểm dừng 2: Xem lại bản nháp"
-            description={
-              draftReviewState === "ready"
-                ? "Bản nháp đã sẵn sàng để bạn đọc lại và gửi duyệt."
-                : "Dừng ở đây để bạn đọc, chỉnh sửa và quyết định gửi duyệt."
-            }
-            tone={draftReviewState === "ready" ? "ok" : "idle"}
-          />
-        </ol>
+      {quickCheckState === "paused" && quickCheckNote && (
+        <p className="mt-3 text-caption text-state-waiting">{quickCheckNote}</p>
       )}
     </section>
   );

@@ -73,9 +73,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const [mode, setMode] = useState<CreateMode>(data.defaultMode);
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
-  const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean }>({
+  const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean; email: boolean }>({
     facebook: true,
     instagram: true,
+    email: false,
   });
 
   // Trạng thái luồng mẫu cho chế độ quảng bá (giữ nguyên ngoài phạm vi MT-P1).
@@ -179,11 +180,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStages(createInitialStages());
   }
 
-  function selectedChannels(): ("facebook" | "instagram")[] {
-    return (["facebook", "instagram"] as const).filter((c) => channels[c]);
+  function selectedChannels(): ("facebook" | "instagram" | "email")[] {
+    return (["facebook", "instagram", "email"] as const).filter((c) => channels[c]);
   }
 
-  function handleToggleChannel(key: "facebook" | "instagram") {
+  function handleToggleChannel(key: "facebook" | "instagram" | "email") {
     setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
@@ -708,7 +709,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
         <div className="mt-6">
           <p className="text-body font-semibold text-foreground">Chọn kênh sẽ đăng</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label
               htmlFor="channel-facebook"
               className={[
@@ -745,6 +746,25 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 className="h-5 w-5 accent-primary"
               />
               <span>Instagram</span>
+            </label>
+
+            <label
+              htmlFor="channel-email"
+              className={[
+                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                channels.email
+                  ? "border-primary bg-primary-soft text-brand-dark"
+                  : "border-input bg-surface text-foreground",
+              ].join(" ")}
+            >
+              <input
+                id="channel-email"
+                type="checkbox"
+                checked={channels.email}
+                onChange={() => handleToggleChannel("email")}
+                className="h-5 w-5 accent-primary"
+              />
+              <span>Email</span>
             </label>
           </div>
         </div>

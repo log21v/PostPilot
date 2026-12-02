@@ -5,17 +5,74 @@ import {
   PIPELINE_STAGE_DEFS,
   createInitialStages,
   evaluateQuickCheckStop,
+  getActivePipelineProgress,
   summarizeReviewStages,
   updateStage,
 } from "./pipelineState";
 
 describe("MT-P1: thanh 9 giai đoạn", () => {
-  it("khởi tạo đủ 9 giai đoạn theo đúng thứ tự, mọi vạch ban đầu ở trạng thái pending và không có dòng giả", () => {
+  it("khởi tạo đủ 9 giai đoạn theo đúng thứ tự tên mới, mọi vạch pending, có giải thích thường ngày không lộ thuật ngữ", () => {
     const stages = createInitialStages();
     expect(stages).toHaveLength(9);
     expect(stages.map((s) => s.id)).toEqual(PIPELINE_STAGE_DEFS.map((d) => d.id));
+    expect(stages.map((s) => s.label)).toEqual([
+      "Đang đọc bài viết hoặc mô tả của bạn",
+      "Tóm tắt ý chính",
+      "Kiểm tra kho dữ liệu",
+      "Xác định tệp khách hàng",
+      "Đang viết nội dung",
+      "Tối ưu hóa nội dung theo thương hiệu",
+      "Kiểm tra chính sách nền tảng",
+      "Kiểm tra từ ngữ và chủ đề nhạy cảm",
+      "Đang hoàn thiện bản nháp",
+    ]);
     expect(stages.every((s) => s.status === "pending" && s.summary === "")).toBe(true);
-    expect(stages[2].label).toContain("dữ liệu mẫu");
+    for (const s of stages) {
+      expect(s.description.length).toBeGreaterThan(10);
+      expect(s.description).not.toMatch(/gemini|model|rag|rule_id|json|prompt/i);
+    }
+  });
+
+  it("getActivePipelineProgress trả đúng N/9, trạng thái và câu giải thích cho đang chạy, tạm dừng, xong và lỗi", () => {
+    const runningStages = updateStage(createInitialStages(), "write_captions", { status: "running" });
+    expect(getActivePipelineProgress(runningStages, "passed", "idle")).toMatchObject({
+      title: "PostPilot đang xử lý",
+      stepNumber: 5,
+      total: 9,
+      stageLabel: "Đang viết nội dung",
+      status: "running",
+    });
+
+    let pausedStages = createInitialStages();
+    pausedStages = updateStage(pausedStages, "read_source", { status: "done" });
+    pausedStages = updateStage(pausedStages, "extract_facts", { status: "done" });
+    pausedStages = updateStage(pausedStages, "assess_segments", { status: "done" });
+    expect(getActivePipelineProgress(pausedStages, "paused", "idle")).toMatchObject({
+      stepNumber: 3,
+      total: 9,
+      stageLabel: "Xác định tệp khách hàng",
+      status: "paused",
+    });
+
+    const doneStages = createInitialStages().map((s) => ({ ...s, status: "done" as const }));
+    expect(getActivePipelineProgress(doneStages, "passed", "ready")).toMatchObject({
+      stepNumber: 9,
+      total: 9,
+      stageLabel: "Đang hoàn thiện bản nháp",
+      status: "done",
+    });
+
+    const errorStages = updateStage(createInitialStages(), "check_platform", {
+      status: "error",
+      summary: "Mạng bị gián đoạn",
+    });
+    expect(getActivePipelineProgress(errorStages, "passed", "idle")).toMatchObject({
+      stepNumber: 7,
+      total: 9,
+      stageLabel: "Kiểm tra chính sách nền tảng",
+      stageDescription: "Mạng bị gián đoạn",
+      status: "error",
+    });
   });
 
   it("updateStage chỉ cập nhật đúng vạch mục tiêu, không làm đổi các vạch khác", () => {
