@@ -6,6 +6,7 @@ import {
   formatSelectionExcerpt,
   isAnchorOutOfBounds,
   isValidSelectionForPopover,
+  splitTextForHighlight,
 } from "./useTextareaSelectionRect";
 
 describe("useTextareaSelectionRect — hàm tính toán thuần", () => {
@@ -76,5 +77,47 @@ describe("useTextareaSelectionRect — hàm tính toán thuần", () => {
   it("DEFAULT_SELECTION_REWRITE_INSTRUCTION rõ ràng và giữ nguyên ý/số liệu", () => {
     expect(DEFAULT_SELECTION_REWRITE_INSTRUCTION).toContain("Viết lại");
     expect(DEFAULT_SELECTION_REWRITE_INSTRUCTION).toContain("số liệu");
+  });
+
+  it("splitTextForHighlight chia chính xác 3 phần trước/giữa/sau theo [start, end)", () => {
+    const sample = "Chào bạn,\nƯu đãi 20% cuối tuần này!";
+    expect(splitTextForHighlight(sample, { start: 10, end: 20 })).toEqual({
+      before: "Chào bạn,\n",
+      highlighted: "Ưu đãi 20%",
+      after: " cuối tuần này!",
+    });
+    expect(splitTextForHighlight(sample, { start: 0, end: 8 })).toEqual({
+      before: "",
+      highlighted: "Chào bạn",
+      after: ",\nƯu đãi 20% cuối tuần này!",
+    });
+    expect(splitTextForHighlight(sample, { start: 21, end: sample.length })).toEqual({
+      before: "Chào bạn,\nƯu đãi 20% ",
+      highlighted: "cuối tuần này!",
+      after: "",
+    });
+    expect(splitTextForHighlight(sample, { start: 0, end: sample.length })).toEqual({
+      before: "",
+      highlighted: sample,
+      after: "",
+    });
+  });
+
+  it("splitTextForHighlight trả về null khi phạm vi rỗng/không hợp lệ và kẹp biên khi vượt độ dài", () => {
+    const sample = "Xin chào";
+    expect(splitTextForHighlight(sample, null)).toBeNull();
+    expect(splitTextForHighlight(sample, { start: 3, end: 3 })).toBeNull();
+    expect(splitTextForHighlight(sample, { start: 5, end: 2 })).toBeNull();
+    expect(splitTextForHighlight(sample, { start: Number.NaN, end: 4 })).toBeNull();
+    expect(splitTextForHighlight(sample, { start: -5, end: 3 })).toEqual({
+      before: "",
+      highlighted: "Xin",
+      after: " chào",
+    });
+    expect(splitTextForHighlight(sample, { start: 4, end: 99 })).toEqual({
+      before: "Xin ",
+      highlighted: "chào",
+      after: "",
+    });
   });
 });

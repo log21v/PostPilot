@@ -23,6 +23,32 @@ export interface TextareaSelectionInfo {
   text: string;
 }
 
+export interface TextHighlightParts {
+  before: string;
+  highlighted: string;
+  after: string;
+}
+
+/**
+ * Chia nội dung thành 3 phần (trước / đoạn tô sáng / sau) theo phạm vi [start, end).
+ * Trả về null nếu phạm vi không hợp lệ hoặc rỗng.
+ */
+export function splitTextForHighlight(
+  text: string,
+  range: { start: number; end: number } | null,
+): TextHighlightParts | null {
+  if (!range) return null;
+  if (!Number.isFinite(range.start) || !Number.isFinite(range.end)) return null;
+  const start = Math.max(0, Math.min(text.length, Math.trunc(range.start)));
+  const end = Math.max(0, Math.min(text.length, Math.trunc(range.end)));
+  if (end <= start) return null;
+  return {
+    before: text.slice(0, start),
+    highlighted: text.slice(start, end),
+    after: text.slice(end),
+  };
+}
+
 export interface PopoverPositionInput {
   anchorRect: SelectionAnchorRect;
   viewport: { width: number; height: number };
@@ -142,6 +168,25 @@ const MIRROR_STYLE_PROPS = [
 ] as const;
 
 /**
+ * Sao chép đúng kiểu chữ, lề, viền và cách xuống dòng từ textarea sang phần tử mirror/backdrop
+ * để vị trí từng ký tự khớp tuyệt đối.
+ */
+export function copyTextareaMirrorStyles(
+  textarea: HTMLTextAreaElement,
+  target: HTMLElement,
+): void {
+  if (typeof window === "undefined") return;
+  const computed = window.getComputedStyle(textarea);
+  target.style.whiteSpace = "pre-wrap";
+  target.style.wordWrap = "break-word";
+  target.style.overflowWrap = "break-word";
+  target.style.boxSizing = "border-box";
+  for (const prop of MIRROR_STYLE_PROPS) {
+    target.style[prop] = computed[prop];
+  }
+}
+
+/**
  * Kỹ thuật mirror div: tạo một div ẩn sao chép đúng kiểu chữ, lề, viền và chiều rộng của textarea
  * để đo chính xác tọa độ đoạn [start, end] trên màn hình.
  */
@@ -157,22 +202,15 @@ export function measureTextareaSelectionRect(
   const taRect = textarea.getBoundingClientRect();
   if (taRect.width === 0 && taRect.height === 0) return null;
 
-  const computed = window.getComputedStyle(textarea);
   const mirror = document.createElement("div");
   mirror.style.position = "fixed";
   mirror.style.top = "-9999px";
   mirror.style.left = "-9999px";
   mirror.style.visibility = "hidden";
   mirror.style.pointerEvents = "none";
-  mirror.style.whiteSpace = "pre-wrap";
-  mirror.style.wordWrap = "break-word";
-  mirror.style.overflowWrap = "break-word";
-  mirror.style.boxSizing = "border-box";
   mirror.style.width = `${taRect.width}px`;
 
-  for (const prop of MIRROR_STYLE_PROPS) {
-    mirror.style[prop] = computed[prop];
-  }
+  copyTextareaMirrorStyles(textarea, mirror);
 
   const beforeText = value.slice(0, start);
   const selectedText = value.slice(start, end);

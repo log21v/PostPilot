@@ -41,7 +41,9 @@ import {
 } from "./flagHighlightLogic";
 import {
   DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  copyTextareaMirrorStyles,
   formatSelectionExcerpt,
+  splitTextForHighlight,
   useTextareaSelectionRect,
 } from "./useTextareaSelectionRect";
 
@@ -157,6 +159,12 @@ function SparkleSendIcon() {
   );
 }
 
+type TextareaHighlightRange = {
+  start: number;
+  end: number;
+  tone: "selection" | "applied";
+};
+
 function AutoGrowTextarea({
   textareaRef,
   value,
@@ -164,6 +172,7 @@ function AutoGrowTextarea({
   ariaLabel,
   disabled = false,
   onSelectionGesture,
+  highlight = null,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
@@ -171,36 +180,113 @@ function AutoGrowTextarea({
   ariaLabel: string;
   disabled?: boolean;
   onSelectionGesture?: (options?: { focusTrigger?: boolean }) => void;
+  highlight?: TextareaHighlightRange | null;
 }) {
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const highlightParts = splitTextForHighlight(value, highlight);
+  const needsTrailingZeroWidth =
+    highlightParts !== null &&
+    (highlightParts.after.endsWith("\n") ||
+      (highlightParts.after === "" && highlightParts.highlighted.endsWith("\n")));
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
+    const backdrop = backdropRef.current;
+    if (backdrop) {
+      backdrop.scrollTop = el.scrollTop;
+      backdrop.scrollLeft = el.scrollLeft;
+    }
   }, [value, textareaRef]);
 
+  useEffect(() => {
+    const el = textareaRef.current;
+    const backdrop = backdropRef.current;
+    if (!el || !backdrop) return;
+
+    function syncBackdrop() {
+      const textarea = textareaRef.current;
+      const overlay = backdropRef.current;
+      if (!textarea || !overlay) return;
+      copyTextareaMirrorStyles(textarea, overlay);
+      overlay.style.borderColor = "transparent";
+      overlay.style.color = "transparent";
+      overlay.scrollTop = textarea.scrollTop;
+      overlay.scrollLeft = textarea.scrollLeft;
+    }
+
+    syncBackdrop();
+    window.addEventListener("resize", syncBackdrop);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(syncBackdrop);
+      observer.observe(el);
+    }
+
+    return () => {
+      window.removeEventListener("resize", syncBackdrop);
+      observer?.disconnect();
+    };
+  }, [textareaRef, value, highlight]);
+
+  function handleScroll() {
+    const el = textareaRef.current;
+    const backdrop = backdropRef.current;
+    if (!el || !backdrop) return;
+    backdrop.scrollTop = el.scrollTop;
+    backdrop.scrollLeft = el.scrollLeft;
+  }
+
   return (
-    <textarea
-      ref={textareaRef}
-      value={value}
-      disabled={disabled}
-      onChange={(event) => onChange(event.target.value)}
-      onMouseUp={() => onSelectionGesture?.({ focusTrigger: true })}
-      onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
-      onKeyUp={(event) => {
-        if (event.key === "Escape") return;
-        const isSelectAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
-        const releasedShift = event.key === "Shift";
-        if (isSelectAll || releasedShift) {
-          onSelectionGesture?.({ focusTrigger: true });
-        } else {
-          onSelectionGesture?.({ focusTrigger: false });
-        }
-      }}
-      aria-label={ariaLabel}
-      rows={5}
-      className="mt-2 w-full resize-none overflow-hidden rounded-control border border-primary bg-background px-3 py-2 text-body leading-relaxed text-foreground disabled:opacity-60 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    />
+    <div className="relative mt-2 w-full rounded-control bg-background">
+      <div
+        ref={backdropRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-control border border-transparent bg-transparent text-transparent select-none"
+      >
+        {highlightParts ? (
+          <>
+            {highlightParts.before}
+            <mark
+              className={
+                highlight?.tone === "applied"
+                  ? "rounded-[2px] border-b-2 border-state-ok/50 bg-state-ok-bg text-transparent [box-decoration-break:clone]"
+                  : "rounded-[2px] border-b-2 border-primary/65 bg-primary/25 text-transparent [box-decoration-break:clone]"
+              }
+            >
+              {highlightParts.highlighted}
+            </mark>
+            {highlightParts.after}
+            {needsTrailingZeroWidth ? "\u200b" : null}
+          </>
+        ) : null}
+      </div>
+      <textarea
+        ref={textareaRef}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value)}
+        onScroll={handleScroll}
+        onMouseUp={() => onSelectionGesture?.({ focusTrigger: true })}
+        onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
+        onKeyUp={(event) => {
+          if (event.key === "Escape") return;
+          const isSelectAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
+          const releasedShift = event.key === "Shift";
+          if (isSelectAll || releasedShift) {
+            onSelectionGesture?.({ focusTrigger: true });
+          } else {
+            onSelectionGesture?.({ focusTrigger: false });
+          }
+        }}
+        aria-label={ariaLabel}
+        rows={5}
+        className="relative z-10 block w-full resize-none overflow-hidden rounded-control border border-primary bg-transparent px-3 py-2 text-body leading-relaxed text-foreground disabled:opacity-60 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      />
+    </div>
   );
 }
 
@@ -295,6 +381,10 @@ function DraftCard({
   );
   const [flashNumber, setFlashNumber] = useState<number | null>(null);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [appliedFlashRange, setAppliedFlashRange] = useState<{ start: number; end: number } | null>(
+    null,
+  );
+  const appliedFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const selectionPopoverRef = useRef<HTMLDivElement | null>(null);
   const popoverInputRef = useRef<HTMLInputElement | null>(null);
@@ -322,8 +412,17 @@ function DraftCard({
   useEffect(() => {
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      if (appliedFlashTimerRef.current) clearTimeout(appliedFlashTimerRef.current);
     };
   }, []);
+
+  function clearAppliedFlash() {
+    if (appliedFlashTimerRef.current) {
+      clearTimeout(appliedFlashTimerRef.current);
+      appliedFlashTimerRef.current = null;
+    }
+    setAppliedFlashRange(null);
+  }
 
   const hasFlags = (review?.flags.length ?? 0) > 0;
   const showWarnings = warningsOpen && !editing && hasFlags && !!review;
@@ -377,6 +476,7 @@ function DraftCard({
     setEditValue(formatted);
     setPopoverInstruction("");
     selectionPopover.close();
+    clearAppliedFlash();
     setSelectionPreview(null);
     setFlagFixPreview(null);
     setAiError("");
@@ -389,6 +489,7 @@ function DraftCard({
   function handleDone() {
     if (aiBusy) return;
     selectionPopover.close();
+    clearAppliedFlash();
     setSelectionPreview(null);
     setAiError("");
     onSaveEdit?.(ref, editValue);
@@ -398,6 +499,7 @@ function DraftCard({
   function handleRevert() {
     if (aiBusy) return;
     selectionPopover.close();
+    clearAppliedFlash();
     setSelectionPreview(null);
     setFlagFixPreview(null);
     setAiError("");
@@ -453,6 +555,7 @@ function DraftCard({
     if (!onAiEdit || aiBusy) return;
     const parsed = parseEditedDraftContent(editValue);
     selectionPopover.close();
+    clearAppliedFlash();
     setAiError("");
     setSelectionPreview(null);
     setAiBusyMode("full");
@@ -483,6 +586,8 @@ function DraftCard({
 
   function handleApplySelectionPreview() {
     if (!selectionPreview) return;
+    const nextStart = selectionPreview.start;
+    const nextEnd = nextStart + selectionPreview.replacement.length;
     const next = replaceTextRange(
       editValue,
       selectionPreview.start,
@@ -493,10 +598,20 @@ function DraftCard({
     setEditValue(next);
     setSelectionPreview(null);
     selectionPopover.close();
+    clearAppliedFlash();
+    if (nextEnd > nextStart) {
+      setAppliedFlashRange({ start: nextStart, end: nextEnd });
+      appliedFlashTimerRef.current = setTimeout(() => {
+        setAppliedFlashRange(null);
+        appliedFlashTimerRef.current = null;
+      }, 1000);
+    }
   }
 
   function handleStepVersion(delta: -1 | 1) {
     if (aiBusy) return;
+    selectionPopover.close();
+    clearAppliedFlash();
     setSelectionPreview(null);
     setVersionHistory((prev) => {
       const next = stepDraftVersion(prev, delta);
@@ -594,6 +709,17 @@ function DraftCard({
   }
 
   const canUseFlagActions = canEdit && !editing;
+  const activeTextareaHighlight: TextareaHighlightRange | null = selectionPreview
+    ? { start: selectionPreview.start, end: selectionPreview.end, tone: "selection" }
+    : selectionPopover.isOpen && selectionPopover.selection
+      ? {
+          start: selectionPopover.selection.start,
+          end: selectionPopover.selection.end,
+          tone: "selection",
+        }
+      : appliedFlashRange
+        ? { start: appliedFlashRange.start, end: appliedFlashRange.end, tone: "applied" }
+        : null;
 
   return (
     <article
@@ -679,9 +805,13 @@ function DraftCard({
               onChange={(next) => {
                 setEditValue(next);
                 setSelectionPreview(null);
+                selectionPopover.close();
+                clearAppliedFlash();
               }}
               disabled={aiBusy}
+              highlight={activeTextareaHighlight}
               onSelectionGesture={(opts) => {
+                clearAppliedFlash();
                 if (opts?.focusTrigger) setPopoverInstruction("");
                 selectionPopover.syncFromTextarea(opts);
               }}
