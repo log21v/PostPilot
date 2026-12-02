@@ -128,6 +128,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
   const [knowledgeSource, setKnowledgeSource] = useState<"demo">("demo");
   const [usedModel, setUsedModel] = useState<string>("");
+  const [reviewModel, setReviewModel] = useState<string>("");
+  const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
@@ -165,6 +167,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftSaveWarning(null);
     setKnowledgeUsed([]);
     setUsedModel("");
+    setReviewModel("");
+    setReviewUsedFallback(false);
     setSubmittedForApproval(false);
     setTimings([]);
     savedVariantIds.current = null;
@@ -192,6 +196,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     variantIds: string[] | null,
   ) {
     setReviewError(null);
+    setReviewModel("");
+    setReviewUsedFallback(false);
     setIsChecking(true);
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
@@ -223,7 +229,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
 
     setReviews(res.reviews);
-    setUsedModel(res.model);
+    setReviewModel(res.model);
+    setReviewUsedFallback(res.usedFallback);
     if (res.saveWarning) setDraftSaveWarning(res.saveWarning);
 
     const summaries = summarizeReviewStages(res.reviews);
@@ -881,6 +888,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             knowledgeUsed={knowledgeUsed}
             knowledgeSource={knowledgeSource}
             model={usedModel}
+            reviewModel={reviewModel}
+            reviewUsedFallback={reviewUsedFallback}
           />
         </div>
       )}

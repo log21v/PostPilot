@@ -88,6 +88,7 @@ export interface DraftReportSummaryInput {
   factCount: number;
   knowledgeCount: number;
   review?: DraftReview;
+  reviewUsedFallback?: boolean;
 }
 
 /**
@@ -99,6 +100,7 @@ export function buildDraftReportLines({
   factCount,
   knowledgeCount,
   review,
+  reviewUsedFallback = false,
 }: DraftReportSummaryInput): string[] {
   const lines: string[] = [];
 
@@ -134,10 +136,13 @@ export function buildDraftReportLines({
         ? "không có từ nhạy cảm"
         : `có ${sensitiveIssues} chỗ nội dung cần xem lại`;
 
+    const checkPrefix = reviewUsedFallback
+      ? "Đã kiểm tra (dùng bộ kiểm tra dự phòng)"
+      : "Đã kiểm tra";
     lines.push(
       otherIssues > 0
-        ? `Đã kiểm tra: ${platformPart}, ${sensitivePart}, ${otherIssues} lưu ý giọng văn`
-        : `Đã kiểm tra: ${platformPart}, ${sensitivePart}`,
+        ? `${checkPrefix}: ${platformPart}, ${sensitivePart}, ${otherIssues} lưu ý giọng văn`
+        : `${checkPrefix}: ${platformPart}, ${sensitivePart}`,
     );
   }
 

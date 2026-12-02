@@ -7,9 +7,13 @@ vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" 
 // D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
-const { generateVariants, reviewDrafts } = vi.hoisted(() => ({
+const { generateVariants, reviewDraftsDetailed } = vi.hoisted(() => ({
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),
-  reviewDrafts: vi.fn(async () => []),
+  reviewDraftsDetailed: vi.fn(async () => ({
+    reviews: [],
+    model: "gemini-4-hydrogen",
+    usedFallback: false,
+  })),
 }));
 
 vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
@@ -18,7 +22,7 @@ vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
 }));
 vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
-  reviewDrafts,
+  reviewDraftsDetailed,
 }));
 
 import { generateVariantsAction, reviewDraftsAction } from "./actions";
@@ -97,21 +101,38 @@ describe("generateVariantsAction (bước 3)", () => {
 });
 
 describe("reviewDraftsAction (bước 4)", () => {
-  it("chuyển bản nháp thành bản cần kiểm (ref theo kênh:tệp), gọi bước 4", async () => {
+  it("chuyển bản nháp thành bản cần kiểm (ref theo kênh:tệp), gọi reviewDraftsDetailed và trả model + usedFallback", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const r = await reviewDraftsAction({ ...WRITE, variants: [DRAFT], variantFlags: [] });
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.model).toBe("gemini-3.8-flash");
-    expect(reviewDrafts).toHaveBeenCalledWith(
+    if (r.ok) {
+      expect(r.model).toBe("gemini-4-hydrogen");
+      expect(r.usedFallback).toBe(false);
+    }
+    expect(reviewDraftsDetailed).toHaveBeenCalledWith(
       expect.objectContaining({ drafts: [expect.objectContaining({ ref: "facebook:public" })], mode: "update" }),
       expect.anything(),
       expect.anything(),
     );
   });
 
+  it("MT-P2: khi bước 4 dùng model dự phòng → trả model dự phòng và usedFallback = true", async () => {
+    reviewDraftsDetailed.mockResolvedValueOnce({
+      reviews: [],
+      model: "gemini-3.8-flash",
+      usedFallback: true,
+    });
+    const r = await reviewDraftsAction({ ...WRITE, variants: [DRAFT], variantFlags: [] });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.model).toBe("gemini-3.8-flash");
+      expect(r.usedFallback).toBe(true);
+    }
+  });
+
   it("không có bản nào hoặc dữ liệu sai → báo lỗi, không gọi Gemini", async () => {
     expect((await reviewDraftsAction({ ...WRITE, variants: [], variantFlags: [] })).ok).toBe(false);
     expect((await reviewDraftsAction({ ...WRITE, variants: [{ ...DRAFT, channel: "tiktok" }], variantFlags: [] })).ok).toBe(false);
-    expect(reviewDrafts).not.toHaveBeenCalled();
+    expect(reviewDraftsDetailed).not.toHaveBeenCalled();
   });
 });

@@ -205,4 +205,27 @@ describe("buildDraftReportLines (báo cáo tối đa 3 dòng chữ thường ng�
     ]);
     expect(lines.length).toBeLessThanOrEqual(3);
   });
+
+  it("khi bước kiểm tra dùng model dự phòng (usedFallback = true) → ghi bằng chữ thường ngày, không lộ tên model", () => {
+    const review: DraftReview = {
+      ref: "facebook:public",
+      blocking: false,
+      needs_review: false,
+      flags: [],
+    };
+    const lines = buildDraftReportLines({
+      channel: "facebook",
+      factCount: 4,
+      knowledgeCount: 1,
+      review,
+      reviewUsedFallback: true,
+    });
+    expect(lines).toEqual([
+      "Bài dựa trên 4 ý trong bài gốc",
+      "Đã kiểm tra (dùng bộ kiểm tra dự phòng): đúng quy định Facebook, không có từ nhạy cảm",
+      "Có tham khảo 1 tài liệu của thương hiệu",
+    ]);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(lines.join(" ")).not.toMatch(/gemini/i);
+  });
 });

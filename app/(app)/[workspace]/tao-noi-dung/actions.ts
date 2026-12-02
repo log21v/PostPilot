@@ -17,7 +17,7 @@ import { serverEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership } from "@/lib/types/db";
 import { saveChecks, saveDraftItem, saveSourceAndFacts } from "@/lib/pipeline/persist";
-import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
+import { reviewDraftsDetailed, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
 import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
@@ -378,7 +378,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
 }
 
 export type ReviewDraftsActionResult =
-  | { ok: true; reviews: DraftReview[]; model: string; saveWarning?: string; timings: StepTiming[] }
+  | { ok: true; reviews: DraftReview[]; model: string; usedFallback: boolean; saveWarning?: string; timings: StepTiming[] }
   | StepError;
 
 /** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. T7: lưu Check cho các Variant đã lưu ở bước 3. */
@@ -392,7 +392,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   try {
-    const reviews = await reviewDrafts(
+    const detailed = await reviewDraftsDetailed(
       {
         drafts: variants.map((v) => ({
           ref: slotRef(v),
@@ -414,6 +414,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step4", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
+    const { reviews } = detailed;
     let saveWarning: string | undefined;
     if (variantIds && variantIds.length === variants.length) {
       const byRef = new Map(reviews.map((r) => [r.ref, r.flags]));
@@ -431,7 +432,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     return {
       ok: true,
       reviews,
-      model: configuredGeminiModel(),
+      model: detailed.model || configuredGeminiModel(),
+      usedFallback: Boolean(detailed.usedFallback),
       ...(saveWarning ? { saveWarning } : {}),
       timings: timer.timings,
     };

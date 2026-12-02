@@ -11,7 +11,11 @@ const mocks = vi.hoisted(() => ({
   extractFacts: vi.fn(async () => ({ source: {}, facts: [], flags: [] })),
   assessSegments: vi.fn(async () => ({ segments: [], flags: [] })),
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),
-  reviewDrafts: vi.fn(async () => []),
+  reviewDraftsDetailed: vi.fn(async () => ({
+    reviews: [],
+    model: "gemini-4-hydrogen",
+    usedFallback: false,
+  })),
 }));
 
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: mocks.requireWorkspace }));
@@ -30,7 +34,7 @@ vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
 }));
 vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
-  reviewDrafts: mocks.reviewDrafts,
+  reviewDraftsDetailed: mocks.reviewDraftsDetailed,
 }));
 
 import { ForbiddenError } from "@/lib/auth/membership";
@@ -74,7 +78,13 @@ async function callAll(workspace: string) {
 }
 
 function expectNothingCalled() {
-  for (const fn of [mocks.fetchSource, mocks.extractFacts, mocks.assessSegments, mocks.generateVariants, mocks.reviewDrafts]) {
+  for (const fn of [
+    mocks.fetchSource,
+    mocks.extractFacts,
+    mocks.assessSegments,
+    mocks.generateVariants,
+    mocks.reviewDraftsDetailed,
+  ]) {
     expect(fn).not.toHaveBeenCalled();
   }
 }

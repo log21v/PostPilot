@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   saveDraftItem: vi.fn(),
   saveChecks: vi.fn(),
   generateVariants: vi.fn(),
-  reviewDrafts: vi.fn(),
+  reviewDraftsDetailed: vi.fn(),
   extractFacts: vi.fn(async () => ({
     source: { title: "Auto Budget", publisher: "AdNova", published_date: "2026-11-15", url: "https://gemini-doan.vn" },
     facts: [{ id: "F1", statement_vi: "a", quote: "a", type: "product", qualifiers: "" }],
@@ -33,7 +33,7 @@ vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
 }));
 vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
-  reviewDrafts: mocks.reviewDrafts,
+  reviewDraftsDetailed: mocks.reviewDraftsDetailed,
 }));
 vi.mock("@/lib/pipeline/extractFacts", async (orig) => ({
   ...(await orig<typeof import("@/lib/pipeline/extractFacts")>()),
@@ -156,10 +156,14 @@ describe("T7: bước 4 lưu Check", () => {
 
   it("có variantIds → lưu cờ đúng bản theo ref", async () => {
     mocks.requireWorkspace.mockResolvedValue(MEMBER);
-    mocks.reviewDrafts.mockResolvedValue([
-      { ref: "instagram:public", flags: [FLAG], blocking: true, needs_review: false },
-      { ref: "facebook:public", flags: [], blocking: false, needs_review: false },
-    ]);
+    mocks.reviewDraftsDetailed.mockResolvedValue({
+      reviews: [
+        { ref: "instagram:public", flags: [FLAG], blocking: true, needs_review: false },
+        { ref: "facebook:public", flags: [], blocking: false, needs_review: false },
+      ],
+      model: "gemini-4-hydrogen",
+      usedFallback: false,
+    });
     mocks.saveChecks.mockResolvedValue(1);
     const r = await reviewDraftsAction({ ...REVIEW, variantIds: [V1, V2] });
     expect(r.ok && r.saveWarning).toBeFalsy();
@@ -171,7 +175,11 @@ describe("T7: bước 4 lưu Check", () => {
 
   it("không có variantIds (bước 3 lưu lỗi) hoặc lệch số lượng → chỉ kiểm, không lưu", async () => {
     mocks.requireWorkspace.mockResolvedValue(MEMBER);
-    mocks.reviewDrafts.mockResolvedValue([]);
+    mocks.reviewDraftsDetailed.mockResolvedValue({
+      reviews: [],
+      model: "gemini-4-hydrogen",
+      usedFallback: false,
+    });
     await reviewDraftsAction(REVIEW);
     await reviewDraftsAction({ ...REVIEW, variantIds: [V1] });
     expect(mocks.saveChecks).not.toHaveBeenCalled();
@@ -179,7 +187,11 @@ describe("T7: bước 4 lưu Check", () => {
 
   it("lưu cờ lỗi → vẫn trả kết quả kiểm, có cảnh báo", async () => {
     mocks.requireWorkspace.mockResolvedValue(MEMBER);
-    mocks.reviewDrafts.mockResolvedValue([{ ref: "facebook:public", flags: [FLAG], blocking: true, needs_review: false }]);
+    mocks.reviewDraftsDetailed.mockResolvedValue({
+      reviews: [{ ref: "facebook:public", flags: [FLAG], blocking: true, needs_review: false }],
+      model: "gemini-4-hydrogen",
+      usedFallback: false,
+    });
     mocks.saveChecks.mockRejectedValue(new Error("Bản nháp không thuộc thương hiệu này."));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await reviewDraftsAction({ ...REVIEW, variantIds: [V1, V2] });
