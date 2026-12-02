@@ -165,3 +165,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
     2. Kiểm tra khâu đọc & giải mã (`lib/publish/publish.ts`): đảm bảo lấy đúng `pageId` của Page và giải mã đúng token từ DB (trùng `ENCRYPTION_KEY` giữa local và DB).
     3. Dọn dẹp trước khi merge: sau khi test đăng thành công, xóa log debug tạm thời trong `lib/publish/facebook.ts` để không in phản hồi thô ra server log.
 - Giờ push cuối cùng lên GitHub: (chưa push, người làm điền khi đẩy)
+
+## C15 — Dọn cổng G0.5 trước PR — 02/12/2026 19:03 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c15-g05-hide-post-id` (tách từ `origin/feat/c15-publish`) · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.7
+- Trạng thái: Xong phần code, chờ người kiểm và gộp PR C13 rồi C15
+- File đã thêm/sửa/xóa: sửa `app/(app)/[workspace]/duyet/_components/ApprovalView.tsx` để kết quả theo kênh chỉ hiện "Đã đăng", không hiện ID bài; sửa `lib/publish/facebook.ts` để không ghi phản hồi lỗi thô của Meta vào server log. ID vẫn lưu ở `publish_records.platform_post_id`; không sửa logic duyệt, Membership, chống trùng hay đăng.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: xanh; typecheck và lint đạt, 32 file / 426 test qua; Turbopack build thành công, 12/12 trang.
+- Cách tự kiểm theo cột "Xong khi": C05 đã gộp `main`; báo cáo E2E trước đó ghi Tuấn duyệt 200, Mai bị từ chối 403, sửa caption về Chờ duyệt; người giao xác nhận `0005_approval_core.sql` và `0006_publish_claim.sql` đã chạy trên Supabase, đồng thời xác nhận Facebook và Instagram đã đăng thật thành công. Lượt sửa này kiểm bằng test mock và build, không gọi Meta thật hoặc tự đăng lại. Cần kiểm lại trên bản đã gộp và triển khai: giao diện không hiện ID bài, vẫn hiện kết quả từng kênh; lần đăng lại không tạo bài trùng.
+- Lệch so với giấy 1.7: giấy yêu cầu hiện ID bài, nhưng rules D21 cấm hiện mã kỹ thuật. Người giao xác nhận phương án Q-AG-4: ẩn ID trên giao diện, giữ trong DB. Không sửa giấy giao việc.
+- Câu hỏi cho luồng Lập trình: Q-AG-5 vẫn cần Long/Thùy rà và ghi nhận thay đổi hợp đồng `publish_records.status` có `publishing` (đã nằm trong nhánh C15 trước lượt sửa này). Chưa xác minh `.env.local` trên máy dùng nhập token đã xóa giá trị token.
+- Giờ push cuối cùng lên GitHub: chưa push; người giao yêu cầu cung cấp lệnh để tự push sau khi hoàn tất.

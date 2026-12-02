@@ -209,8 +209,6 @@ export async function postGraphEdge(request: GraphPostRequest): Promise<GraphPos
   }
 
   if (!response.ok) {
-    const rawErr = await response.text().catch(() => "");
-    console.error(`[Meta ${channel} ${response.status}]`, rawErr);
     throw new MetaRejectionError(channel, response.status, rejectionMessage(channel, action, response.status));
   }
 

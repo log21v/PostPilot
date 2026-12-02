@@ -209,7 +209,6 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
           if (result.status === "success") return <li key={`${result.channel}-ok`}
             className="rounded-control border border-border bg-state-ok-bg p-4 text-state-ok">
             <p className="text-body font-semibold">✓ Đã đăng lên {channelName}</p>
-            {result.postId && <p className="mt-1 text-caption">ID bài viết: {result.postId}</p>}
           </li>;
           if (result.status === "busy" || result.status === "publishing") return <li key={`${result.channel}-busy`}
             className="rounded-control border border-state-waiting-border bg-state-waiting-bg p-4 text-state-waiting">
