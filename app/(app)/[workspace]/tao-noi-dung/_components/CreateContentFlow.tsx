@@ -1,8 +1,8 @@
 "use client";
-
-import { useRef, useState, useTransition } from "react";
+// MT-P1 (D45, D46, D48): 1 nút "Viết bài" + thanh tiến độ 9 giai đoạn thật + 2 điểm dừng + Báo cáo cách làm bài.
+import { useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { Badge, Button, Card, Field, Notice } from "@/components/ui";
+import { Button, Card, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
@@ -20,24 +20,30 @@ import {
   fetchSourceAction,
   generateVariantsAction,
   reviewDraftsAction,
+  type KnowledgeReference,
 } from "../actions";
 import { DraftsReview } from "./DraftsReview";
 import { FactsReview } from "./FactsReview";
+import { PipelineProgress } from "./PipelineProgress";
+import {
+  createInitialStages,
+  evaluateQuickCheckStop,
+  summarizeReviewStages,
+  updateStage,
+  type PipelineStage,
+  type PipelineStageId,
+} from "./pipelineState";
 import { SegmentsReview, type ExpertNote, type SegmentRow } from "./SegmentsReview";
 
-/** Chưa có đăng nhập (C05): nhãn tạm cho người sửa. */
-const CURRENT_EDITOR = "Bạn (chưa đăng nhập)";
+const CURRENT_EDITOR = "Bạn";
 
-/** Nguồn đã nhập (C07). Chưa lưu DB: giữ trong bộ nhớ trang cho tới khi Ngân gộp C04. */
 interface SourceDraft {
   title: string;
   publisher: string;
   published_date: string;
   url: string;
   text: string;
-  /** false khi trang đọc được không giống một bài viết (trang chủ, trang danh sách). */
   looks_like_article?: boolean;
-  /** Ký hiệu chú thích (n) ↔ nguồn số liệu, ghép trước khi làm sạch (T9). */
   footnotes?: SourceFootnote[];
 }
 
@@ -45,10 +51,16 @@ function looksLikeUrl(value: string): boolean {
   return /^https?:\/\/\S+$/i.test(value.trim());
 }
 
-/** YYYY-MM-DD → DD/MM/YYYY để hiển thị. */
-function formatDate(ymd: string): string {
-  const [y, m, d] = ymd.split("-");
-  return y && m && d ? `${d}/${m}/${y}` : ymd;
+function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft {
+  const cleaned = cleanSourceText(text.trim());
+  return {
+    title: base?.title ?? "",
+    publisher: base?.publisher ?? "",
+    url: base?.url ?? "",
+    published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
+    text: cleaned,
+    footnotes: extractFootnotes(text.trim()),
+  };
 }
 
 interface CreateContentFlowProps {
@@ -58,127 +70,54 @@ interface CreateContentFlowProps {
 export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
-  const [step, setStep] = useState<1 | 2>(1);
+
   const [mode, setMode] = useState<CreateMode>(data.defaultMode);
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
-  const [channels, setChannels] = useState<{
-    facebook: boolean;
-    instagram: boolean;
-  }>({
+  const [channels, setChannels] = useState<{ facebook: boolean; instagram: boolean }>({
     facebook: true,
     instagram: true,
   });
+
+  // Trạng thái luồng mẫu cho chế độ quảng bá (giữ nguyên ngoài phạm vi MT-P1).
+  const [promoStep, setPromoStep] = useState<1 | 2>(1);
   const [showAllPoints, setShowAllPoints] = useState<boolean>(false);
-  const [submitted, setSubmitted] = useState<boolean>(false);
+  const [promoSubmitted, setPromoSubmitted] = useState<boolean>(false);
 
-  const visiblePoints = showAllPoints
-    ? data.keyPoints
-    : data.keyPoints.slice(0, 4);
+  // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng.
+  const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [stages, setStages] = useState<PipelineStage[]>(createInitialStages);
+  const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">("idle");
+  const [quickCheckNote, setQuickCheckNote] = useState<string>("");
+  const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
+  const [showQuickCheckEditor, setShowQuickCheckEditor] = useState<boolean>(false);
 
-  function handleToggleChannel(key: "facebook" | "instagram") {
-    setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
-  }
-
-  const [isFetching, startFetching] = useTransition();
+  // Dữ liệu nguồn + fallback khi tải link lỗi.
+  const [source, setSource] = useState<SourceDraft | null>(null);
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
-  const [source, setSource] = useState<SourceDraft | null>(null);
-  const [manualDate, setManualDate] = useState<string>("");
 
-  function goToReview() {
-    setSubmitted(false);
-    setStep(2);
-  }
-
-  function applyTextSource(text: string, base?: Partial<SourceDraft>) {
-    const cleaned = cleanSourceText(text.trim());
-    setSource({
-      title: base?.title ?? "",
-      publisher: base?.publisher ?? "",
-      url: base?.url ?? "",
-      published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
-      text: cleaned,
-      footnotes: extractFootnotes(text.trim()),
-    });
-  }
-
-  function handleNextStep() {
-    // Chế độ quảng bá chưa thuộc C07: giữ luồng mẫu như cũ.
-    if (mode !== "news") return goToReview();
-
-    setFetchError("");
-    resetFacts();
-    if (looksLikeUrl(sourceText)) {
-      startFetching(async () => {
-        const result = await fetchSourceAction(workspace, sourceText.trim());
-        if (result.ok) {
-          setSource(result.source);
-        } else {
-          setSource(null);
-          setFetchError(result.error);
-        }
-      });
-      return;
-    }
-    if (sourceText.trim()) applyTextSource(sourceText);
-  }
-
-  function handleUsePastedText() {
-    if (!pastedText.trim()) return;
-    setFetchError("");
-    resetFacts();
-    applyTextSource(pastedText, { url: looksLikeUrl(sourceText) ? sourceText.trim() : "" });
-  }
-
-  // Bước 1 (C08): dữ kiện giữ trong bộ nhớ trang; T3/T4: server lưu Source + Fact (lỗi lưu chỉ hiện cảnh báo).
-  const [isExtracting, startExtracting] = useTransition();
+  // Bước 1: dữ kiện.
+  const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [facts, setFacts] = useState<Fact[] | null>(null);
   const [factFlags, setFactFlags] = useState<FactFlag[]>([]);
   const [selectedFacts, setSelectedFacts] = useState<Set<string>>(new Set());
   const [extractError, setExtractError] = useState<StepError | null>(null);
   const [saveWarning, setSaveWarning] = useState<string | null>(null);
-  /** T6: Source đã lưu ở bước 1, gửi kèm bước 3 để gắn bài với nguồn. */
   const [sourceId, setSourceId] = useState<string | null>(null);
   const [manualDraft, setManualDraft] = useState<string>("");
   const [showManual, setShowManual] = useState<boolean>(false);
 
-  // Mỗi lần đổi nguồn/ý đã chọn thì tăng số lượt; kết quả Gemini trả về muộn của lượt cũ bị bỏ qua.
-  const extractRun = useRef(0);
-  const assessRun = useRef(0);
-  /** Lượt trích dữ kiện đang chờ Gemini (-1 = không có). */
-  const extractPending = useRef(-1);
-
-  /** Đổi nguồn thì bỏ dữ kiện cũ, để không dùng nhầm dữ kiện của bài khác. */
-  function resetFacts() {
-    extractRun.current += 1;
-    setFacts(null);
-    setFactFlags([]);
-    setSelectedFacts(new Set());
-    setExtractError(null);
-    setSaveWarning(null);
-    setSourceId(null);
-    resetSegments();
-  }
-
-  // Bước 2 (C10): bảng tệp giữ trong bộ nhớ trang cho tới khi Ngân gộp C04.
-  const [isAssessing, startAssessing] = useTransition();
+  // Bước 2: tệp khách.
+  const [isAssessing, setIsAssessing] = useState<boolean>(false);
   const [segmentRows, setSegmentRows] = useState<SegmentRow[] | null>(null);
   const [segmentFlags, setSegmentFlags] = useState<SegmentFlag[]>([]);
   const [assessError, setAssessError] = useState<StepError | null>(null);
   const [expertDraft, setExpertDraft] = useState<string>("");
   const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
 
-  function resetSegments() {
-    assessRun.current += 1;
-    setSegmentRows(null);
-    setSegmentFlags([]);
-    setAssessError(null);
-    resetDrafts();
-  }
-
-  // Bước 3 + 4 (T13): bản nháp và cờ giữ trong bộ nhớ trang (chưa lưu Variant, Check — chờ C04).
-  const [isWriting, startWriting] = useTransition();
-  const [isChecking, startChecking] = useTransition();
+  // Bước 3 + 4: bản nháp, kiểm tra và metadata báo cáo.
+  const [isWriting, setIsWriting] = useState<boolean>(false);
+  const [isChecking, setIsChecking] = useState<boolean>(false);
   const [drafts, setDrafts] = useState<VariantDraft[] | null>(null);
   const [draftFlags, setDraftFlags] = useState<VariantFlag[]>([]);
   const [matrix, setMatrix] = useState<VariantMatrix | null>(null);
@@ -186,7 +125,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [reviews, setReviews] = useState<DraftReview[] | null>(null);
   const [reviewError, setReviewError] = useState<StepError | null>(null);
   const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
-  const writeRun = useRef(0);
+  const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
+  const [knowledgeSource, setKnowledgeSource] = useState<"demo">("demo");
+  const [usedModel, setUsedModel] = useState<string>("");
+  const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
+
+  const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
+  const pipelineRun = useRef<number>(0);
   /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước, hiện một dòng nhỏ để người chạy chụp lại. */
   const [timings, setTimings] = useState<StepTiming[]>([]);
   function recordTimings(step: StepName, list: StepTiming[] | undefined) {
@@ -195,9 +140,22 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
   const savedVariantIds = useRef<string[] | null>(null);
 
-  /** Đổi dữ kiện, bảng tệp hay góp ý thì bản nháp cũ không còn đúng. */
-  function resetDrafts() {
-    writeRun.current += 1;
+  function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
+    setStages((prev) => updateStage(prev, id, patch));
+  }
+
+  function resetAllResults() {
+    setSource(null);
+    setFetchError("");
+    setFacts(null);
+    setFactFlags([]);
+    setSelectedFacts(new Set());
+    setExtractError(null);
+    setSaveWarning(null);
+    setSourceId(null);
+    setSegmentRows(null);
+    setSegmentFlags([]);
+    setAssessError(null);
     setDrafts(null);
     setDraftFlags([]);
     setMatrix(null);
@@ -205,102 +163,412 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviews(null);
     setReviewError(null);
     setDraftSaveWarning(null);
+    setKnowledgeUsed([]);
+    setUsedModel("");
+    setSubmittedForApproval(false);
+    setTimings([]);
     savedVariantIds.current = null;
+    setQuickCheckState("idle");
+    setQuickCheckNote("");
+    setDraftReviewState("idle");
+    setShowQuickCheckEditor(false);
+    setStages(createInitialStages());
   }
 
-  function chosenFacts(): Fact[] {
-    return (facts ?? []).filter((f) => selectedFacts.has(f.id));
+  function selectedChannels(): ("facebook" | "instagram")[] {
+    return (["facebook", "instagram"] as const).filter((c) => channels[c]);
   }
 
-  function sourceInfo() {
-    return {
-      title: source?.title ?? "",
-      publisher: source?.publisher ?? "",
-      published_date: source?.published_date ?? "",
-      url: source?.url ?? "",
-    };
+  function handleToggleChannel(key: "facebook" | "instagram") {
+    setChannels((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
-  function runReview(list: VariantDraft[], flags: VariantFlag[], run: number, variantIds: string[] | null) {
+  async function runReviewStep(
+    run: number,
+    src: SourceDraft,
+    chosen: Fact[],
+    list: VariantDraft[],
+    flags: VariantFlag[],
+    variantIds: string[] | null,
+  ) {
     setReviewError(null);
-    startChecking(async () => {
-      const result = await reviewDraftsAction({
-        workspace,
-        facts: chosenFacts(),
-        source: sourceInfo(),
-        sourceText: source?.text ?? "",
-        variants: list,
-        variantFlags: flags,
-        ...(variantIds ? { variantIds } : {}),
-      });
-      if (run !== writeRun.current) return;
-      recordTimings("step4", result.timings);
-      if (result.ok) {
-        setReviews(result.reviews);
-        if (result.saveWarning) setDraftSaveWarning(result.saveWarning);
-      } else setReviewError(result);
+    setIsChecking(true);
+    setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
+    setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
+
+    const res = await reviewDraftsAction({
+      workspace,
+      facts: chosen,
+      source: {
+        title: src.title,
+        publisher: src.publisher,
+        published_date: src.published_date,
+        url: src.url,
+      },
+      sourceText: src.text,
+      variants: list,
+      variantFlags: flags,
+      ...(variantIds ? { variantIds } : {}),
     });
+
+    if (run !== pipelineRun.current) return;
+    setIsChecking(false);
+    recordTimings("step4", res.timings);
+
+    if (!res.ok) {
+      setReviewError(res);
+      setStage("check_platform", { status: "error", summary: res.error });
+      setStage("check_sensitive", { status: "error", summary: res.error });
+      return;
+    }
+
+    setReviews(res.reviews);
+    setUsedModel(res.model);
+    if (res.saveWarning) setDraftSaveWarning(res.saveWarning);
+
+    const summaries = summarizeReviewStages(res.reviews);
+    setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
+    setStage("check_platform", { status: "done", summary: summaries.platformSummary });
+    setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
+    setStage("deliver_drafts", {
+      status: "done",
+      summary: variantIds
+        ? `Đã lưu ${list.length} bản nháp vào hệ thống, sẵn sàng xem lại.`
+        : `Đã tạo ${list.length} bản nháp trên màn hình.`,
+    });
+    setDraftReviewState("ready");
   }
 
-  function runWrite() {
-    const run = ++writeRun.current;
+  async function runWriteAndReview(
+    run: number,
+    src: SourceDraft,
+    chosen: Fact[],
+    segments: SegmentRow[],
+    srcId: string | null,
+    noteText?: string,
+  ) {
     setDrafts(null);
     setReviews(null);
     setWriteError(null);
     setReviewError(null);
     setDraftSaveWarning(null);
-    startWriting(async () => {
-      const result = await generateVariantsAction({
-        workspace,
-        facts: chosenFacts(),
-        // Bảng tệp người dùng đã xác nhận (kể cả trạng thái đã sửa); server bỏ trường thừa khi kiểm bằng zod.
-        segments: segmentRows ?? [],
-        channels: (["facebook", "instagram"] as const).filter((c) => channels[c]),
-        source: sourceInfo(),
-        sourceText: source?.text ?? "",
-        expertNote: expertNote?.text,
-        sourceId,
-      });
-      if (run !== writeRun.current) return;
-      recordTimings("step3", result.timings);
-      if (!result.ok) {
-        setWriteError(result);
-        return;
-      }
-      setDrafts(result.variants);
-      setDraftFlags(result.flags);
-      setMatrix(result.matrix);
-      if (result.saveWarning) setDraftSaveWarning(result.saveWarning);
-      savedVariantIds.current = result.variantIds;
-      // Bước 4 là một lần gọi riêng (mỗi bước có thể chờ lâu; gộp chung có thể vượt maxDuration của trang).
-      runReview(result.variants, result.flags, run, result.variantIds);
+    setDraftReviewState("idle");
+    setSubmittedForApproval(false);
+
+    setIsWriting(true);
+    setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
+    setStage("write_captions", { status: "running", summary: "Đang viết bản nháp theo các kênh đã chọn…" });
+    setStage("optimize_brand", { status: "pending", summary: "" });
+    setStage("check_platform", { status: "pending", summary: "" });
+    setStage("check_sensitive", { status: "pending", summary: "" });
+    setStage("deliver_drafts", { status: "pending", summary: "" });
+
+    const writeRes = await generateVariantsAction({
+      workspace,
+      facts: chosen,
+      segments,
+      channels: selectedChannels(),
+      source: {
+        title: src.title,
+        publisher: src.publisher,
+        published_date: src.published_date,
+        url: src.url,
+      },
+      sourceText: src.text,
+      expertNote: noteText,
+      sourceId: srcId,
     });
+
+    if (run !== pipelineRun.current) return;
+    setIsWriting(false);
+    recordTimings("step3", writeRes.timings);
+
+    if (!writeRes.ok) {
+      setWriteError(writeRes);
+      setStage("retrieve_rag", { status: "error", summary: "Chưa hoàn tất tra tri thức do bước viết bài lỗi." });
+      setStage("write_captions", { status: "error", summary: writeRes.error });
+      return;
+    }
+
+    setDrafts(writeRes.variants);
+    setDraftFlags(writeRes.flags);
+    setMatrix(writeRes.matrix);
+    setKnowledgeUsed(writeRes.knowledgeUsed);
+    setKnowledgeSource(writeRes.knowledgeSource);
+    setUsedModel(writeRes.model);
+    savedVariantIds.current = writeRes.variantIds;
+    if (writeRes.saveWarning) setDraftSaveWarning(writeRes.saveWarning);
+
+    setStage("retrieve_rag", {
+      status: "done",
+      summary: `Đã tra ${writeRes.knowledgeUsed.length} đoạn tri thức (dữ liệu mẫu).`,
+    });
+    setStage("write_captions", {
+      status: "done",
+      summary: `Đã viết ${writeRes.variants.length} bản nháp theo ma trận kênh và nhóm khách.`,
+    });
+    setStage("optimize_brand", {
+      status: "running",
+      summary: "Đang đối chiếu giọng văn thương hiệu từ kết quả kiểm tra…",
+    });
+
+    // Bước 4 là một Server Action riêng để tránh vượt giới hạn maxDuration 300 giây.
+    await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds);
   }
 
-  function runAssess() {
-    if (!facts) return;
+  async function executeFromSource(run: number, resolvedSource: SourceDraft) {
+    setSource(resolvedSource);
+
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction).
+    setIsExtracting(true);
+    setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
+
+    const extractRes = await extractFactsAction({
+      workspace,
+      text: resolvedSource.text,
+      url: resolvedSource.url,
+      footnotes: resolvedSource.footnotes ?? [],
+    });
+
+    if (run !== pipelineRun.current) return;
+    setIsExtracting(false);
+    recordTimings("step1", extractRes.timings);
+
+    if (!extractRes.ok) {
+      setExtractError(extractRes);
+      setStage("extract_facts", { status: "error", summary: extractRes.error });
+      return;
+    }
+
+    const updatedSource: SourceDraft = {
+      ...resolvedSource,
+      title: resolvedSource.title || extractRes.source.title,
+      publisher: resolvedSource.publisher || extractRes.source.publisher,
+      published_date: resolvedSource.published_date || extractRes.source.published_date,
+    };
+    setSource(updatedSource);
+    setFacts(extractRes.facts);
+    setFactFlags(extractRes.flags);
+    const allFactIds = new Set(extractRes.facts.map((f) => f.id));
+    setSelectedFacts(allFactIds);
+    setSaveWarning(extractRes.saveWarning ?? null);
+    setSourceId(extractRes.sourceId);
+    setUsedModel(extractRes.model);
+
+    setStage("extract_facts", {
+      status: "done",
+      summary:
+        extractRes.facts.length > 0
+          ? `Đã rút ${extractRes.facts.length} ý chính kèm câu trích gốc.`
+          : "Không rút được ý chính nào từ nội dung nguồn.",
+    });
+
+    // Kiểm tra điểm dừng 1 nếu không rút được ý nào.
+    if (extractRes.facts.length === 0) {
+      setQuickCheckState("paused");
+      setQuickCheckNote("Không rút được ý chính nào từ bài gốc. Hãy kiểm tra lại nguồn hoặc tự soạn tay.");
+      setShowQuickCheckEditor(true);
+      setStage("assess_segments", { status: "paused", summary: "Chờ có ít nhất 1 ý chính để phân nhóm khách." });
+      return;
+    }
+
+    // Vạch RAG thực tế chạy cùng bước viết bài (Server Action bước 3), ghi rõ để không giả tiến độ.
+    setStage("retrieve_rag", {
+      status: "pending",
+      summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
+    });
+
+    // Bước 2: Xác định tệp khách (assessSegmentsAction).
+    setIsAssessing(true);
+    setStage("assess_segments", { status: "running", summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…" });
+
+    const assessRes = await assessSegmentsAction({
+      workspace,
+      facts: extractRes.facts,
+      source: { title: updatedSource.title, url: updatedSource.url },
+    });
+
+    if (run !== pipelineRun.current) return;
+    setIsAssessing(false);
+    recordTimings("step2", assessRes.timings);
+
+    if (!assessRes.ok) {
+      setAssessError(assessRes);
+      setStage("assess_segments", { status: "error", summary: assessRes.error });
+      return;
+    }
+
+    setSegmentRows(assessRes.segments);
+    setSegmentFlags(assessRes.flags);
+    setUsedModel(assessRes.model);
+
+    const decision = evaluateQuickCheckStop(extractRes.facts, assessRes.segments);
+    setStage("assess_segments", {
+      status: "done",
+      summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
+    });
+
+    // Điểm dừng 1: chỉ dừng khi có nhóm "unclear" (hoặc 0 ý chính đã xử lý ở trên).
+    if (decision.pause) {
+      setQuickCheckState("paused");
+      setQuickCheckNote(
+        `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Hãy xem lại hoặc bổ sung góp ý rồi bấm "Tiếp tục viết bài".`,
+      );
+      setShowQuickCheckEditor(true);
+      return;
+    }
+
+    setQuickCheckState("passed");
+    setQuickCheckNote("");
+    setShowQuickCheckEditor(false);
+
+    // Đủ điều kiện → chạy thẳng bước 3 (viết) rồi bước 4 (kiểm) tới Điểm dừng 2.
+    await runWriteAndReview(run, updatedSource, extractRes.facts, assessRes.segments, extractRes.sourceId, expertNote?.text);
+  }
+
+  async function handleStartWrite() {
+    if (mode !== "news") {
+      setPromoSubmitted(false);
+      setPromoStep(2);
+      return;
+    }
+    if (!sourceText.trim()) return;
+
+    const run = ++pipelineRun.current;
+    setHasStarted(true);
+    resetAllResults();
+    setIsPipelineBusy(true);
+
+    try {
+      setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
+      let resolved: SourceDraft;
+
+      if (looksLikeUrl(sourceText)) {
+        const fetched = await fetchSourceAction(workspace, sourceText.trim());
+        if (run !== pipelineRun.current) return;
+        if (!fetched.ok) {
+          setFetchError(fetched.error);
+          setStage("read_source", { status: "error", summary: fetched.error });
+          return;
+        }
+        resolved = fetched.source;
+        setStage("read_source", {
+          status: "done",
+          summary: `Đã đọc bài gốc (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+      } else {
+        resolved = buildTextSource(sourceText);
+        setStage("read_source", {
+          status: "done",
+          summary: `Đã nhận mô tả/bài dán tay (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+      }
+
+      await executeFromSource(run, resolved);
+    } finally {
+      if (run === pipelineRun.current) setIsPipelineBusy(false);
+    }
+  }
+
+  async function handleUsePastedText() {
+    if (!pastedText.trim()) return;
+    const run = ++pipelineRun.current;
+    setHasStarted(true);
+    resetAllResults();
+    setIsPipelineBusy(true);
+
+    try {
+      const resolved = buildTextSource(pastedText, {
+        url: looksLikeUrl(sourceText) ? sourceText.trim() : "",
+      });
+      setStage("read_source", {
+        status: "done",
+        summary: `Đã nhận bài dán tay (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+      });
+      await executeFromSource(run, resolved);
+    } finally {
+      if (run === pipelineRun.current) setIsPipelineBusy(false);
+    }
+  }
+
+  async function handleContinueWriteFromQuickCheck() {
+    if (!source || !facts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
-    const run = ++assessRun.current;
+    if (chosen.length === 0) return;
+
+    const run = ++pipelineRun.current;
+    setIsPipelineBusy(true);
+    setQuickCheckState("passed");
+    setQuickCheckNote("");
+    setShowQuickCheckEditor(false);
+    try {
+      await runWriteAndReview(run, source, chosen, segmentRows ?? [], sourceId, expertNote?.text);
+    } finally {
+      if (run === pipelineRun.current) setIsPipelineBusy(false);
+    }
+  }
+
+  async function handleRetryAssess() {
+    if (!source || !facts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    if (chosen.length === 0) return;
+
+    const run = ++pipelineRun.current;
+    setIsPipelineBusy(true);
     setAssessError(null);
-    startAssessing(async () => {
-      const result = await assessSegmentsAction({
+    setIsAssessing(true);
+    setStage("assess_segments", { status: "running", summary: "Đang đánh giá lại nhóm khách…" });
+    try {
+      const res = await assessSegmentsAction({
         workspace,
         facts: chosen,
-        source: { title: source?.title, url: source?.url },
+        source: { title: source.title, url: source.url },
       });
-      if (run !== assessRun.current) return;
-      recordTimings("step2", result.timings);
-      if (result.ok) {
-        setSegmentRows(result.segments);
-        setSegmentFlags(result.flags);
-      } else {
-        setAssessError(result);
+      if (run !== pipelineRun.current) return;
+      recordTimings("step2", res.timings);
+      if (!res.ok) {
+        setAssessError(res);
+        setStage("assess_segments", { status: "error", summary: res.error });
+        return;
       }
+      setSegmentRows(res.segments);
+      setSegmentFlags(res.flags);
+      setUsedModel(res.model);
+      const decision = evaluateQuickCheckStop(chosen, res.segments);
+      setStage("assess_segments", {
+        status: "done",
+        summary: `Đã đánh giá ${res.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
+      });
+    } finally {
+      if (run === pipelineRun.current) {
+        setIsAssessing(false);
+        setIsPipelineBusy(false);
+      }
+    }
+  }
+
+  async function handleRetryReview() {
+    if (!source || !facts || !drafts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const run = ++pipelineRun.current;
+    setIsPipelineBusy(true);
+    try {
+      await runReviewStep(run, source, chosen, drafts, draftFlags, savedVariantIds.current);
+    } finally {
+      if (run === pipelineRun.current) setIsPipelineBusy(false);
+    }
+  }
+
+  function handleToggleFact(id: string) {
+    setSelectedFacts((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
   }
 
   function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
-    resetDrafts();
     const stamp = { by: CURRENT_EDITOR, at: new Date().toISOString() };
     setSegmentRows((prev) =>
       prev ? prev.map((r) => (r.segment_id === segmentId ? { ...r, status, edited: stamp } : r)) : prev,
@@ -310,305 +578,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   function handleSaveExpertNote() {
     const text = expertDraft.trim();
     if (!text) return;
-    resetDrafts();
     setExpertNote({ text, by: CURRENT_EDITOR, at: new Date().toISOString() });
   }
 
-  function runExtract(src: SourceDraft) {
-    const run = ++extractRun.current;
-    extractPending.current = run;
-    setExtractError(null);
-    startExtracting(async () => {
-      const result = await extractFactsAction({ workspace, text: src.text, url: src.url, footnotes: src.footnotes ?? [] });
-      if (extractPending.current === run) extractPending.current = -1;
-      if (run !== extractRun.current) return;
-      recordTimings("step1", result.timings);
-      if (result.ok) {
-        setFacts(result.facts);
-        setFactFlags(result.flags);
-        setSelectedFacts(new Set(result.facts.map((f) => f.id)));
-        setSaveWarning(result.saveWarning ?? null);
-        setSourceId(result.sourceId);
-      } else {
-        setExtractError(result);
-      }
-    });
-  }
-
-  function handleToggleFact(id: string) {
-    // Đổi ý đã chọn thì đánh giá tệp cũ không còn đúng.
-    resetSegments();
-    setSelectedFacts((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  function handleConfirmSource() {
-    if (!source) return goToReview();
-    const confirmed = !source.published_date && manualDate ? { ...source, published_date: manualDate } : source;
-    setSource(confirmed);
-    goToReview();
-    // Không gọi lại Gemini nếu đã có dữ kiện cho nguồn này, hoặc lần gọi trước còn đang chạy.
-    if (!facts && extractPending.current !== extractRun.current) runExtract(confirmed);
-  }
-
-  function handleBack() {
-    setSubmitted(false);
-    setStep(1);
-  }
-
-  /** Chế độ Báo tin mới có nguồn thật → luồng thật (T13); chế độ khác giữ luồng mẫu. */
-  const isRealFlow = mode === "news" && !!source;
-  /** Luồng thật chỉ viết được khi đã có dữ kiện và chọn ít nhất 1 ý; chưa đủ thì khóa nút, không rơi về thông báo mẫu. */
-  const canWriteReal = isRealFlow && !!facts && selectedFacts.size > 0;
-
-  function handleConfirmWrite() {
-    if (isRealFlow) {
-      if (canWriteReal) runWrite();
-      return;
-    }
-    setSubmitted(true);
-  }
-
-  if (step === 1) {
+  // Luồng mẫu chế độ quảng bá (giữ nguyên cho tới khi làm chế độ quảng bá).
+  if (mode === "promo" && promoStep === 2) {
+    const visiblePoints = showAllPoints ? data.keyPoints : data.keyPoints.slice(0, 4);
     return (
       <div className="flex flex-col gap-6">
-        <Card title="Bạn muốn đăng gì?">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setMode("news")}
-              aria-pressed={mode === "news"}
-              className={[
-                "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                mode === "news"
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-              ].join(" ")}
-            >
-              <span className="text-body font-semibold">
-                Báo tin mới (viết đúng theo bài gốc)
-              </span>
-              <span className="mt-1 text-caption text-muted-foreground">
-                Giữ sát thông tin, ngày công bố và nguồn chính thức.
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMode("promo")}
-              aria-pressed={mode === "promo"}
-              className={[
-                "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                mode === "promo"
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-              ].join(" ")}
-            >
-              <span className="text-body font-semibold">
-                Quảng bá, khuyến mãi
-              </span>
-              <span className="mt-1 text-caption text-muted-foreground">
-                Giới thiệu ưu đãi, thời gian áp dụng và cách đăng ký.
-              </span>
-            </button>
-          </div>
-
-          <div className="mt-6">
-            <Field
-              id="source-input"
-              as="textarea"
-              label={
-                mode === "news"
-                  ? "Link bài gốc hoặc nội dung muốn báo tin"
-                  : "Nội dung muốn quảng bá, khuyến mãi"
-              }
-              hint="Mẫu giao diện đang điền sẵn nội dung minh họa theo thương hiệu."
-              textareaProps={{
-                rows: 4,
-                value: sourceText,
-                placeholder: data.sourcePlaceholder,
-                onChange: (event) => {
-                  setSourceText(event.target.value);
-                  setSource(null);
-                  setFetchError("");
-                  resetFacts();
-                },
-              }}
-            />
-          </div>
-
-          <div className="mt-6">
-            <p className="text-body font-semibold text-foreground">
-              Chọn kênh sẽ đăng
-            </p>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label
-                htmlFor="channel-facebook"
-                className={[
-                  "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
-                  channels.facebook
-                    ? "border-primary bg-primary-soft text-brand-dark"
-                    : "border-input bg-surface text-foreground",
-                ].join(" ")}
-              >
-                <input
-                  id="channel-facebook"
-                  type="checkbox"
-                  checked={channels.facebook}
-                  onChange={() => handleToggleChannel("facebook")}
-                  className="h-5 w-5 accent-primary"
-                />
-                <span>Facebook</span>
-              </label>
-
-              <label
-                htmlFor="channel-instagram"
-                className={[
-                  "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
-                  channels.instagram
-                    ? "border-primary bg-primary-soft text-brand-dark"
-                    : "border-input bg-surface text-foreground",
-                ].join(" ")}
-              >
-                <input
-                  id="channel-instagram"
-                  type="checkbox"
-                  checked={channels.instagram}
-                  onChange={() => handleToggleChannel("instagram")}
-                  className="h-5 w-5 accent-primary"
-                />
-                <span>Instagram</span>
-              </label>
-            </div>
-          </div>
-
-          <div className="mt-6 flex justify-end">
-            <Button variant="primary" onClick={handleNextStep} disabled={isFetching}>
-              {isFetching ? "Đang đọc bài gốc…" : "Viết bài giúp tôi"}
-            </Button>
-          </div>
-        </Card>
-
-        {fetchError && (
-          <Card title="Không đọc được link">
-            <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
-            <div className="mt-4">
-              <Field
-                id="source-paste"
-                as="textarea"
-                label="Dán nội dung bài gốc"
-                hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
-                textareaProps={{
-                  rows: 8,
-                  value: pastedText,
-                  onChange: (event) => setPastedText(event.target.value),
-                }}
-              />
-            </div>
-            <div className="mt-4 flex justify-end">
-              <Button variant="primary" onClick={handleUsePastedText} disabled={!pastedText.trim()}>
-                Dùng nội dung này
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        {source && (
-          <Card title="Bài gốc đã đọc" description="Kiểm tra lại thông tin nguồn trước khi viết.">
-            <dl className="grid grid-cols-1 gap-2 text-body sm:grid-cols-[160px_1fr]">
-              <dt className="font-semibold text-foreground">Tiêu đề</dt>
-              <dd className="text-foreground">{source.title || "Chưa rõ"}</dd>
-              <dt className="font-semibold text-foreground">Nơi đăng</dt>
-              <dd className="text-foreground">{source.publisher || "Chưa rõ"}</dd>
-              <dt className="font-semibold text-foreground">Ngày công bố</dt>
-              <dd className="text-foreground">
-                {source.published_date ? formatDate(source.published_date) : "Chưa rõ"}
-              </dd>
-              <dt className="font-semibold text-foreground">Độ dài nội dung</dt>
-              <dd className="text-foreground">{source.text.length.toLocaleString("vi-VN")} ký tự</dd>
-            </dl>
-
-            {source.looks_like_article === false && (
-              <div className="mt-4">
-                <Notice
-                  tone="action"
-                  title="Trang này có thể không phải một bài viết"
-                  description="Link có thể dẫn tới trang chủ hoặc trang danh sách. Hãy kiểm tra lại link, hoặc dán nội dung bài gốc."
-                />
-              </div>
-            )}
-
-            {!source.published_date && (
-              <div className="mt-4 flex flex-col gap-3">
-                <Notice
-                  tone="waiting"
-                  title="Không tìm thấy ngày công bố"
-                  description='Nhập ngày tay nếu bạn biết. Bỏ qua thì bài công khai sẽ ghi "chưa rõ ngày".'
-                />
-                <Field
-                  id="source-date"
-                  label="Ngày công bố"
-                  inputProps={{
-                    type: "date",
-                    value: manualDate,
-                    onChange: (event) => setManualDate(event.target.value),
-                  }}
-                />
-              </div>
-            )}
-
-            <div className="mt-4 flex justify-end">
-              <Button variant="primary" onClick={handleConfirmSource}>
-                Đúng rồi, tiếp tục
-              </Button>
-            </div>
-          </Card>
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="text-section font-semibold text-foreground">
-          Kiểm tra nhanh trước khi viết
-        </h2>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Xem lại các ý chính rút ra và nhóm khách phù hợp trước khi tạo bản
-          nháp.
-        </p>
-      </div>
-
-      {saveWarning ? (
-        <p role="status" className="text-caption text-muted-foreground">
-          {saveWarning}
-        </p>
-      ) : null}
-
-      {mode === "news" && source ? (
-        <FactsReview
-          facts={facts}
-          flags={factFlags}
-          selected={selectedFacts}
-          onToggle={handleToggleFact}
-          isLoading={isExtracting}
-          error={extractError}
-          onRetry={() => runExtract(source)}
-          manualDraft={manualDraft}
-          onManualDraftChange={setManualDraft}
-          showManual={showManual}
-          onShowManual={() => setShowManual(true)}
-        />
-      ) : (
         <Card
-          title="Bài gốc nói gì?"
+          title="Nội dung quảng bá mẫu"
           description={`Đang hiển thị ${visiblePoints.length} trong ${data.keyPoints.length} ý chính.`}
         >
           <ul className="flex flex-col gap-3">
@@ -617,98 +596,293 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 key={point}
                 className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
               >
-                <span className="font-semibold text-brand-dark">
-                  Ý {index + 1}:{" "}
-                </span>
+                <span className="font-semibold text-brand-dark">Ý {index + 1}: </span>
                 {point}
               </li>
             ))}
           </ul>
-
           <div className="mt-4">
+            <Button variant="secondary" onClick={() => setShowAllPoints((p) => !p)}>
+              {showAllPoints ? "Thu gọn còn 4 ý" : `Xem cả ${data.keyPoints.length} ý`}
+            </Button>
+          </div>
+        </Card>
+
+        {promoSubmitted && (
+          <Notice
+            tone="ok"
+            title="Đã ghi nhận yêu cầu viết bài"
+            description="Mẫu giao diện quảng bá đã ghi nhận lựa chọn trên trình duyệt."
+          />
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Button variant="secondary" onClick={() => setPromoStep(1)}>
+            Quay lại
+          </Button>
+          <Button variant="primary" onClick={() => setPromoSubmitted(true)}>
+            Viết bài
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
+  const isAtStop1 = (showQuickCheckEditor || !!extractError || !!assessError) && mode === "news" && !!source;
+  const isAtStop2 = mode === "news" && draftReviewState === "ready" && !!drafts && drafts.length > 0 && !isAtStop1;
+
+  const quickCheckInstruction =
+    facts && facts.length === 0
+      ? "Chưa rút được ý nào từ bài gốc. Hãy sửa lại nội dung nguồn hoặc tự soạn tay."
+      : quickCheckState === "paused" && quickCheckNote
+        ? quickCheckNote
+        : "Xem lại ý chính và nhóm khách bạn muốn dùng, rồi bấm Tiếp tục viết bài.";
+
+  return (
+    <div className="flex flex-col gap-6">
+      <Card title="Nhập bài gốc và chọn kênh">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setMode("news")}
+            aria-pressed={mode === "news"}
+            className={[
+              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              mode === "news"
+                ? "border-primary bg-primary-soft text-brand-dark"
+                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
+            ].join(" ")}
+          >
+            <span className="text-body font-semibold">Báo tin mới (viết đúng theo bài gốc)</span>
+            <span className="mt-1 text-caption text-muted-foreground">
+              Giữ sát thông tin, ngày công bố và nguồn chính thức.
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMode("promo")}
+            aria-pressed={mode === "promo"}
+            className={[
+              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+              mode === "promo"
+                ? "border-primary bg-primary-soft text-brand-dark"
+                : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
+            ].join(" ")}
+          >
+            <span className="text-body font-semibold">Quảng bá, khuyến mãi</span>
+            <span className="mt-1 text-caption text-muted-foreground">
+              Giới thiệu ưu đãi, thời gian áp dụng và cách đăng ký.
+            </span>
+          </button>
+        </div>
+
+        <div className="mt-6">
+          <Field
+            id="source-input"
+            as="textarea"
+            label={
+              mode === "news"
+                ? "Link bài gốc hoặc nội dung muốn báo tin"
+                : "Nội dung muốn quảng bá, khuyến mãi"
+            }
+            hint="Dán link bài viết công khai hoặc dán trực tiếp đoạn nội dung chính."
+            textareaProps={{
+              rows: 4,
+              value: sourceText,
+              placeholder: data.sourcePlaceholder,
+              onChange: (event) => setSourceText(event.target.value),
+            }}
+          />
+        </div>
+
+        <div className="mt-6">
+          <p className="text-body font-semibold text-foreground">Chọn kênh sẽ đăng</p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label
+              htmlFor="channel-facebook"
+              className={[
+                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                channels.facebook
+                  ? "border-primary bg-primary-soft text-brand-dark"
+                  : "border-input bg-surface text-foreground",
+              ].join(" ")}
+            >
+              <input
+                id="channel-facebook"
+                type="checkbox"
+                checked={channels.facebook}
+                onChange={() => handleToggleChannel("facebook")}
+                className="h-5 w-5 accent-primary"
+              />
+              <span>Facebook</span>
+            </label>
+
+            <label
+              htmlFor="channel-instagram"
+              className={[
+                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                channels.instagram
+                  ? "border-primary bg-primary-soft text-brand-dark"
+                  : "border-input bg-surface text-foreground",
+              ].join(" ")}
+            >
+              <input
+                id="channel-instagram"
+                type="checkbox"
+                checked={channels.instagram}
+                onChange={() => handleToggleChannel("instagram")}
+                className="h-5 w-5 accent-primary"
+              />
+              <span>Instagram</span>
+            </label>
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+          {facts && (
             <Button
               variant="secondary"
-              onClick={() => setShowAllPoints((prev) => !prev)}
+              onClick={() => setShowQuickCheckEditor((prev) => !prev)}
+              disabled={isPipelineBusy}
             >
-              {showAllPoints ? "Thu gọn còn 4 ý" : "Xem cả 9 ý"}
+              {showQuickCheckEditor ? "Ẩn phần sửa tóm tắt" : "Sửa tóm tắt"}
+            </Button>
+          )}
+          <Button
+            variant={isAtStop1 || isAtStop2 ? "secondary" : "primary"}
+            onClick={handleStartWrite}
+            disabled={isPipelineBusy || !sourceText.trim() || selectedChannels().length === 0}
+          >
+            {isPipelineBusy ? "Đang viết bài…" : drafts ? "Viết lại" : "Viết bài"}
+          </Button>
+        </div>
+      </Card>
+
+      {hasStarted && mode === "news" && (
+        <PipelineProgress
+          stages={stages}
+          quickCheckState={quickCheckState}
+          quickCheckNote={quickCheckNote}
+          draftReviewState={draftReviewState}
+        />
+      )}
+
+      {fetchError && (
+        <Card title="Không đọc được link">
+          <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+          <div className="mt-4">
+            <Field
+              id="source-paste"
+              as="textarea"
+              label="Dán nội dung bài gốc"
+              hint="Mở bài gốc, chép toàn bộ nội dung chính rồi dán vào đây."
+              textareaProps={{
+                rows: 6,
+                value: pastedText,
+                onChange: (event) => setPastedText(event.target.value),
+              }}
+            />
+          </div>
+          <div className="mt-4 flex justify-end">
+            <Button variant="primary" onClick={handleUsePastedText} disabled={!pastedText.trim() || isPipelineBusy}>
+              Dùng nội dung này để viết bài
             </Button>
           </div>
         </Card>
       )}
 
-      {mode === "news" && source ? (
-        facts && facts.length > 0 && (
-          <SegmentsReview
-            rows={segmentRows}
-            flags={segmentFlags}
-            isLoading={isAssessing}
-            error={assessError}
-            canAssess={selectedFacts.size > 0 && !isAssessing}
-            onAssess={runAssess}
-            onChangeStatus={handleChangeSegmentStatus}
-            expertDraft={expertDraft}
-            onExpertDraftChange={setExpertDraft}
-            expertNote={expertNote}
-            onSaveExpertNote={handleSaveExpertNote}
-          />
-        )
-      ) : (
-        <Card title="Gửi riêng cho nhóm nào?">
-          <div className="flex flex-col gap-3">
-            {data.customerGroups.map((group) => (
-              <div
-                key={group.id}
-                className="rounded-control border border-border bg-background p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-body font-semibold text-foreground">
-                    {group.name}
-                  </p>
-                  <Badge
-                    tone={group.tone}
-                    icon={group.tone === "ok" ? "✓" : "⏳"}
-                    label={group.status}
-                  />
-                </div>
-                <p className="mt-2 text-caption text-muted-foreground">
-                  {group.reason}
-                </p>
-                {group.expertReply && (
-                  <div className="mt-3 rounded-control border border-state-waiting-border bg-state-waiting-bg px-4 py-3 text-caption text-state-waiting">
-                    <span className="font-semibold">Góp ý của người phụ trách: </span>
-                    {group.expertReply}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
+      {saveWarning && (
+        <p role="status" className="text-caption text-muted-foreground">
+          {saveWarning}
+        </p>
       )}
 
-      {canWriteReal && (drafts || isWriting || writeError) && (
-        <>
-          {draftSaveWarning ? (
+      {/* Điểm dừng 1 (Kiểm tra nhanh): một câu nói rõ cần bạn làm gì, một nút chính. */}
+      {isAtStop1 && (
+        <section aria-label="Kiểm tra nhanh" className="flex flex-col gap-5">
+          <div>
+            <h2 className="text-section font-semibold text-foreground">Kiểm tra nhanh</h2>
+            <p className="mt-1 text-body text-muted-foreground">{quickCheckInstruction}</p>
+          </div>
+
+          <FactsReview
+            facts={facts}
+            flags={factFlags}
+            selected={selectedFacts}
+            onToggle={handleToggleFact}
+            isLoading={isExtracting}
+            error={extractError}
+            onRetry={handleStartWrite}
+            manualDraft={manualDraft}
+            onManualDraftChange={setManualDraft}
+            showManual={showManual}
+            onShowManual={() => setShowManual(true)}
+          />
+
+          {facts && facts.length > 0 && (
+            <SegmentsReview
+              rows={segmentRows}
+              flags={segmentFlags}
+              isLoading={isAssessing}
+              error={assessError}
+              canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+              onAssess={handleRetryAssess}
+              onChangeStatus={handleChangeSegmentStatus}
+              expertDraft={expertDraft}
+              onExpertDraftChange={setExpertDraft}
+              expertNote={expertNote}
+              onSaveExpertNote={handleSaveExpertNote}
+            />
+          )}
+
+          {facts && facts.length > 0 && (
+            <Button
+              variant="primary"
+              fullWidth
+              onClick={handleContinueWriteFromQuickCheck}
+              disabled={!canContinueQuickCheck}
+            >
+              {drafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+            </Button>
+          )}
+        </section>
+      )}
+
+      {/* Điểm dừng 2 (Xem lại bản nháp): hai thẻ bài (Facebook, Instagram) + 1 nút lớn Gửi duyệt. */}
+      {mode === "news" && (drafts || writeError) && (
+        <div className="flex flex-col gap-4">
+          {draftSaveWarning && (
             <p role="status" className="text-caption text-muted-foreground">
               {draftSaveWarning}
             </p>
-          ) : null}
+          )}
+
           <DraftsReview
+            workspace={workspace}
             drafts={drafts}
             draftFlags={draftFlags}
             matrix={matrix}
             isWriting={isWriting}
             writeError={writeError}
-            onRetryWrite={runWrite}
+            onRetryWrite={handleContinueWriteFromQuickCheck}
             reviews={reviews}
             isChecking={isChecking}
             reviewError={reviewError}
-            onRetryReview={() =>
-              drafts && runReview(drafts, draftFlags, writeRun.current, savedVariantIds.current)
-            }
+            onRetryReview={handleRetryReview}
             onShowManual={() => setShowManual(true)}
             showManual={showManual}
+            submittedForApproval={submittedForApproval}
+            onSubmitForApproval={() => setSubmittedForApproval(true)}
+            facts={facts ?? []}
+            knowledgeUsed={knowledgeUsed}
+            knowledgeSource={knowledgeSource}
+            model={usedModel}
           />
-        </>
+        </div>
       )}
 
       {timings.length > 0 ? (
@@ -716,27 +890,6 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           Thời gian gọi Gemini: {formatTimings(timings)}
         </p>
       ) : null}
-
-      {submitted && (
-        <Notice
-          tone="ok"
-          title="Đã ghi nhận yêu cầu viết bài"
-          description="Mẫu giao diện đã ghi nhận lựa chọn của bạn trên trình duyệt, chưa nối dữ liệu thật."
-        />
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Button variant="secondary" onClick={handleBack}>
-          Quay lại
-        </Button>
-        <Button
-          variant="primary"
-          onClick={handleConfirmWrite}
-          disabled={isWriting || isChecking || isExtracting || isAssessing || (isRealFlow && !canWriteReal)}
-        >
-          {isWriting ? "Đang viết bài…" : isChecking ? "Đang kiểm tra…" : drafts ? "Viết lại" : "Đúng rồi, viết bài"}
-        </Button>
-      </div>
     </div>
   );
 }

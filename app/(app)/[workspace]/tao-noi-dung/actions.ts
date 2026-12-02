@@ -13,6 +13,7 @@
 // và trả `timings` (thời gian từng lần gọi Gemini) về màn hình, kể cả khi lỗi.
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
+import { serverEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership } from "@/lib/types/db";
 import { saveChecks, saveDraftItem, saveSourceAndFacts } from "@/lib/pipeline/persist";
@@ -41,6 +42,24 @@ const FootnotesSchema = z
   .max(30);
 
 const FORBIDDEN_MESSAGE = "Bạn không có quyền với thương hiệu này. Hãy đăng nhập đúng tài khoản rồi thử lại.";
+
+/** Tên model Gemini đang cấu hình (đọc qua serverEnv, dự phòng an toàn khi test mock env trống). */
+function configuredGeminiModel(): string {
+  try {
+    return serverEnv().GEMINI_MODEL || process.env.GEMINI_MODEL || "gemini-3.8-flash";
+  } catch {
+    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
+  }
+}
+
+/** Tóm tắt tài liệu tri thức đã tra để hiển thị trong Báo cáo cách làm bài (MT-P1). */
+export interface KnowledgeReference {
+  chunk_id: string;
+  doc_title: string;
+  doc_type: "brand_guide" | "brief" | "sample_post" | "faq";
+  section: string;
+  role: "evidence" | "voice_example";
+}
 
 /**
  * D33: kiểm đăng nhập + Membership của workspace (slug trên URL). Mọi vai trò thành viên đều dùng được màn
@@ -74,6 +93,8 @@ export type ExtractFactsActionResult =
       sourceId: string | null;
       /** Thông báo cho người dùng khi lưu DB lỗi (không kèm chi tiết kỹ thuật). */
       saveWarning?: string;
+      /** Model Gemini dùng cho bước này (MT-P1). */
+      model: string;
       timings: StepTiming[];
     } & ExtractFactsResult)
   | StepError;
@@ -107,7 +128,7 @@ export async function extractFactsAction(input: {
       { onUsage: (u) => logUsage("step1", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
-    return { ok: true, ...result, ...saved, timings: timer.timings };
+    return { ok: true, ...result, ...saved, model: configuredGeminiModel(), timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step1 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
@@ -129,7 +150,9 @@ async function saveStep1(
   }
 }
 
-export type AssessSegmentsActionResult = ({ ok: true; timings: StepTiming[] } & AssessSegmentsResult) | StepError;
+export type AssessSegmentsActionResult =
+  | ({ ok: true; model: string; timings: StepTiming[] } & AssessSegmentsResult)
+  | StepError;
 
 /**
  * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
@@ -162,7 +185,7 @@ export async function assessSegmentsAction(input: {
       },
       { onUsage: (u) => logUsage("step2", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
-    return { ok: true, ...result, timings: timer.timings };
+    return { ok: true, ...result, model: configuredGeminiModel(), timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
@@ -272,6 +295,10 @@ export type GenerateVariantsActionResult =
       variantIds: string[] | null;
       contentItemId: string | null;
       saveWarning?: string;
+      /** MT-P1: metadata phục vụ Báo cáo cách làm bài và thanh tiến độ thật. */
+      model: string;
+      knowledgeUsed: KnowledgeReference[];
+      knowledgeSource: "demo";
       timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
@@ -302,6 +329,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       error: "Chưa có kênh hay nhóm khách nào cần viết. Hãy chọn kênh đăng ở bước trước.",
     };
   }
+  const knowledge = knowledgeFor(workspace, source.title);
   try {
     const result = await generateVariants(
       {
@@ -313,7 +341,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
         segments,
         expertNote: expertNote?.trim() || undefined,
         matrix,
-        knowledge: knowledgeFor(workspace, source.title),
+        knowledge,
       },
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step3", u), budget: timer.budget, onAttempt: timer.onAttempt },
@@ -326,7 +354,23 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       console.error("[db] lưu bản nháp lỗi", err instanceof Error ? err.message : err);
       saved = { variantIds: null, contentItemId: null, saveWarning: SAVE_WARNING };
     }
-    return { ok: true, matrix, ...result, ...saved, timings: timer.timings };
+    const knowledgeUsed: KnowledgeReference[] = knowledge.chunks.map((c) => ({
+      chunk_id: c.chunk_id,
+      doc_title: c.doc_title,
+      doc_type: c.doc_type,
+      section: c.section,
+      role: c.role,
+    }));
+    return {
+      ok: true,
+      matrix,
+      ...result,
+      ...saved,
+      model: configuredGeminiModel(),
+      knowledgeUsed,
+      knowledgeSource: "demo",
+      timings: timer.timings,
+    };
   } catch (err) {
     console.error("[gemini] step3 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
@@ -334,7 +378,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
 }
 
 export type ReviewDraftsActionResult =
-  | { ok: true; reviews: DraftReview[]; saveWarning?: string; timings: StepTiming[] }
+  | { ok: true; reviews: DraftReview[]; model: string; saveWarning?: string; timings: StepTiming[] }
   | StepError;
 
 /** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. T7: lưu Check cho các Variant đã lưu ở bước 3. */
@@ -384,7 +428,13 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         saveWarning = SAVE_WARNING;
       }
     }
-    return { ok: true, reviews, ...(saveWarning ? { saveWarning } : {}), timings: timer.timings };
+    return {
+      ok: true,
+      reviews,
+      model: configuredGeminiModel(),
+      ...(saveWarning ? { saveWarning } : {}),
+      timings: timer.timings,
+    };
   } catch (err) {
     console.error("[gemini] step4 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };

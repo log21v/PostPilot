@@ -63,6 +63,10 @@ describe("generateVariantsAction (bước 3)", () => {
       "email:S1",
       "message:S1",
     ]);
+    expect(r.model).toBe("gemini-3.8-flash");
+    expect(r.knowledgeSource).toBe("demo");
+    expect(Array.isArray(r.knowledgeUsed)).toBe(true);
+    expect(r.knowledgeUsed.length).toBeGreaterThan(0);
     expect(generateVariants).toHaveBeenCalledWith(
       expect.objectContaining({ mode: "update", brand: expect.objectContaining({ name: "Ecomdy" }) }),
       { thinkingLevel: ThinkingLevel.LOW },
@@ -97,6 +101,7 @@ describe("reviewDraftsAction (bước 4)", () => {
     vi.stubEnv("NODE_ENV", "production");
     const r = await reviewDraftsAction({ ...WRITE, variants: [DRAFT], variantFlags: [] });
     expect(r.ok).toBe(true);
+    if (r.ok) expect(r.model).toBe("gemini-3.8-flash");
     expect(reviewDrafts).toHaveBeenCalledWith(
       expect.objectContaining({ drafts: [expect.objectContaining({ ref: "facebook:public" })], mode: "update" }),
       expect.anything(),

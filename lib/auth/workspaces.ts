@@ -1,12 +1,14 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { createAuthClient } from "@/lib/supabase/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ForbiddenError, requireMembership } from "./membership";
 import type { MembershipRole } from "@/lib/types/db";
 
 const currentUser = cache(async () => {
+  await connection();
   const auth = await createAuthClient();
   const { data: { user } } = await auth.auth.getUser();
   if (!user) redirect("/dang-nhap");
