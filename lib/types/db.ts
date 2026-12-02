@@ -79,6 +79,7 @@ export interface BrandProfile {
   do_words: string[];
   dont_words: string[];
   footer_text: string;
+  preferred_publish_times: string[];
   updated_at: string;
 }
 
@@ -292,6 +293,12 @@ export interface KnowledgeDocument {
   source_url_or_path: string | null;
   content_hash: string;
   engagement_score: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  shares: number | null;
+  saves: number | null;
+  sentiment: string | null;
   created_at: string;
   updated_at: string;
 }

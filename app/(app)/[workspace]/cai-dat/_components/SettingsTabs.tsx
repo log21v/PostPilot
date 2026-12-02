@@ -1,227 +1,118 @@
 "use client";
 
-import { useState } from "react";
-import { Badge, Button, Card, Notice } from "@/components/ui";
-import type { DemoSettings } from "../../_demo/data";
+import { useState, useTransition } from "react";
+import { Button, Card, Notice } from "@/components/ui";
+import { addKnowledge, saveProfile, saveSegment } from "../actions";
 
-interface SettingsTabsProps {
-  data: DemoSettings;
-}
+type Profile = {
+  tone_of_voice: string; personality: string; do_words: string[];
+  dont_words: string[]; footer_text: string; preferred_publish_times: string[];
+} | null;
+type Segment = { code: string; name: string; description: string };
+type Document = {
+  id: string; type: string; title: string; engagement_score: number | null;
+  reach: number | null; likes: number | null; comments: number | null;
+  shares: number | null; saves: number | null; sentiment: string | null;
+};
 
-type SettingsTabKey = "tone" | "groups" | "channels" | "members";
-
-const TABS: readonly { key: SettingsTabKey; label: string }[] = [
-  { key: "tone", label: "Giọng văn" },
-  { key: "groups", label: "Nhóm khách" },
-  { key: "channels", label: "Facebook & Instagram" },
-  { key: "members", label: "Người trong nhóm" },
-];
-
-export function SettingsTabs({ data }: SettingsTabsProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabKey>("tone");
-  const [reconnectedIds, setReconnectedIds] = useState<Record<string, boolean>>(
-    {},
-  );
-  const [saved, setSaved] = useState<boolean>(false);
-
-  function handleReconnect(channelId: string) {
-    setReconnectedIds((prev) => ({ ...prev, [channelId]: true }));
-    setSaved(false);
+export function SettingsTabs({ slug, canEdit, profile, segments, documents }: {
+  slug: string; canEdit: boolean; profile: Profile; segments: Segment[]; documents: Document[];
+}) {
+  const [tab, setTab] = useState<"profile" | "segments" | "knowledge">("profile");
+  const [pending, start] = useTransition();
+  const [message, setMessage] = useState("");
+  function submit(form: FormData, action: (slug: string, data: FormData) => Promise<void>) {
+    setMessage("");
+    start(async () => {
+      try {
+        await action(slug, form);
+        setMessage("Đã lưu thay đổi.");
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : "Không lưu được. Vui lòng thử lại.");
+      }
+    });
   }
-
-  function handleSave() {
-    setSaved(true);
-  }
-
+  const field = "w-full min-h-[52px] rounded-control border border-input bg-surface px-4 py-3 text-body text-foreground";
   return (
     <div className="flex flex-col gap-6">
-      <div
-        role="tablist"
-        aria-label="Mục cài đặt thương hiệu"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
-      >
-        {TABS.map((tab) => {
-          const isActive = tab.key === activeTab;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => {
-                setActiveTab(tab.key);
-                setSaved(false);
-              }}
-              className={[
-                "flex min-h-[52px] cursor-pointer items-center justify-center rounded-control border px-4 py-3 text-body font-semibold transition-colors",
-                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                isActive
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
-              ].join(" ")}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <div role="tablist" aria-label="Cài đặt thương hiệu" className="grid gap-3 sm:grid-cols-3">
+        {([["profile", "Giọng văn"], ["segments", "Nhóm khách"], ["knowledge", "Kho tri thức"]] as const).map(([key, label]) =>
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setMessage(""); }}
+            className={`min-h-[52px] rounded-control border px-4 text-body font-semibold ${tab === key ? "border-primary bg-primary-soft text-brand-dark" : "border-input bg-surface text-foreground"}`}>
+            {label}
+          </button>
+        )}
       </div>
-
-      {activeTab === "tone" && (
-        <Card title="Giọng văn thương hiệu">
-          <div className="flex flex-col gap-5">
-            <div>
-              <p className="text-body font-semibold text-foreground">Xưng hô</p>
-              <p className="mt-1 text-body text-muted-foreground">
-                {data.addressing}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Quy tắc viết
-              </p>
-              <ul className="mt-2 flex flex-col gap-2">
-                {data.writingRules.map((rule) => (
-                  <li
-                    key={rule}
-                    className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
-                  >
-                    {rule}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Từ không bao giờ được dùng
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {data.forbiddenWords.map((word) => (
-                  <Badge key={word} tone="action" icon="!" label={word} />
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Lời kêu gọi mặc định cuối bài
-              </p>
-              <p className="mt-1 text-body text-muted-foreground">
-                {data.defaultCta}
-              </p>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {activeTab === "groups" && (
-        <Card title="Danh sách nhóm khách">
-          <div className="flex flex-col gap-3">
-            {data.customerGroups.map((group) => (
-              <div
-                key={group.id}
-                className="rounded-control border border-border bg-background p-4"
-              >
-                <p className="text-body font-semibold text-foreground">
-                  {group.name}
-                </p>
-                <p className="mt-1 text-caption text-muted-foreground">
-                  {group.criteria}
-                </p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {activeTab === "channels" && (
-        <Card title="Kết nối Facebook & Instagram">
-          <div className="flex flex-col gap-4">
-            {data.channels.map((channel) => {
-              const isConnected =
-                channel.connected || Boolean(reconnectedIds[channel.id]);
-
-              if (isConnected) {
-                return (
-                  <div
-                    key={channel.id}
-                    className="flex flex-col gap-3 rounded-control border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div>
-                      <p className="text-body font-semibold text-foreground">
-                        {channel.name}
-                      </p>
-                      <p className="mt-1 text-caption text-muted-foreground">
-                        {channel.accountLabel}
-                      </p>
-                    </div>
-                    <Badge tone="ok" icon="✓" label="Đã kết nối" />
-                  </div>
-                );
-              }
-
-              return (
-                <Notice
-                  key={channel.id}
-                  tone="action"
-                  title={`Mất kết nối — ${channel.name}`}
-                  description={`${channel.accountLabel} cần đăng nhập lại để tiếp tục đăng bài tự động.`}
-                  action={
-                    <Button
-                      variant="secondary"
-                      onClick={() => handleReconnect(channel.id)}
-                    >
-                      Đăng nhập lại
-                    </Button>
-                  }
-                />
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      {activeTab === "members" && (
-        <Card title="Người trong nhóm">
-          <div className="flex flex-col gap-3">
-            {data.members.map((member) => (
-              <div
-                key={member.id}
-                className="flex flex-col gap-3 rounded-control border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="text-body font-semibold text-foreground">
-                    {member.name}
-                  </p>
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    {member.note}
-                  </p>
-                </div>
-                <Badge
-                  tone={member.role === "Người duyệt" ? "ok" : "draft"}
-                  icon={member.role === "Người duyệt" ? "✓" : "✎"}
-                  label={member.role}
-                />
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {saved && (
-        <Notice
-          tone="ok"
-          title="Đã lưu (bản mẫu)"
-          description="Thay đổi chỉ được giữ tạm trong phiên xem này, chưa nối dữ liệu thật."
-        />
-      )}
-
-      <div className="flex justify-end">
-        <Button variant="primary" onClick={handleSave}>
-          Lưu thay đổi
-        </Button>
-      </div>
+      {message && <Notice tone={message === "Đã lưu thay đổi." ? "ok" : "action"} title={message} />}
+      {tab === "profile" && <Card title="Giọng văn và khung giờ">
+        <form action={form => submit(form, saveProfile)} className="flex flex-col gap-4">
+          <label className="text-body">Giọng văn
+            <textarea name="tone" required maxLength={2000} rows={4} defaultValue={profile?.tone_of_voice ?? ""} disabled={!canEdit}
+              className={field} />
+          </label>
+          <p className="text-body text-muted-foreground">{profile?.personality}</p>
+          <label className="text-body">Từ không được dùng (ngăn cách bằng dấu phẩy)
+            <textarea name="forbidden" maxLength={2000} rows={3} defaultValue={profile?.dont_words.join(", ") ?? ""} disabled={!canEdit}
+              className={field} />
+          </label>
+          <label className="text-body">Giờ đăng theo giờ Việt Nam (HH:mm, ngăn cách bằng dấu phẩy)
+            <input name="times" defaultValue={profile?.preferred_publish_times.join(", ") ?? ""} disabled={!canEdit} className={field} />
+          </label>
+          <p className="text-body text-muted-foreground">Lời kết: {profile?.footer_text || "Chưa thiết lập"}</p>
+          {canEdit && <Button type="submit" disabled={pending}>Lưu thay đổi</Button>}
+        </form>
+      </Card>}
+      {tab === "segments" && <Card title="Nhóm khách">
+        <div className="flex flex-col gap-3">
+          {segments.map(s => <div key={s.code} className="rounded-control border border-border p-4 text-body">
+            <strong>{s.code} · {s.name}</strong><p>{s.description}</p>
+          </div>)}
+          {canEdit && <form action={form => submit(form, saveSegment)} className="flex flex-col gap-3">
+            <p className="text-body font-semibold">Thêm hoặc sửa nhóm khách theo mã</p>
+            <label className="text-body">Mã nhóm<input name="code" required placeholder="S1" className={field} /></label>
+            <label className="text-body">Tên nhóm<input name="name" required maxLength={120} className={field} /></label>
+            <label className="text-body">Tiêu chí nhận diện<textarea name="description" rows={3} className={field} /></label>
+            <Button type="submit" disabled={pending}>Lưu nhóm khách</Button>
+          </form>}
+        </div>
+      </Card>}
+      {tab === "knowledge" && <Card title="Tài liệu và bài mẫu">
+        <div className="flex flex-col gap-4">
+          {documents.map(d => <div key={d.id} className="rounded-control border border-border p-4 text-body">
+            <strong>{d.title}</strong><p>{d.type === "sample_post" ? "Bài mẫu giọng văn" : "Tài liệu"}</p>
+            {d.type === "sample_post" && <p className="text-muted-foreground">
+              Thích: {d.likes ?? "—"} · Bình luận: {d.comments ?? "—"} · Chia sẻ: {d.shares ?? "—"} · Lưu: {d.saves ?? "—"} · Tiếp cận: {d.reach ?? "—"}
+              {d.sentiment && ` · Cảm xúc: ${d.sentiment}`}
+            </p>}
+          </div>)}
+          {canEdit && <form action={form => submit(form, addKnowledge)} className="flex flex-col gap-3">
+            <label className="text-body">Loại tài liệu
+              <select name="type" className={field} defaultValue="sample_post">
+                <option value="sample_post">Bài mẫu</option><option value="brief">Brief</option>
+                <option value="brand_guide">Hồ sơ thương hiệu</option><option value="faq">Hỏi đáp</option>
+              </select>
+            </label>
+            <label className="text-body">Tiêu đề<input name="title" required maxLength={150} className={field} /></label>
+            <label className="text-body">Nội dung<textarea name="text" required rows={6} maxLength={15000} className={field} /></label>
+            <label className="text-body">Ngày hết hiệu lực (nếu có)
+              <input name="effectiveUntil" type="date" className={field} />
+            </label>
+            <p className="text-body">Nếu là bài mẫu, nhập số liệu đã biết; để trống nếu không có.</p>
+            {([["reach", "Tiếp cận"], ["likes", "Lượt thích"], ["comments", "Bình luận"], ["shares", "Chia sẻ"], ["saves", "Lượt lưu"]] as const).map(([name, label]) =>
+              <label key={name} className="text-body">{label}<input name={name} type="number" min="0" step="1" className={field} /></label>
+            )}
+            <label className="text-body">Cảm xúc (nếu có dữ liệu do người dùng cung cấp)
+              <input name="sentiment" maxLength={120} className={field} />
+            </label>
+            <label className="flex gap-3 text-body">
+              <input name="rightsConfirmed" type="checkbox" value="yes" required />
+              Tôi xác nhận có quyền sử dụng nội dung này làm tài liệu/bài mẫu cho thương hiệu.
+            </label>
+            <Button type="submit" disabled={pending}>Thêm tài liệu</Button>
+          </form>}
+        </div>
+      </Card>}
+      {!canEdit && <Notice tone="action" title="Bạn chỉ có quyền xem cài đặt thương hiệu." />}
     </div>
   );
 }

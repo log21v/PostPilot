@@ -177,3 +177,16 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 1.7: giấy yêu cầu hiện ID bài, nhưng rules D21 cấm hiện mã kỹ thuật. Người giao xác nhận phương án Q-AG-4: ẩn ID trên giao diện, giữ trong DB. Không sửa giấy giao việc.
 - Câu hỏi cho luồng Lập trình: Q-AG-5 vẫn cần Long/Thùy rà và ghi nhận thay đổi hợp đồng `publish_records.status` có `publishing` (đã nằm trong nhánh C15 trước lượt sửa này). Chưa xác minh `.env.local` trên máy dùng nhập token đã xóa giá trị token.
 - Giờ push cuối cùng lên GitHub: chưa push; người giao yêu cầu cung cấp lệnh để tự push sau khi hoàn tất.
+
+## C06 — Seed, cấu hình thương hiệu và bài mẫu — 03/12/2026 00:30 (giờ VN)
+- Người giao: Ngân · Nhánh: `feat/c06-settings-seed` (từ `origin/main` `6ea3e30`) · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.9 (bản đính kèm; bản trong repo còn 1.7).
+- Trạng thái: Làm một phần, code và test xong; chờ Long chạy migration/seed và kiểm trên DB chung/Vercel.
+- File đã thêm/sửa: `supabase/migrations/0007_c06_workspace_settings.sql`, `supabase/seed-c06-data.mjs`, `supabase/seed-c06.mjs`, `supabase/seed-c06.test.ts`, `lib/types/db.ts`, `app/(app)/[workspace]/cai-dat/{page.tsx,actions.ts,actions.test.ts,_components/SettingsTabs.tsx}`, báo cáo này.
+- Thay đổi "hợp đồng": có — `knowledge_documents` thêm reach, likes, comments, shares, saves, sentiment; `brand_profiles` thêm preferred_publish_times; đồng bộ `lib/types/db.ts`. Người giao xác nhận Long đã duyệt Sentiment và báo Thùy. Không thêm env/route/thư viện/RLS policy.
+- `npm run check`: xanh (typecheck/lint, 38 file / 501 test qua); `npm run build`: xanh (12/12 trang).
+- Cách tự kiểm: chạy SQL 0007 hai lần sau 0006 bằng Supabase SQL Editor; chạy `node --env-file=.env.local supabase/seed-c06.mjs` hai lần sau seed C05. Kiểm Ecomdy có S1–S5, NST không seed tệp chiến dịch; mỗi workspace có hồ sơ, NST có brief và 2 bài mẫu, Ecomdy có 2 bài mẫu; reach/saves chưa biết là NULL, điểm mẫu lần lượt 1/42 và 6/32. Đăng nhập reviewer/admin sửa từ cấm, giờ đăng, tệp khách và thêm bài mẫu → tải lại vẫn còn; editor không được ghi, workspace khác không được xem. Unit test đã kiểm quyền server và dữ liệu mẫu, **chưa chạy SQL/seed hoặc E2E trên DB/Vercel**.
+- Giới hạn: `tao-noi-dung/actions.ts` hiện vẫn đọc `DEMO_KNOWLEDGE` hard-code, chưa dùng bảng C06; file này của Long/Thùy, cần người giữ nối truy xuất DB sau khi seed. Bài mẫu seed dùng trích lược đã ẩn danh theo B05, không chép nguyên văn toàn bộ. Chưa kiểm khung giờ đăng được scheduler dùng; chỉ lưu cấu hình. Sentiment do người dùng nhập, không có lời gọi AI.
+- Lệch so với giấy: thêm 5 chỉ số, sentiment và giờ theo xác nhận mới của người giao; chưa đánh dấu C06 đạt trên deployment vì chưa chạy migration/seed DB chung.
+- Câu hỏi cho luồng Lập trình: đề nghị Long/Thùy rà migration + kiểu chung và nối DB vào màn Tạo nội dung; xác nhận người chạy SQL/seed và kiểm Vercel.
+- Giờ push cuối cùng lên GitHub: chưa push.
