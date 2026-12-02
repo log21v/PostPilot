@@ -9,6 +9,8 @@
 // Vẫn giữ các giới hạn: chỉ tải link công khai (chặn địa chỉ nội bộ), giới hạn thời gian, dung lượng, độ dài nguồn.
 // T3/T4: bước 1 lưu Source + Fact; T6: bước 3 lưu ContentItem + Variant; T7: bước 4 lưu Check. workspace_id lấy từ
 // Membership. Lưu lỗi thì vẫn trả kết quả Gemini, kèm cảnh báo. Chưa lưu SegmentAssessment (T5).
+// T20: mỗi action có ngân sách thời gian tính từ lúc bắt đầu (ACTION_BUDGET_MS trong gemini.ts, dưới maxDuration 300 giây)
+// và trả `timings` (thời gian từng lần gọi Gemini) về màn hình, kể cả khi lỗi.
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -23,6 +25,8 @@ import { generateVariants, type GenerateVariantsResult } from "@/lib/pipeline/ge
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import { extractFacts, FactListSchema, type ExtractFactsResult } from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
+import { startStepTimer } from "@/lib/pipeline/gemini";
+import type { StepTiming } from "@/lib/pipeline/timing";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, type FetchSourceResult } from "@/lib/sources/fetchSource";
@@ -70,6 +74,7 @@ export type ExtractFactsActionResult =
       sourceId: string | null;
       /** Thông báo cho người dùng khi lưu DB lỗi (không kèm chi tiết kỹ thuật). */
       saveWarning?: string;
+      timings: StepTiming[];
     } & ExtractFactsResult)
   | StepError;
 
@@ -80,6 +85,7 @@ export async function extractFactsAction(input: {
   url?: string;
   footnotes?: unknown;
 }): Promise<ExtractFactsActionResult> {
+  const timer = startStepTimer("step1");
   const member = await guard(input?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const text = typeof input?.text === "string" ? input.text.trim() : "";
@@ -98,13 +104,13 @@ export async function extractFactsAction(input: {
     const result = await extractFacts(
       text,
       { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes },
-      { onUsage: (u) => logUsage("step1", u) },
+      { onUsage: (u) => logUsage("step1", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
-    return { ok: true, ...result, ...saved };
+    return { ok: true, ...result, ...saved, timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step1 lỗi", err instanceof Error ? err.message : err);
-    return toStepError(err);
+    return { ...toStepError(err), timings: timer.timings };
   }
 }
 
@@ -123,7 +129,7 @@ async function saveStep1(
   }
 }
 
-export type AssessSegmentsActionResult = ({ ok: true } & AssessSegmentsResult) | StepError;
+export type AssessSegmentsActionResult = ({ ok: true; timings: StepTiming[] } & AssessSegmentsResult) | StepError;
 
 /**
  * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
@@ -134,6 +140,7 @@ export async function assessSegmentsAction(input: {
   facts: unknown;
   source?: { title?: unknown; url?: unknown };
 }): Promise<AssessSegmentsActionResult> {
+  const timer = startStepTimer("step2");
   const member = await guard(input?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = FactListSchema.safeParse(input?.facts);
@@ -153,12 +160,12 @@ export async function assessSegmentsAction(input: {
           url: typeof input.source?.url === "string" ? input.source.url.slice(0, 2048) : undefined,
         },
       },
-      { onUsage: (u) => logUsage("step2", u) },
+      { onUsage: (u) => logUsage("step2", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
-    return { ok: true, ...result };
+    return { ok: true, ...result, timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
-    return toStepError(err);
+    return { ...toStepError(err), timings: timer.timings };
   }
 }
 
@@ -265,6 +272,7 @@ export type GenerateVariantsActionResult =
       variantIds: string[] | null;
       contentItemId: string | null;
       saveWarning?: string;
+      timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
 
@@ -275,6 +283,7 @@ const SAVE_WARNING = "Chưa lưu được vào hệ thống. Bạn vẫn xem và
  * Hồ sơ thương hiệu và kho tri thức lấy ở server theo workspace, không nhận từ trình duyệt.
  */
 export async function generateVariantsAction(input: unknown): Promise<GenerateVariantsActionResult> {
+  const timer = startStepTimer("step3");
   const member = await guard((input as { workspace?: unknown } | null)?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
@@ -307,7 +316,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
         knowledge: knowledgeFor(workspace, source.title),
       },
       { thinkingLevel: STEP3_THINKING_LEVEL },
-      { onUsage: (u) => logUsage("step3", u) },
+      { onUsage: (u) => logUsage("step3", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
@@ -317,17 +326,20 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       console.error("[db] lưu bản nháp lỗi", err instanceof Error ? err.message : err);
       saved = { variantIds: null, contentItemId: null, saveWarning: SAVE_WARNING };
     }
-    return { ok: true, matrix, ...result, ...saved };
+    return { ok: true, matrix, ...result, ...saved, timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step3 lỗi", err instanceof Error ? err.message : err);
-    return toStepError(err);
+    return { ...toStepError(err), timings: timer.timings };
   }
 }
 
-export type ReviewDraftsActionResult = { ok: true; reviews: DraftReview[]; saveWarning?: string } | StepError;
+export type ReviewDraftsActionResult =
+  | { ok: true; reviews: DraftReview[]; saveWarning?: string; timings: StepTiming[] }
+  | StepError;
 
 /** Bước 4 (C12): kiểm mọi bản — code trước, Gemini sau, gộp cờ. T7: lưu Check cho các Variant đã lưu ở bước 3. */
 export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsActionResult> {
+  const timer = startStepTimer("step4");
   const member = await guard((input as { workspace?: unknown } | null)?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
@@ -356,7 +368,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
       },
       // Bước 4 chưa có quyết định riêng về mức suy nghĩ: dùng như bước 3 (LOW), đo ở T14.
       { thinkingLevel: STEP3_THINKING_LEVEL },
-      { onUsage: (u) => logUsage("step4", u) },
+      { onUsage: (u) => logUsage("step4", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     let saveWarning: string | undefined;
     if (variantIds && variantIds.length === variants.length) {
@@ -372,9 +384,9 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         saveWarning = SAVE_WARNING;
       }
     }
-    return { ok: true, reviews, ...(saveWarning ? { saveWarning } : {}) };
+    return { ok: true, reviews, ...(saveWarning ? { saveWarning } : {}), timings: timer.timings };
   } catch (err) {
     console.error("[gemini] step4 lỗi", err instanceof Error ? err.message : err);
-    return toStepError(err);
+    return { ...toStepError(err), timings: timer.timings };
   }
 }
