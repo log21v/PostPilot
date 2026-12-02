@@ -190,3 +190,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy: thêm 5 chỉ số, sentiment và giờ theo xác nhận mới của người giao; chưa đánh dấu C06 đạt trên deployment vì chưa chạy migration/seed DB chung.
 - Câu hỏi cho luồng Lập trình: đề nghị Long/Thùy rà migration + kiểu chung và nối DB vào màn Tạo nội dung; xác nhận người chạy SQL/seed và kiểm Vercel.
 - Giờ push cuối cùng lên GitHub: chưa push.
+
+## C06 — Xác nhận migration và seed trên DB chung — 03/12/2026 01:01 (giờ VN)
+- Người giao: Ngân · Nhánh: `feat/c06-settings-seed` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.9 (bản đính kèm).
+- Trạng thái: Xong phần migration/seed thực tế; chờ người kiểm màn Cài đặt trên Vercel và gộp PR.
+- File đã thêm/sửa/xóa: chỉ nối thêm mục báo cáo này; mã C06 ở commit `dfc254b`.
+- Thay đổi hợp đồng: không thêm thay đổi mới so với migration 0007 đã báo ở mục trước.
+- `npm run check`/`npm run build`: xanh trước khi chạy seed (501 test; 12/12 trang); chưa sửa code sau khi kiểm.
+- Cách tự kiểm "Xong khi": người giao xác nhận đã chạy 0007 thành công trên Supabase. Agent chạy `seed-c06.mjs` hai lần trên DB chung, cả hai thành công; đọc lại bằng service role thấy Ecomdy có 1 hồ sơ, S1–S5, 3 tài liệu/3 chunk, 2 bài mẫu điểm 1 và 42, giờ 09:00/19:30. NST có 1 hồ sơ, 4 tài liệu/4 chunk (1 brief, 2 bài mẫu điểm 6 và 32), giờ 11:30/20:00, không có nhóm khách chiến dịch. Không in khóa hoặc nội dung bí mật. Chưa kiểm E2E UI Vercel vì không có phiên tài khoản người kiểm.
+- Lệch so với giấy: không có phát sinh mới. Tạo nội dung vẫn dùng `DEMO_KNOWLEDGE` hard-code và cần Long/Thùy nối DB trước khi nói kho seed đã tham gia pipeline.
+- Câu hỏi cho luồng Lập trình: Long kiểm E2E màn Cài đặt và mở/gộp PR; Long/Thùy nhận bàn giao để thay kho mẫu bằng truy xuất DB trong phần họ giữ.
+- Giờ push cuối cùng lên GitHub: chưa push.
