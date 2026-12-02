@@ -8,7 +8,7 @@ import type { ThinkingLevel } from "@google/genai";
 import type { RetrievedChunk } from "@/lib/knowledge/retrieve";
 import type { BrandProfileDraft } from "@/lib/pipeline/brand";
 import type { Fact } from "@/lib/pipeline/extractFacts";
-import { callGeminiJson, type GeminiDeps } from "@/lib/pipeline/gemini";
+import { callGeminiJsonWithFallback, reviewModels, type GeminiDeps, type ModelUsed } from "@/lib/pipeline/gemini";
 import { formatDateVi, type SourceInfo, type VariantFlag } from "@/lib/pipeline/generateVariants";
 import { collectAllowedNumbers, extractNumbers } from "@/lib/pipeline/numbers";
 import { codeChecks, fullText, variantFlagToCheck, type DraftToCheck } from "./draftChecks";
@@ -200,7 +200,20 @@ export async function reviewDrafts(
   options: { thinkingLevel?: ThinkingLevel } = {},
   deps?: GeminiDeps,
 ): Promise<DraftReview[]> {
-  if (input.drafts.length === 0) return [];
+  return (await reviewDraftsDetailed(input, options, deps)).reviews;
+}
+
+/**
+ * Như `reviewDrafts`, kèm model đã dùng (MT-P2, D47): bước 4 gọi model rà soát (GEMINI_REVIEW_MODEL, mặc định
+ * gemini-4-hydrogen); gặp 503/429 tự về gemini-3.8-flash và đánh dấu `usedFallback`, để báo cáo cách làm bài hiện
+ * "đã kiểm bằng model dự phòng". `deps.model` (nếu có) thay model rà soát chính. Không có bản nào → không gọi Gemini.
+ */
+export async function reviewDraftsDetailed(
+  input: ReviewInput,
+  options: { thinkingLevel?: ThinkingLevel } = {},
+  deps?: GeminiDeps,
+): Promise<{ reviews: DraftReview[] } & Partial<ModelUsed>> {
+  if (input.drafts.length === 0) return { reviews: [] };
 
   const allowedNumbers = collectAllowedNumbers([
     ...input.facts.map((f) => `${f.statement_vi} ${f.quote} ${f.qualifiers}`),
@@ -210,7 +223,8 @@ export async function reviewDrafts(
   ]);
   const ctx = { brand: input.brand, mode: input.mode, source: input.source, allowedNumbers };
 
-  const output = await callGeminiJson(
+  const models = reviewModels();
+  const { data: output, ...used } = await callGeminiJsonWithFallback(
     {
       prompt: buildReviewPrompt(input),
       systemInstruction: SYSTEM_INSTRUCTION,
@@ -219,6 +233,7 @@ export async function reviewDrafts(
       thinkingLevel: options.thinkingLevel,
     },
     deps,
+    { primary: deps?.model ?? models.primary, fallback: models.fallback },
   );
   const refs = new Set(input.drafts.map((d) => d.ref));
   const aiByRef = new Map<string, CheckFlag[]>();
@@ -227,7 +242,7 @@ export async function reviewDrafts(
     aiByRef.set(c.variant_ref, [...(aiByRef.get(c.variant_ref) ?? []), aiCheckToFlag(c)]);
   }
 
-  return input.drafts.map((d) => {
+  const reviews = input.drafts.map((d) => {
     // Cờ số của bước 3 trùng với luật code ở đây → chỉ lấy một lần.
     const structural = (input.variantFlags ?? [])
       .filter((f) => f.variant_ref === d.ref && f.code !== "number_not_in_sources")
@@ -240,4 +255,5 @@ export async function reviewDrafts(
       needs_review: flags.some((f) => f.severity === "review"),
     };
   });
+  return { reviews, ...used };
 }

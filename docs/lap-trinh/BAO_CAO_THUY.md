@@ -623,3 +623,28 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Chưa kiểm trên trình duyệt dòng hiển thị thời gian (sẽ thấy ở lần chạy Vercel mục 4).
 - Gọi Gemini thật: 0 lần (chỉ test mock).
 - Còn lại (mục 4): sau khi Long gộp + deploy, chạy trên Vercel bằng đoạn ngắn và cả bài Smart+ dài (link newsroom), ghi bảng thời gian.
+
+## MT-P2 — Model rà soát Hydrogen + dự phòng Flash (D47) — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/mt-p2-model-ra-soat` · PR: (điền khi mở)
+- Theo GIAO_VIEC_THUY phiên bản: 2.5 (Việc MT-P2)
+- Trạng thái: **Xong phần code + gọi thử**, chờ Long gộp. Mục 3 (đọc ảnh) mới làm phần hàm dùng chung, **chưa** làm schema vùng ảnh (cần thống nhất với Ngân trước, D35).
+- Đã làm:
+  1. `GEMINI_REVIEW_MODEL` (mặc định `gemini-4-hydrogen`) thêm vào `lib/env.ts` và `.env.example`. **File dùng chung:** đã báo Long và Ngân qua tin nhắn. Trên Vercel không cần thêm biến (có mặc định); muốn đổi model thì thêm biến này.
+  2. `lib/pipeline/gemini.ts`:
+     - `callGeminiJsonWithFallback(req, deps, models)`: gọi model rà soát; gặp **503 hoặc 429** thì không thử lại trên model đó mà chuyển ngay sang `gemini-3.8-flash` (thử lại theo luật cũ, **cùng ngân sách thời gian T20**). Lỗi khác (504/hết giờ, 4xx, JSON sai) giữ luật cũ, không chuyển. Trả `{ data, model, usedFallback, fallbackStatus? }`.
+     - `deps.failFastStatuses` để model chính không mất thời gian thử lại 503/429.
+     - Hằng số `DEFAULT_REVIEW_MODEL`, `FALLBACK_REVIEW_MODEL`, `FALLBACK_STATUSES` ở một chỗ.
+     - Hàm nhận thêm `images` (base64, jpeg/png/webp) để MT-P3 của Ngân gọi đọc ảnh bằng cùng luật dự phòng. Không có ảnh thì khóa cache các bước chữ không đổi.
+     - Thời gian từng lần gọi (T20) nay ghi thêm `model`.
+  3. `lib/checks/reviewDrafts.ts`: thêm `reviewDraftsDetailed()` trả `{ reviews, model, usedFallback, fallbackStatus? }`. `reviewDrafts()` cũ giữ chữ ký nhưng nay cũng gọi model rà soát, nên bước 4 trên màn hình dùng Hydrogen **mà không cần sửa `actions.ts`**.
+  4. Bước 1–3 giữ `GEMINI_MODEL` (Flash): có test kiểm.
+- **Chưa sửa `tao-noi-dung/actions.ts`** (giấy 2.5: thư mục khóa cho MT-P1, cần nhắn Long). Hiện `reviewDraftsAction` trả `model: configuredGeminiModel()` (= Flash) nên màn hình sẽ ghi sai tên model bước 4. Đề xuất: đổi `reviewDrafts(` thành `reviewDraftsDetailed(`, lấy `const { reviews, model, usedFallback } = …`, trả `model` + `usedFallback` thay `configuredGeminiModel()`. Long sửa, hoặc cho Thùy sửa.
+- Test mock (+13): bước 4 mặc định gọi Hydrogen; 503 → chuyển Flash, đánh dấu dự phòng; 429 → như trên; Flash cũng 503 → thử lại tối đa 4 lần rồi báo quá tải; 504 và 400 → không chuyển model (504 vẫn thử lại 1 lần); `reviewDrafts` cũ vẫn chạy; bước 1–3 vẫn Flash; hàm đọc ảnh truyền ảnh, 503 vẫn gửi ảnh sang Flash; không ảnh thì không gửi trường `images`.
+- `npm run check`: xanh (**493 test**, gồm test mới của Ngân và Long trên `main`). `npm run build`: xanh.
+- **Gọi thử Hydrogen thật: 1 lần** (máy, key trong `.env.local`, chỉ chữ, không ảnh — D36), 03/12:
+  - Bộ 6 bản lỗi mẫu A5 (Smart+), mức suy nghĩ `LOW`.
+  - Model: `gemini-4-hydrogen`, **không phải dự phòng**. Thời gian gọi: 8,8 giây (cả hàm 9,0 giây), 1 lần thử, kết quả `ok`.
+  - Token: vào 3.501, ra 801, suy nghĩ 661. Chi phí ước (giá $1,50 / $7,50 mỗi 1M, suy nghĩ tính như ra): **~0,016 USD**.
+  - Bắt đúng 5/5 ca chữ (A5-1, 2, 3, 4, 6). A5-5 là cờ định dạng ảnh do hàm của Ngân tạo; lần thử không truyền cờ ảnh nên không tính.
+- **Q-AG-19 (hỏi Long):** Hydrogen trả lỗi khác 503/429 (ví dụ 404 nếu key mất quyền dùng model) thì bước 4 báo lỗi như cũ, không về Flash (đúng giấy). Có muốn thêm 404 vào danh sách chuyển dự phòng để demo không treo không?
+- RAG-SQL: **chưa làm được**. Supabase (chỉ đọc, 03/12): `knowledge_documents` 0 dòng, `knowledge_chunks` 0 dòng, `audience_segments` 0 dòng → chờ Ngân seed C06.

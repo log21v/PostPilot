@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({
@@ -16,7 +17,15 @@ import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { GenerateFn } from "@/lib/pipeline/gemini";
 import { A5_CASES } from "./fixtures/a5_smart_plus";
 import { B2_CASES, NST_BRIEF } from "./fixtures/b2_nst";
-import { aiCheckToFlag, buildReviewPrompt, mergeFlags, reviewDrafts, type AiCheck, type ReviewInput } from "./reviewDrafts";
+import {
+  aiCheckToFlag,
+  buildReviewPrompt,
+  mergeFlags,
+  reviewDrafts,
+  reviewDraftsDetailed,
+  type AiCheck,
+  type ReviewInput,
+} from "./reviewDrafts";
 
 const step1 = JSON.parse(
   readFileSync(path.join(__dirname, "..", "pipeline", "fixtures", "smart-plus", "step1.json"), "utf8"),
@@ -194,5 +203,73 @@ describe("T17 (D40, Q-AG-15): từ cấm trên đoạn chỉ có emoji → Cần
       ['"🔥"', "review"],
       ['"cam kết"', "block"],
     ]);
+  });
+});
+
+describe("MT-P2 (D47): bước 4 dùng model rà soát, 503/429 tự về Flash", () => {
+  const draft = A5_CASES[0].draft;
+  const ok = JSON.stringify({ checks: [] });
+  const httpError = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status });
+
+  it("mặc định gọi gemini-4-hydrogen, không đánh dấu dự phòng", async () => {
+    const generate = vi.fn<GenerateFn>(async () => ok);
+    const r = await reviewDraftsDetailed({ ...SMART_PLUS, drafts: [draft] }, {}, { generate, sleep: async () => {}, cache: false });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].model).toBe("gemini-4-hydrogen");
+    expect(r).toMatchObject({ model: "gemini-4-hydrogen", usedFallback: false });
+    expect(r.reviews).toHaveLength(1);
+  });
+
+  for (const status of [503, 429]) {
+    it(`${status} → chuyển ngay sang gemini-3.8-flash (không thử lại Hydrogen), đánh dấu dự phòng`, async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(httpError(status)).mockResolvedValueOnce(ok);
+      const onAttempt = vi.fn();
+      const r = await reviewDraftsDetailed(
+        { ...SMART_PLUS, drafts: [draft] },
+        {},
+        { generate, sleep: async () => {}, cache: false, onAttempt },
+      );
+      expect(generate.mock.calls.map((c) => c[0].model)).toEqual(["gemini-4-hydrogen", "gemini-3.8-flash"]);
+      expect(r).toMatchObject({ model: "gemini-3.8-flash", usedFallback: true, fallbackStatus: status });
+      expect(onAttempt.mock.calls.map((c) => [c[0].model, c[0].outcome])).toEqual([
+        ["gemini-4-hydrogen", `http_${status}`],
+        ["gemini-3.8-flash", "ok"],
+      ]);
+    });
+  }
+
+  it("Flash dự phòng cũng 503 → thử lại theo luật cũ (tối đa 4 lần) rồi báo quá tải", async () => {
+    const generate = vi.fn<GenerateFn>().mockRejectedValue(httpError(503));
+    const err = await reviewDraftsDetailed({ ...SMART_PLUS, drafts: [draft] }, {}, { generate, sleep: async () => {}, cache: false }).catch(
+      (e) => e,
+    );
+    expect(generate).toHaveBeenCalledTimes(1 + 4);
+    expect(err).toMatchObject({ kind: "rate_limited", status: 503 });
+  });
+
+  for (const [name, error] of [
+    ["504", httpError(504)],
+    ["400", httpError(400)],
+  ] as const) {
+    it(`lỗi khác (${name}) → giữ luật cũ, không chuyển model`, async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValue(error);
+      await reviewDraftsDetailed({ ...SMART_PLUS, drafts: [draft] }, {}, { generate, sleep: async () => {}, cache: false }).catch(() => {});
+      expect(new Set(generate.mock.calls.map((c) => c[0].model))).toEqual(new Set(["gemini-4-hydrogen"]));
+      expect(generate).toHaveBeenCalledTimes(name === "504" ? 2 : 1);
+    });
+  }
+
+  it("reviewDrafts (hàm cũ actions.ts đang gọi) vẫn trả danh sách bản, nay qua model rà soát", async () => {
+    const generate = vi.fn<GenerateFn>(async () => ok);
+    const reviews = await reviewDrafts({ ...SMART_PLUS, drafts: [draft] }, {}, { generate, sleep: async () => {}, cache: false });
+    expect(Array.isArray(reviews)).toBe(true);
+    expect(generate.mock.calls[0][0].model).toBe("gemini-4-hydrogen");
+  });
+
+  it("bước 1–3 không đổi model: callGeminiJson mặc định vẫn là GEMINI_MODEL", async () => {
+    const { callGeminiJson } = await import("@/lib/pipeline/gemini");
+    const generate = vi.fn<GenerateFn>(async () => "{}");
+    await callGeminiJson({ prompt: "p", jsonSchema: {}, zodSchema: z.object({}) }, { generate, sleep: async () => {}, cache: false });
+    expect(generate.mock.calls[0][0].model).toBe("test-model");
   });
 });
