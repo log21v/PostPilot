@@ -648,15 +648,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         : "Xem lại ý chính và nhóm khách bạn muốn dùng, rồi bấm Tiếp tục viết bài.";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <Card title="Nhập bài gốc và chọn kênh">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => setMode("news")}
             aria-pressed={mode === "news"}
             className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "flex min-h-[3.25rem] cursor-pointer flex-col items-start justify-center rounded-control border p-3.5 text-left transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               mode === "news"
                 ? "border-primary bg-primary-soft text-brand-dark"
@@ -674,7 +674,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             onClick={() => setMode("promo")}
             aria-pressed={mode === "promo"}
             className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "flex min-h-[3.25rem] cursor-pointer flex-col items-start justify-center rounded-control border p-3.5 text-left transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               mode === "promo"
                 ? "border-primary bg-primary-soft text-brand-dark"
@@ -688,7 +688,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           </button>
         </div>
 
-        <div className="mt-6">
+        <div className="mt-4">
           <Field
             id="source-input"
             as="textarea"
@@ -707,13 +707,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           />
         </div>
 
-        <div className="mt-6">
+        <div className="mt-4">
           <p className="text-body font-semibold text-foreground">Chọn kênh sẽ đăng</p>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <label
               htmlFor="channel-facebook"
               className={[
-                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
                 channels.facebook
                   ? "border-primary bg-primary-soft text-brand-dark"
                   : "border-input bg-surface text-foreground",
@@ -732,7 +732,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             <label
               htmlFor="channel-instagram"
               className={[
-                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
                 channels.instagram
                   ? "border-primary bg-primary-soft text-brand-dark"
                   : "border-input bg-surface text-foreground",
@@ -751,7 +751,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             <label
               htmlFor="channel-email"
               className={[
-                "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                "flex min-h-[3.25rem] cursor-pointer items-center gap-3 rounded-control border px-3.5 py-2.5 text-body font-semibold transition-colors",
                 channels.email
                   ? "border-primary bg-primary-soft text-brand-dark"
                   : "border-input bg-surface text-foreground",
@@ -769,7 +769,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           </div>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
           {facts && (
             <Button
               variant="secondary"

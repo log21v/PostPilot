@@ -13,7 +13,7 @@ export function Card({
   ...props
 }: CardProps) {
   const classes = [
-    "rounded-card border border-border bg-surface p-6",
+    "rounded-card border border-border bg-surface p-5",
     className,
   ]
     .filter(Boolean)
@@ -22,7 +22,7 @@ export function Card({
   return (
     <div className={classes} {...props}>
       {(title || description) && (
-        <div className="mb-4">
+        <div className="mb-3">
           {title && (
             <h2 className="text-section font-semibold text-foreground">
               {title}

@@ -10,11 +10,11 @@
   --font-sans: var(--font-be-vietnam), system-ui, sans-serif;
   --font-display: var(--font-bricolage), var(--font-be-vietnam), system-ui, sans-serif; /* chỉ logo */
 
-  /* ---------- Cỡ chữ: chỉ 4 cỡ, nhỏ nhất 16px ---------- */
-  --text-caption: 16px;   /* chú thích */
-  --text-body: 18px;      /* chữ thường, nút */
-  --text-section: 22px;   /* tiêu đề khối */
-  --text-page: 32px;      /* tiêu đề trang */
+  /* ---------- Cỡ chữ: theo rem để co giãn theo --ui-scale (ở 0.85: caption ~14px, body ~15.3px, section ~18.7px, page ~27.2px) ---------- */
+  --text-caption: 1.03rem;  /* chú thích */
+  --text-body: 1.125rem;    /* chữ thường, nút */
+  --text-section: 1.375rem; /* tiêu đề khối */
+  --text-page: 2rem;        /* tiêu đề trang */
 
   /* ---------- Màu bấm (nút, link, mục đang chọn) ---------- */
   --color-primary: #2C45BE;
@@ -52,10 +52,19 @@
   --color-highlight: #FDE68A; /* chỉ hiện khi chạm vào câu → xem câu lấy từ đâu */
   /* Nhãn "✦ AI viết nháp" dùng state-draft (xám), không có màu riêng */
 
-  /* ---------- Bo góc & kích thước chạm ---------- */
-  --radius-control: 14px;  /* nút, ô nhập */
-  --radius-card: 20px;
-  --spacing-touch: 52px;   /* chiều cao tối thiểu nút; nút chính 60px */
+  /* ---------- Bo góc & kích thước chạm (theo rem để co giãn theo --ui-scale) ---------- */
+  --radius-control: 0.875rem; /* nút, ô nhập */
+  --radius-card: 1.25rem;
+  --spacing-touch: 3.25rem;   /* chiều cao tối thiểu nút (~44px ở 0.85) */
+}
+
+:root {
+  /* Điểm chỉnh tỷ lệ toàn giao diện (0.85 ≈ 85%). Đổi một giá trị này để phóng/thu toàn app. */
+  --ui-scale: 0.85;
+}
+
+html {
+  font-size: calc(16px * var(--ui-scale));
 }
 
 body {

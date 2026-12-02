@@ -6,6 +6,7 @@ import {
   createInitialStages,
   evaluateQuickCheckStop,
   getActivePipelineProgress,
+  getVisiblePipelineStages,
   summarizeReviewStages,
   updateStage,
 } from "./pipelineState";
@@ -73,6 +74,25 @@ describe("MT-P1: thanh 9 giai đoạn", () => {
       stageDescription: "Mạng bị gián đoạn",
       status: "error",
     });
+  });
+
+  it("getVisiblePipelineStages hiện dần bước đã xong nối tiếp nhau, đặt bước đang chạy ở cuối và ẩn bước pending", () => {
+    expect(getVisiblePipelineStages(createInitialStages()).map((s) => s.id)).toEqual(["read_source"]);
+
+    let stages = createInitialStages();
+    stages = updateStage(stages, "read_source", { status: "done" });
+    stages = updateStage(stages, "extract_facts", { status: "done" });
+    stages = updateStage(stages, "assess_segments", { status: "done" });
+    stages = updateStage(stages, "retrieve_rag", { status: "running" });
+    stages = updateStage(stages, "write_captions", { status: "running" });
+
+    expect(getVisiblePipelineStages(stages).map((s) => `${s.id}:${s.status}`)).toEqual([
+      "read_source:done",
+      "extract_facts:done",
+      "assess_segments:done",
+      "retrieve_rag:running",
+      "write_captions:running",
+    ]);
   });
 
   it("updateStage chỉ cập nhật đúng vạch mục tiêu, không làm đổi các vạch khác", () => {

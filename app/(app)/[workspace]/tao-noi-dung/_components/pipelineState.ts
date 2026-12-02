@@ -179,6 +179,30 @@ export function getActivePipelineProgress(
   };
 }
 
+const VISIBLE_STAGE_RANK: Record<Exclude<PipelineStageStatus, "pending">, number> = {
+  done: 0,
+  paused: 1,
+  error: 2,
+  running: 3,
+};
+
+/**
+ * Danh sách các bước hiện dần trong thẻ tiến độ:
+ * - Giữ các bước đã xong nối tiếp nhau theo thứ tự.
+ * - Bước tạm dừng / lỗi / đang chạy nằm ở cuối danh sách.
+ * - Không hiện các bước chưa tới (pending) để tránh danh sách dài giả.
+ */
+export function getVisiblePipelineStages(stages: readonly PipelineStage[]): PipelineStage[] {
+  const active = stages.filter((s) => s.status !== "pending");
+  if (active.length === 0) return stages.length > 0 ? [stages[0]] : [];
+  return [...active].sort((a, b) => {
+    const rankA = VISIBLE_STAGE_RANK[a.status as Exclude<PipelineStageStatus, "pending">];
+    const rankB = VISIBLE_STAGE_RANK[b.status as Exclude<PipelineStageStatus, "pending">];
+    if (rankA !== rankB) return rankA - rankB;
+    return a.order - b.order;
+  });
+}
+
 export function createInitialStages(): PipelineStage[] {
   return PIPELINE_STAGE_DEFS.map((def) => ({
     ...def,

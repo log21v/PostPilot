@@ -38,7 +38,7 @@ export type FieldProps = FieldInputProps | FieldTextareaProps | FieldCustomProps
 
 function controlClasses(hasError: boolean, extraClassName = ""): string {
   return [
-    "w-full min-h-[52px] rounded-control border bg-surface px-4 py-3 text-body text-foreground placeholder:text-muted-foreground",
+    "w-full min-h-[3.25rem] rounded-control border bg-surface px-3.5 py-2.5 text-body text-foreground placeholder:text-muted-foreground",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
     "disabled:cursor-not-allowed disabled:opacity-50",
     hasError ? "border-state-action" : "border-input",

@@ -204,7 +204,7 @@ export function DraftsReview({
 
       {extraDrafts.length > 0 && (
         <details className="rounded-card border border-border bg-surface px-5 py-3">
-          <summary className="flex min-h-[52px] cursor-pointer items-center justify-between gap-2 text-body font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+          <summary className="flex min-h-[3.25rem] cursor-pointer items-center justify-between gap-2 text-body font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
             <span>Xem thêm {extraDrafts.length} bản gửi riêng</span>
           </summary>
           <div className="mt-4 grid grid-cols-1 gap-4 border-t border-border pt-4 lg:grid-cols-2">

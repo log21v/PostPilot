@@ -73,7 +73,7 @@ export function DraftReport({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((prev) => !prev)}
-          className="inline-flex min-h-[52px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-4 py-2 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-[3.25rem] shrink-0 cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-4 py-2 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {expanded ? "Thu gọn" : "Xem chi tiết"}
         </button>
