@@ -130,6 +130,8 @@ export interface SegmentsReviewProps {
   onExpertDraftChange: (value: string) => void;
   expertNote: ExpertNote | null;
   onSaveExpertNote: () => void;
+  /** Chế độ gọn khi hiển thị ở Điểm dừng 2 trên khung phải (không lặp tiêu đề và ô ghi chú chuyên gia). */
+  compact?: boolean;
 }
 
 export function SegmentsReview({
@@ -144,13 +146,15 @@ export function SegmentsReview({
   onExpertDraftChange,
   expertNote,
   onSaveExpertNote,
+  compact = false,
 }: SegmentsReviewProps) {
+  const idPrefix = useId();
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const allUnclear = rows !== null && rows.length > 0 && rows.every((r) => r.status === "unclear");
 
   return (
-    <div className="flex flex-col gap-2.5 border-t border-border pt-3">
-      <p className="text-caption font-semibold text-foreground">Nhóm khách áp dụng</p>
+    <div className={compact ? "flex flex-col gap-2" : "flex flex-col gap-2.5 border-t border-border pt-3"}>
+      {!compact && <p className="text-caption font-semibold text-foreground">Nhóm khách áp dụng</p>}
 
       {!rows && !isLoading && !error && (
         <div className="flex items-center justify-between gap-2 rounded-control border border-border bg-background px-2.5 py-2">
@@ -189,7 +193,7 @@ export function SegmentsReview({
               description={flags.map((f) => f.message).join(" ")}
             />
           )}
-          {allUnclear && (
+          {!compact && allUnclear && (
             <Notice
               tone="waiting"
               title="Mọi nhóm đều Chưa rõ"
@@ -200,7 +204,7 @@ export function SegmentsReview({
           <ul className="divide-y divide-border rounded-control border border-border bg-surface">
             {rows.map((row) => {
               const name = names.get(row.segment_id) ?? row.segment_id;
-              const selectId = `segment-status-${row.segment_id}`;
+              const selectId = `${idPrefix}-segment-status-${row.segment_id}`;
               return (
                 <li key={row.segment_id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
                   <label htmlFor={selectId} className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -227,28 +231,30 @@ export function SegmentsReview({
             })}
           </ul>
 
-          <div className="flex flex-col gap-1.5">
-            <Field
-              id="expert-input"
-              as="textarea"
-              label="Ghi chú thêm cho người viết (không bắt buộc)"
-              textareaProps={{
-                rows: 2,
-                value: expertDraft,
-                onChange: (e) => onExpertDraftChange(e.target.value),
-              }}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="secondary" onClick={onSaveExpertNote} disabled={!expertDraft.trim()}>
-                Lưu ghi chú
-              </Button>
-              {expertNote && (
-                <span className="text-caption text-muted-foreground">
-                  Đã lưu lúc {formatTime(expertNote.at)}
-                </span>
-              )}
+          {!compact && (
+            <div className="flex flex-col gap-1.5">
+              <Field
+                id="expert-input"
+                as="textarea"
+                label="Ghi chú thêm cho người viết (không bắt buộc)"
+                textareaProps={{
+                  rows: 2,
+                  value: expertDraft,
+                  onChange: (e) => onExpertDraftChange(e.target.value),
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="secondary" onClick={onSaveExpertNote} disabled={!expertDraft.trim()}>
+                  Lưu ghi chú
+                </Button>
+                {expertNote && (
+                  <span className="text-caption text-muted-foreground">
+                    Đã lưu lúc {formatTime(expertNote.at)}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

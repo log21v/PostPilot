@@ -1,0 +1,80 @@
+// MT-P1: unit test cho các hàm tính toán thuần của hộp sửa nổi khi bôi đen trong textarea.
+import { describe, expect, it } from "vitest";
+import {
+  DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  computePopoverPosition,
+  formatSelectionExcerpt,
+  isAnchorOutOfBounds,
+  isValidSelectionForPopover,
+} from "./useTextareaSelectionRect";
+
+describe("useTextareaSelectionRect — hàm tính toán thuần", () => {
+  it("isValidSelectionForPopover chỉ chấp nhận vùng chọn có ít nhất 2 ký tự không phải khoảng trắng", () => {
+    const sample = "Chào bạn, ưu đãi 20% cuối tuần.";
+    expect(isValidSelectionForPopover(sample, 0, 0)).toBe(false);
+    expect(isValidSelectionForPopover(sample, 4, 5)).toBe(false); // " "
+    expect(isValidSelectionForPopover(sample, 0, 1)).toBe(false); // "C"
+    expect(isValidSelectionForPopover(sample, 4, 7)).toBe(true); // " bạ" -> 2 ký tự
+    expect(isValidSelectionForPopover(sample, 10, 20)).toBe(true); // "ưu đãi 20%"
+    expect(isValidSelectionForPopover(sample, -1, 5)).toBe(false);
+    expect(isValidSelectionForPopover(sample, 5, 3)).toBe(false);
+    expect(isValidSelectionForPopover(sample, 0, sample.length + 1)).toBe(false);
+  });
+
+  it("formatSelectionExcerpt gom xuống dòng thành 1 dòng và cắt bằng dấu … khi quá dài", () => {
+    expect(formatSelectionExcerpt("Dòng một\n\n  dòng hai", 40)).toBe("Dòng một dòng hai");
+    const long = "Ưu đãi giảm 20% cho tất cả khách hàng đăng ký mới trong tháng này";
+    const cut = formatSelectionExcerpt(long, 24);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(24);
+  });
+
+  it("computePopoverPosition đặt hộp ngay dưới đoạn bôi đen khi đủ chỗ và kẹp ngang trong viewport", () => {
+    const pos = computePopoverPosition({
+      anchorRect: { top: 200, bottom: 224, left: 300, right: 420 },
+      viewport: { width: 1200, height: 800 },
+      popoverSize: { width: 320, height: 108 },
+    });
+    expect(pos.placement).toBe("below");
+    expect(pos.top).toBe(232); // 224 + 8
+    expect(pos.left).toBe(200); // center 360 - 160
+  });
+
+  it("computePopoverPosition tự lật lên trên khi phía dưới không đủ chỗ", () => {
+    const pos = computePopoverPosition({
+      anchorRect: { top: 690, bottom: 714, left: 300, right: 420 },
+      viewport: { width: 1200, height: 800 },
+      popoverSize: { width: 320, height: 108 },
+    });
+    expect(pos.placement).toBe("above");
+    expect(pos.top).toBe(574); // 690 - 8 - 108
+  });
+
+  it("computePopoverPosition kẹp lề trái/phải khi đoạn bôi đen sát mép màn hình", () => {
+    const leftEdge = computePopoverPosition({
+      anchorRect: { top: 200, bottom: 224, left: 10, right: 40 },
+      viewport: { width: 400, height: 800 },
+      popoverSize: { width: 320, height: 108 },
+    });
+    expect(leftEdge.left).toBe(12);
+
+    const rightEdge = computePopoverPosition({
+      anchorRect: { top: 200, bottom: 224, left: 360, right: 395 },
+      viewport: { width: 400, height: 800 },
+      popoverSize: { width: 320, height: 108 },
+    });
+    expect(rightEdge.left).toBe(68); // 400 - 12 - 320
+  });
+
+  it("isAnchorOutOfBounds phát hiện đoạn chọn đã cuộn ra ngoài khung", () => {
+    const bounds = { top: 0, bottom: 600, left: 0, right: 1000 };
+    expect(isAnchorOutOfBounds({ top: 100, bottom: 120, left: 50, right: 200 }, bounds)).toBe(false);
+    expect(isAnchorOutOfBounds({ top: -40, bottom: -5, left: 50, right: 200 }, bounds)).toBe(true);
+    expect(isAnchorOutOfBounds({ top: 610, bottom: 630, left: 50, right: 200 }, bounds)).toBe(true);
+  });
+
+  it("DEFAULT_SELECTION_REWRITE_INSTRUCTION rõ ràng và giữ nguyên ý/số liệu", () => {
+    expect(DEFAULT_SELECTION_REWRITE_INSTRUCTION).toContain("Viết lại");
+    expect(DEFAULT_SELECTION_REWRITE_INSTRUCTION).toContain("số liệu");
+  });
+});

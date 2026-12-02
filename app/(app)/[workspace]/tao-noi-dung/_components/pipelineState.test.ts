@@ -34,7 +34,7 @@ describe("MT-P1: thanh 9 giai đoạn", () => {
     }
   });
 
-  it("getActivePipelineProgress trả đúng N/9, trạng thái và câu giải thích cho đang chạy, tạm dừng, xong và lỗi", () => {
+  it("getActivePipelineProgress trả đúng N/9, trạng thái và câu giải thích cho đang chạy, tạm dừng 2 điểm dừng, xong và lỗi", () => {
     const runningStages = updateStage(createInitialStages(), "write_captions", { status: "running" });
     expect(getActivePipelineProgress(runningStages, "passed", "idle")).toMatchObject({
       title: "PostPilot đang xử lý",
@@ -44,12 +44,21 @@ describe("MT-P1: thanh 9 giai đoạn", () => {
       status: "running",
     });
 
-    let pausedStages = createInitialStages();
-    pausedStages = updateStage(pausedStages, "read_source", { status: "done" });
-    pausedStages = updateStage(pausedStages, "extract_facts", { status: "done" });
-    pausedStages = updateStage(pausedStages, "assess_segments", { status: "done" });
-    expect(getActivePipelineProgress(pausedStages, "paused", "idle")).toMatchObject({
-      stepNumber: 3,
+    // Điểm dừng 1: sau bước 2 (Tóm tắt ý chính)
+    let stop1Stages = createInitialStages();
+    stop1Stages = updateStage(stop1Stages, "read_source", { status: "done" });
+    stop1Stages = updateStage(stop1Stages, "extract_facts", { status: "done" });
+    expect(getActivePipelineProgress(stop1Stages, "paused", "idle", "topic_facts")).toMatchObject({
+      stepNumber: 2,
+      total: 9,
+      stageLabel: "Tóm tắt ý chính",
+      status: "paused",
+    });
+
+    // Điểm dừng 2: sau bước 4 (Xác định tệp khách hàng) — báo đúng bước 4/9 dù bước 3 RAG chạy cùng bước viết
+    const stop2Stages = updateStage(stop1Stages, "assess_segments", { status: "done" });
+    expect(getActivePipelineProgress(stop2Stages, "paused", "idle", "segments")).toMatchObject({
+      stepNumber: 4,
       total: 9,
       stageLabel: "Xác định tệp khách hàng",
       status: "paused",
@@ -108,13 +117,13 @@ describe("MT-P1: thanh 9 giai đoạn", () => {
   });
 });
 
-describe("MT-P1 (D46): Điểm dừng 1 (Kiểm tra nhanh)", () => {
-  it("dừng khi không trích được ý chính nào (facts.length === 0)", () => {
+describe("MT-P1 (D46): Điểm dừng 2 (Xác định tệp khách hàng)", () => {
+  it("dừng với lý do no_facts khi không trích được ý chính nào (facts.length === 0)", () => {
     const decision = evaluateQuickCheckStop([], [{ segment_id: "S1", status: "applies" }]);
     expect(decision).toEqual({ pause: true, reason: "no_facts", unclearSegmentIds: [] });
   });
 
-  it("dừng khi có ít nhất 1 tệp khách ở trạng thái unclear", () => {
+  it("dừng với lý do unclear_segments khi có ít nhất 1 tệp khách ở trạng thái unclear", () => {
     const decision = evaluateQuickCheckStop(
       [{ id: "F1" }, { id: "F2" }],
       [
@@ -129,7 +138,7 @@ describe("MT-P1 (D46): Điểm dừng 1 (Kiểm tra nhanh)", () => {
     });
   });
 
-  it("KHÔNG dừng khi đã có ý chính và không có tệp nào unclear", () => {
+  it("LUÔN dừng với lý do confirm_segments ngay cả khi không có tệp nào unclear", () => {
     const decision = evaluateQuickCheckStop(
       [{ id: "F1" }],
       [
@@ -139,7 +148,7 @@ describe("MT-P1 (D46): Điểm dừng 1 (Kiểm tra nhanh)", () => {
         { segment_id: "S4", status: "not_applicable" },
       ],
     );
-    expect(decision).toEqual({ pause: false, reason: null, unclearSegmentIds: [] });
+    expect(decision).toEqual({ pause: true, reason: "confirm_segments", unclearSegmentIds: [] });
   });
 });
 

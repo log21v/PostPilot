@@ -1,6 +1,6 @@
 "use client";
 // Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
@@ -39,6 +39,11 @@ import {
   sortFlagsBySeverity,
   type HighlightMark,
 } from "./flagHighlightLogic";
+import {
+  DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  formatSelectionExcerpt,
+  useTextareaSelectionRect,
+} from "./useTextareaSelectionRect";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -134,43 +139,64 @@ export interface DraftsReviewProps {
   onOpenSummary?: () => void;
 }
 
+function SparkleSendIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0"
+    >
+      <path d="M10 3l1.4 3.6L15 8l-3.6 1.4L10 13l-1.4-3.6L5 8l3.6-1.4L10 3Z" />
+      <path d="M15.5 13.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
+    </svg>
+  );
+}
+
 function AutoGrowTextarea({
+  textareaRef,
   value,
   onChange,
   ariaLabel,
   disabled = false,
-  onSelectionChange,
+  onSelectionGesture,
 }: {
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (next: string) => void;
   ariaLabel: string;
   disabled?: boolean;
-  onSelectionChange?: (start: number, end: number) => void;
+  onSelectionGesture?: (options?: { focusTrigger?: boolean }) => void;
 }) {
-  const ref = useRef<HTMLTextAreaElement | null>(null);
-
   useEffect(() => {
-    const el = ref.current;
+    const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
-  }, [value]);
-
-  function syncSelection() {
-    const el = ref.current;
-    if (!el || !onSelectionChange) return;
-    onSelectionChange(el.selectionStart ?? 0, el.selectionEnd ?? 0);
-  }
+  }, [value, textareaRef]);
 
   return (
     <textarea
-      ref={ref}
+      ref={textareaRef}
       value={value}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
-      onSelect={syncSelection}
-      onKeyUp={syncSelection}
-      onMouseUp={syncSelection}
+      onMouseUp={() => onSelectionGesture?.({ focusTrigger: true })}
+      onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
+      onKeyUp={(event) => {
+        if (event.key === "Escape") return;
+        const isSelectAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
+        const releasedShift = event.key === "Shift";
+        if (isSelectAll || releasedShift) {
+          onSelectionGesture?.({ focusTrigger: true });
+        } else {
+          onSelectionGesture?.({ focusTrigger: false });
+        }
+      }}
       aria-label={ariaLabel}
       rows={5}
       className="mt-2 w-full resize-none overflow-hidden rounded-control border border-primary bg-background px-3 py-2 text-body leading-relaxed text-foreground disabled:opacity-60 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -258,8 +284,8 @@ function DraftCard({
   const status = summarizeDraftStatus(review);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
-  const [selectionRange, setSelectionRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
   const [aiInstruction, setAiInstruction] = useState("");
+  const [popoverInstruction, setPopoverInstruction] = useState("");
   const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full" | "flag">(null);
   const [aiError, setAiError] = useState("");
   const [selectionPreview, setSelectionPreview] = useState<SelectionPreviewState | null>(null);
@@ -269,10 +295,29 @@ function DraftCard({
   );
   const [flashNumber, setFlashNumber] = useState<number | null>(null);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const selectionPopoverRef = useRef<HTMLDivElement | null>(null);
+  const popoverInputRef = useRef<HTMLInputElement | null>(null);
   const rawId = useId();
   const idPrefix = rawId.replace(/:/g, "");
   const warningsListId = `${idPrefix}-warnings`;
   const aiBusy = aiBusyMode !== null;
+
+  const selectionPopover = useTextareaSelectionRect({
+    textareaRef: editTextareaRef,
+    popoverRef: selectionPopoverRef,
+    value: editValue,
+    enabled: editing && Boolean(onAiEdit) && !selectionPreview,
+  });
+
+  // Autofocus ô nhập trong hộp nổi ngay sau khi selectionStart/End đã được lưu vào state.
+  useEffect(() => {
+    if (selectionPopover.openVersion === 0 || !selectionPopover.isOpen) return;
+    const frame = requestAnimationFrame(() => {
+      popoverInputRef.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectionPopover.openVersion, selectionPopover.isOpen]);
 
   useEffect(() => {
     return () => {
@@ -330,7 +375,8 @@ function DraftCard({
   function startEditing() {
     const formatted = formatDraftForEditing(draft);
     setEditValue(formatted);
-    setSelectionRange({ start: 0, end: 0 });
+    setPopoverInstruction("");
+    selectionPopover.close();
     setSelectionPreview(null);
     setFlagFixPreview(null);
     setAiError("");
@@ -342,6 +388,7 @@ function DraftCard({
 
   function handleDone() {
     if (aiBusy) return;
+    selectionPopover.close();
     setSelectionPreview(null);
     setAiError("");
     onSaveEdit?.(ref, editValue);
@@ -350,22 +397,22 @@ function DraftCard({
 
   function handleRevert() {
     if (aiBusy) return;
+    selectionPopover.close();
     setSelectionPreview(null);
     setFlagFixPreview(null);
     setAiError("");
     setAiInstruction("");
+    setPopoverInstruction("");
     onRevertEdit?.(ref);
     setEditing(false);
   }
 
-  const hasSelection =
-    selectionRange.end > selectionRange.start &&
-    editValue.slice(selectionRange.start, selectionRange.end).trim().length > 0;
-
   async function handleAiEditSelection() {
-    if (!onAiEdit || aiBusy || !hasSelection) return;
-    const selected = editValue.slice(selectionRange.start, selectionRange.end);
+    const activeSelection = selectionPopover.selection;
+    if (!onAiEdit || aiBusy || !activeSelection) return;
+    const selected = activeSelection.text;
     const parsed = parseEditedDraftContent(editValue);
+    const instruction = popoverInstruction.trim() || DEFAULT_SELECTION_REWRITE_INSTRUCTION;
     setAiError("");
     setSelectionPreview(null);
     setAiBusyMode("selection");
@@ -377,9 +424,9 @@ function DraftCard({
         currentText: parsed.text || editValue.trim(),
         currentHashtags: parsed.hashtags,
         selection: selected,
-        selectionStart: selectionRange.start,
-        selectionEnd: selectionRange.end,
-        instruction: aiInstruction.trim() || undefined,
+        selectionStart: activeSelection.start,
+        selectionEnd: activeSelection.end,
+        instruction,
       });
       if (!res.ok) {
         setAiError(res.error);
@@ -387,11 +434,13 @@ function DraftCard({
       }
       if (res.mode === "selection") {
         setSelectionPreview({
-          start: selectionRange.start,
-          end: selectionRange.end,
+          start: activeSelection.start,
+          end: activeSelection.end,
           oldText: selected,
           replacement: res.replacement,
         });
+        selectionPopover.close();
+        setPopoverInstruction("");
       }
     } catch {
       setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
@@ -403,6 +452,7 @@ function DraftCard({
   async function handleAiRewriteFull() {
     if (!onAiEdit || aiBusy) return;
     const parsed = parseEditedDraftContent(editValue);
+    selectionPopover.close();
     setAiError("");
     setSelectionPreview(null);
     setAiBusyMode("full");
@@ -423,7 +473,6 @@ function DraftCard({
         const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
         setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), nextFormatted));
         setEditValue(nextFormatted);
-        setSelectionRange({ start: 0, end: 0 });
       }
     } catch {
       setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
@@ -443,7 +492,7 @@ function DraftCard({
     setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), next));
     setEditValue(next);
     setSelectionPreview(null);
-    setSelectionRange({ start: 0, end: 0 });
+    selectionPopover.close();
   }
 
   function handleStepVersion(delta: -1 | 1) {
@@ -625,56 +674,117 @@ function DraftCard({
         {editing ? (
           <div className="flex flex-col gap-2">
             <AutoGrowTextarea
+              textareaRef={editTextareaRef}
               value={editValue}
               onChange={(next) => {
                 setEditValue(next);
                 setSelectionPreview(null);
               }}
               disabled={aiBusy}
-              onSelectionChange={(start, end) => setSelectionRange({ start, end })}
+              onSelectionGesture={(opts) => {
+                if (opts?.focusTrigger) setPopoverInstruction("");
+                selectionPopover.syncFromTextarea(opts);
+              }}
               ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
             />
 
-            {onAiEdit && (
-              <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
-                <input
-                  type="text"
-                  maxLength={300}
-                  disabled={aiBusy}
-                  value={aiInstruction}
-                  onChange={(event) => setAiInstruction(event.target.value)}
-                  placeholder="Yêu cầu ngắn cho AI (tùy chọn), ví dụ: ngắn hơn, thêm emoji…"
-                  aria-label="Yêu cầu ngắn cho AI"
-                  className="w-full rounded-control border border-input bg-surface px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                />
+            {onAiEdit &&
+              selectionPopover.isOpen &&
+              selectionPopover.selection &&
+              selectionPopover.position && (
+                <div
+                  ref={selectionPopoverRef}
+                  role="dialog"
+                  aria-label="AI sửa đoạn đã chọn"
+                  style={{
+                    top: selectionPopover.position.top,
+                    left: selectionPopover.position.left,
+                  }}
+                  className="fixed z-40 flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1.5 rounded-card border border-primary/40 bg-surface p-2.5 shadow-lg"
+                >
+                  <p
+                    className="truncate border-l-2 border-primary/50 pl-2 text-caption text-muted-foreground"
+                    title={selectionPopover.selection.text}
+                  >
+                    &ldquo;{formatSelectionExcerpt(selectionPopover.selection.text, 56)}&rdquo;
+                  </p>
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={aiBusy || !hasSelection}
-                      title={
-                        hasSelection
-                          ? "Nhờ AI sửa riêng đoạn bạn vừa bôi đen"
-                          : "Bôi đen một đoạn trong bài để AI sửa đoạn đó"
-                      }
-                      onClick={handleAiEditSelection}
-                      className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {aiBusyMode === "selection" ? "AI đang sửa…" : "AI sửa đoạn này"}
-                    </button>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={popoverInputRef}
+                      type="text"
+                      maxLength={300}
+                      disabled={aiBusy}
+                      value={popoverInstruction}
+                      onChange={(event) => setPopoverInstruction(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void handleAiEditSelection();
+                        } else if (event.key === "Escape") {
+                          event.preventDefault();
+                          selectionPopover.close();
+                        }
+                      }}
+                      placeholder="Mô tả việc cần sửa…"
+                      aria-label="Mô tả việc cần sửa"
+                      className="min-w-0 flex-1 rounded-control border border-input bg-background px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    />
                     <button
                       type="button"
                       disabled={aiBusy}
-                      onClick={handleAiRewriteFull}
-                      className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      title="AI sửa đoạn này"
+                      aria-label="AI sửa đoạn này"
+                      onClick={() => void handleAiEditSelection()}
+                      className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-control bg-primary text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
-                      {aiBusyMode === "full" ? "AI đang sửa…" : "AI viết lại cả bài"}
+                      <SparkleSendIcon />
                     </button>
                   </div>
 
+                  {aiBusyMode === "selection" && (
+                    <p role="status" className="text-caption font-medium text-primary">
+                      AI đang sửa…
+                    </p>
+                  )}
+                </div>
+              )}
+
+            {onAiEdit && (
+              <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={300}
+                    disabled={aiBusy}
+                    value={aiInstruction}
+                    onChange={(event) => setAiInstruction(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        void handleAiRewriteFull();
+                      }
+                    }}
+                    placeholder="Yêu cầu cho AI (tùy chọn)"
+                    aria-label="Yêu cầu cho AI"
+                    className="min-w-[11rem] flex-1 rounded-control border border-input bg-surface px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={handleAiRewriteFull}
+                    className="inline-flex min-h-[2rem] shrink-0 cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {aiBusyMode === "full"
+                      ? "AI đang sửa…"
+                      : aiInstruction.trim().length > 0
+                        ? "AI sửa theo yêu cầu"
+                        : "AI viết lại cả bài"}
+                  </button>
+
                   {versionHistory.versions.length > 1 && (
-                    <div className="inline-flex items-center gap-1 text-caption text-muted-foreground">
+                    <div className="ml-auto inline-flex shrink-0 items-center gap-1 text-caption text-muted-foreground">
                       <button
                         type="button"
                         disabled={aiBusy || versionHistory.index === 0}

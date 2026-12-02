@@ -143,6 +143,10 @@ export interface FactsReviewProps {
   onManualDraftChange: (value: string) => void;
   showManual: boolean;
   onShowManual: () => void;
+  /** Tiêu đề khối khi nhúng trực tiếp ở Điểm dừng 1 (ví dụ "Ý chính sẽ đưa vào bài"). */
+  heading?: string;
+  /** Ẩn nút "Tự soạn tay" khi dùng dạng checklist gọn trong thẻ Điểm dừng 1. */
+  hideManualLink?: boolean;
 }
 
 export function FactsReview({
@@ -157,24 +161,39 @@ export function FactsReview({
   onManualDraftChange,
   showManual,
   onShowManual,
+  heading,
+  hideManualLink = false,
 }: FactsReviewProps) {
   const flagsById = new Map<string, FactFlag[]>();
   for (const f of flags) flagsById.set(f.fact_id, [...(flagsById.get(f.fact_id) ?? []), f]);
 
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-caption font-semibold text-foreground">
-          {facts ? `Đã chọn ${selected.size}/${facts.length} ý` : "Ý chính từ bài gốc"}
-        </p>
-        {!showManual && (
-          <button
-            type="button"
-            onClick={onShowManual}
-            className="cursor-pointer text-caption font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Tự soạn tay
-          </button>
+        {heading ? (
+          <>
+            <h3 className="text-body font-semibold text-foreground">{heading}</h3>
+            {facts && (
+              <span className="shrink-0 text-caption font-semibold tabular-nums text-muted-foreground">
+                Đã chọn {selected.size}/{facts.length} ý
+              </span>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="text-caption font-semibold text-foreground">
+              {facts ? `Đã chọn ${selected.size}/${facts.length} ý` : "Ý chính từ bài gốc"}
+            </p>
+            {!showManual && !hideManualLink && (
+              <button
+                type="button"
+                onClick={onShowManual}
+                className="cursor-pointer text-caption font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Tự soạn tay
+              </button>
+            )}
+          </>
         )}
       </div>
 

@@ -1,6 +1,7 @@
 "use client";
 // MT-P1: Điểm dừng 1 — Chọn chủ đề đăng bài ngay sau bước Tóm tắt ý chính (bước 2).
 // Mỗi phương án mang kèm nhãn chế độ ("Tin cập nhật" hoặc "Quảng bá"); ô tự nhập nhiều dòng tối đa 1.000 ký tự.
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui";
 import {
   TOPIC_MAX_LENGTH,
@@ -19,6 +20,8 @@ export interface TopicChoiceProps {
   onContinue: () => void;
   continueDisabled: boolean;
   continueLabel?: string;
+  continueErrorHint?: string;
+  factsSlot?: ReactNode;
   busy?: boolean;
 }
 
@@ -31,6 +34,8 @@ export function TopicChoice({
   onContinue,
   continueDisabled,
   continueLabel = "Tiếp tục viết bài",
+  continueErrorHint,
+  factsSlot,
   busy = false,
 }: TopicChoiceProps) {
   const visibleOptions = options.slice(0, 3);
@@ -161,6 +166,14 @@ export function TopicChoice({
             {customTopic.length}/{TOPIC_MAX_LENGTH}
           </p>
         </div>
+      )}
+
+      {factsSlot && <div className="border-t border-border pt-3">{factsSlot}</div>}
+
+      {continueErrorHint && (
+        <p role="status" className="text-caption font-medium text-state-action">
+          {continueErrorHint}
+        </p>
       )}
 
       <Button variant="primary" fullWidth onClick={onContinue} disabled={continueDisabled}>

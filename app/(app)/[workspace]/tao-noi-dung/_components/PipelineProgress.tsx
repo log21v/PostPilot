@@ -6,15 +6,18 @@ import { useId, useState } from "react";
 import {
   getActivePipelineProgress,
   getVisiblePipelineStages,
+  type PipelinePausePoint,
   type PipelineStage,
 } from "./pipelineState";
 
 export interface PipelineProgressProps {
   stages: readonly PipelineStage[];
-  /** Trạng thái điểm dừng 1 (Kiểm tra nhanh): paused = đang dừng chờ người xem, passed = đã tự động qua hoặc đã xác nhận. */
+  /** Trạng thái điểm dừng: paused = đang dừng chờ người xem, passed = đã xác nhận qua điểm dừng. */
   quickCheckState: "idle" | "paused" | "passed";
+  /** Đang tạm dừng ở điểm dừng nào: sau bước 2 (chọn chủ đề + ý chính) hay sau bước 4 (xem nhóm khách). */
+  pausePoint?: PipelinePausePoint;
   quickCheckNote?: string;
-  /** Trạng thái điểm dừng 2 (Xem lại bản nháp). */
+  /** Trạng thái xem lại bản nháp (bước 9). */
   draftReviewState: "idle" | "ready";
   /** T20: Chuỗi thời gian gọi Gemini đã định dạng, hiển thị nhỏ trong phần mở rộng. */
   timingsText?: string;
@@ -201,6 +204,7 @@ function StageStatusGlyph({ status }: { status: PipelineStage["status"] }) {
 export function PipelineProgress({
   stages,
   quickCheckState,
+  pausePoint = "none",
   quickCheckNote,
   draftReviewState,
   timingsText,
@@ -209,12 +213,18 @@ export function PipelineProgress({
     null,
   );
 
-  const progress = getActivePipelineProgress(stages, quickCheckState, draftReviewState);
+  const progress = getActivePipelineProgress(stages, quickCheckState, draftReviewState, pausePoint);
   const visibleStages = getVisiblePipelineStages(stages);
   const isDone = progress.status === "done";
   const isExpanded =
     toggleOverride && toggleOverride.forDone === isDone ? toggleOverride.open : !isDone;
   const hasExplicitPausedStage = visibleStages.some((s) => s.status === "paused");
+  const pausedStepLabel =
+    pausePoint === "segments" ? "Tạm dừng: xem nhóm khách" : "Tạm dừng: chọn chủ đề";
+  const pausedStepFallbackNote =
+    pausePoint === "segments"
+      ? "PostPilot tạm dừng để bạn kiểm tra nhóm khách áp dụng ở khung bên phải trước khi viết bài."
+      : "PostPilot tạm dừng để bạn chọn chủ đề và ý chính ở khung bên phải trước khi viết tiếp.";
 
   const headline =
     progress.status === "running"
@@ -327,14 +337,11 @@ export function PipelineProgress({
               <li className="flex items-center gap-1.5 py-0.5 text-caption">
                 <StageStatusGlyph status="paused" />
                 <span className="min-w-0 truncate font-semibold text-state-waiting">
-                  Tạm dừng: chọn chủ đề
+                  {pausedStepLabel}
                 </span>
                 <StageInfoButton
-                  label="Tạm dừng: chọn chủ đề"
-                  description={
-                    quickCheckNote ||
-                    "PostPilot tạm dừng để bạn chọn chủ đề đăng bài ở khung bên phải trước khi viết tiếp."
-                  }
+                  label={pausedStepLabel}
+                  description={quickCheckNote || pausedStepFallbackNote}
                 />
               </li>
             )}

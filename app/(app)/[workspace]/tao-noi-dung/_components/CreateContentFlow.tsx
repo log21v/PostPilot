@@ -62,6 +62,7 @@ import {
   evaluateQuickCheckStop,
   summarizeReviewStages,
   updateStage,
+  type PipelinePausePoint,
   type PipelineStage,
   type PipelineStageId,
 } from "./pipelineState";
@@ -153,10 +154,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
   const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
 
-  // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng.
+  // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng (sau bước 2: chủ đề + ý chính; sau bước 4: nhóm khách).
   const [hasStarted, setHasStarted] = useState<boolean>(false);
   const [stages, setStages] = useState<PipelineStage[]>(createInitialStages);
   const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">("idle");
+  const [pausePoint, setPausePoint] = useState<PipelinePausePoint>("none");
   const [quickCheckNote, setQuickCheckNote] = useState<string>("");
   const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
   const [showSummaryDrawer, setShowSummaryDrawer] = useState<boolean>(false);
@@ -232,7 +234,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       rightPaneRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
-  }, [quickCheckState, fetchError, drafts]);
+  }, [quickCheckState, pausePoint, fetchError, drafts]);
 
   function setStage(id: PipelineStageId, patch: Partial<Pick<PipelineStage, "status" | "summary">>) {
     setStages((prev) => updateStage(prev, id, patch));
@@ -271,6 +273,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
+    setPausePoint("none");
     setQuickCheckNote("");
     setDraftReviewState("idle");
     setShowSummaryDrawer(false);
@@ -494,15 +497,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     if (extractRes.facts.length === 0) {
       setQuickCheckState("paused");
+      setPausePoint("topic_facts");
       setQuickCheckNote("Không rút được ý chính nào từ bài gốc. Hãy kiểm tra lại nguồn hoặc tự soạn tay.");
       setShowSummaryDrawer(true);
       setStage("assess_segments", { status: "paused", summary: "Chờ có ít nhất 1 ý chính để phân nhóm khách." });
       return;
     }
 
-    // Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở đầu khung phải ngay sau bước 2 (Tóm tắt ý chính).
+    // Điểm dừng 1 (Chọn chủ đề + ý chính): hiện ở đầu khung phải ngay sau bước 2 (Tóm tắt ý chính).
     setQuickCheckState("paused");
-    setQuickCheckNote('Chọn chủ đề ở khung bên phải rồi bấm "Tiếp tục viết bài".');
+    setPausePoint("topic_facts");
+    setQuickCheckNote('Chọn chủ đề và ý chính ở khung bên phải rồi bấm "Tiếp tục viết bài".');
     setShowSummaryDrawer(false);
   }
 
@@ -566,7 +571,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
   }
 
-  async function handleContinueWriteFromQuickCheck() {
+  async function handleContinueFromTopicAndFacts() {
     if (!source || !facts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
     if (chosen.length === 0) return;
@@ -578,64 +583,89 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setActiveMode(chosenMode);
     setIsPipelineBusy(true);
     setQuickCheckState("passed");
+    setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
     try {
-      let resolvedSegments = segmentRows;
+      setAssessError(null);
+      setIsAssessing(true);
+      setStage("retrieve_rag", {
+        status: "pending",
+        summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
+      });
+      setStage("assess_segments", {
+        status: "running",
+        summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…",
+      });
 
-      if (resolvedSegments === null) {
-        setAssessError(null);
-        setIsAssessing(true);
-        setStage("retrieve_rag", {
-          status: "pending",
-          summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
-        });
-        setStage("assess_segments", {
-          status: "running",
-          summary: "Đang đánh giá mức áp dụng cho từng nhóm khách…",
-        });
+      const assessRes = await assessSegmentsAction({
+        workspace,
+        facts: chosen,
+        source: { title: source.title, url: source.url },
+      });
 
-        const assessRes = await assessSegmentsAction({
-          workspace,
-          facts: chosen,
-          source: { title: source.title, url: source.url },
-        });
+      if (run !== pipelineRun.current) return;
+      setIsAssessing(false);
+      recordTimings("step2", assessRes.timings);
 
-        if (run !== pipelineRun.current) return;
-        setIsAssessing(false);
-        recordTimings("step2", assessRes.timings);
-
-        if (!assessRes.ok) {
-          setAssessError(assessRes);
-          setStage("assess_segments", { status: "error", summary: assessRes.error });
-          setShowSummaryDrawer(true);
-          return;
-        }
-
-        resolvedSegments = assessRes.segments;
-        setSegmentRows(assessRes.segments);
-        setSegmentFlags(assessRes.flags);
-        setUsedModel(assessRes.model);
-        const decision = evaluateQuickCheckStop(chosen, assessRes.segments);
-        setStage("assess_segments", {
-          status: "done",
-          summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
-        });
+      if (!assessRes.ok) {
+        setAssessError(assessRes);
+        setStage("assess_segments", { status: "error", summary: assessRes.error });
+        setShowSummaryDrawer(true);
+        return;
       }
 
+      setSegmentRows(assessRes.segments);
+      setSegmentFlags(assessRes.flags);
+      setUsedModel(assessRes.model);
+      const decision = evaluateQuickCheckStop(chosen, assessRes.segments);
+      setStage("assess_segments", {
+        status: "done",
+        summary: `Đã đánh giá ${assessRes.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
+      });
+
+      // Điểm dừng 2 (Xác định tệp khách hàng): luôn dừng sau bước 4 trước khi viết bài.
+      if (decision.pause) {
+        setQuickCheckState("paused");
+        setPausePoint("segments");
+        setQuickCheckNote(
+          decision.unclearSegmentIds.length > 0
+            ? `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Xem lại ở khung bên phải rồi bấm "Tiếp tục viết bài".`
+            : 'Xem lại danh sách nhóm khách ở khung bên phải rồi bấm "Tiếp tục viết bài".',
+        );
+      }
+    } finally {
+      if (run === pipelineRun.current) {
+        setIsAssessing(false);
+        setIsPipelineBusy(false);
+      }
+    }
+  }
+
+  async function handleContinueFromSegments() {
+    if (!source || !facts || !segmentRows) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    if (chosen.length === 0) return;
+
+    const run = ++pipelineRun.current;
+    setIsPipelineBusy(true);
+    setQuickCheckState("passed");
+    setPausePoint("none");
+    setQuickCheckNote("");
+    setShowSummaryDrawer(false);
+    try {
       await runWriteAndReview(
         run,
         source,
         chosen,
-        resolvedSegments,
+        segmentRows,
         sourceId,
-        chosenMode,
+        activeMode,
         expertNote?.text,
-        chosenTopic,
+        activeTopic,
       );
     } finally {
       if (run === pipelineRun.current) {
-        setIsAssessing(false);
         setIsPipelineBusy(false);
       }
     }
@@ -672,6 +702,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         status: "done",
         summary: `Đã đánh giá ${res.segments.length} nhóm khách (${decision.unclearSegmentIds.length} nhóm Chưa rõ).`,
       });
+      if (!drafts && decision.pause) {
+        setQuickCheckState("paused");
+        setPausePoint("segments");
+        setQuickCheckNote(
+          decision.unclearSegmentIds.length > 0
+            ? `Có ${decision.unclearSegmentIds.length} nhóm khách ở trạng thái Chưa rõ. Xem lại ở khung bên phải rồi bấm "Tiếp tục viết bài".`
+            : 'Xem lại danh sách nhóm khách ở khung bên phải rồi bấm "Tiếp tục viết bài".',
+        );
+        setShowSummaryDrawer(false);
+      }
     } finally {
       if (run === pipelineRun.current) {
         setIsAssessing(false);
@@ -920,11 +960,24 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   const selectedChannelList = getSelectedChannelKeys(channels);
-  const canContinueQuickCheck = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
-  const isChoosingTopic = quickCheckState === "paused" && !!facts && facts.length > 0;
-  const showTopicChoice = isChoosingTopic;
-  const showTopicSummary = quickCheckState === "passed" && !!facts && facts.length > 0;
+  const canContinueTopicFacts = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
+  const canContinueSegments =
+    !!source && !!facts && !!segmentRows && selectedFacts.size > 0 && !isPipelineBusy;
+  const showTopicChoice =
+    quickCheckState === "paused" && pausePoint === "topic_facts" && !!facts && facts.length > 0;
+  const showSegmentsChoice =
+    quickCheckState === "paused" &&
+    pausePoint === "segments" &&
+    !!facts &&
+    facts.length > 0 &&
+    !!segmentRows;
+  const showTopicSummary =
+    !showTopicChoice &&
+    !!facts &&
+    facts.length > 0 &&
+    (quickCheckState === "passed" || pausePoint === "segments");
   const hasSummarySection = !!facts || !!extractError || !!assessError;
+  const unclearSegmentCount = (segmentRows ?? []).filter((r) => r.status === "unclear").length;
 
   const effectiveDrafts = drafts ? applyDraftEdits(drafts, draftEdits) : null;
   const editedRefs = new Set(
@@ -955,6 +1008,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     hasStarted &&
     !hasDrafts &&
     !showTopicChoice &&
+    !showSegmentsChoice &&
     !fetchError &&
     !extractError &&
     !writeError &&
@@ -1027,8 +1081,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Button
-              variant={showTopicChoice || hasDrafts ? "secondary" : "primary"}
-              onClick={factsDirtyAfterDrafts && hasDrafts ? handleContinueWriteFromQuickCheck : handleStartWrite}
+              variant={showTopicChoice || showSegmentsChoice || hasDrafts ? "secondary" : "primary"}
+              onClick={
+                factsDirtyAfterDrafts && hasDrafts && segmentRows
+                  ? handleContinueFromSegments
+                  : handleStartWrite
+              }
               disabled={
                 isPipelineBusy ||
                 !sourceText.trim() ||
@@ -1056,6 +1114,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           <PipelineProgress
             stages={stages}
             quickCheckState={quickCheckState}
+            pausePoint={pausePoint}
             quickCheckNote={quickCheckNote}
             draftReviewState={draftReviewState}
             timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
@@ -1117,7 +1176,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             </div>
           )}
 
-          {/* Điểm dừng 1 (Chọn chủ đề đăng bài): hiện ở đầu khung phải */}
+          {/* Điểm dừng 1 (Chọn chủ đề + ý chính): hiện ở đầu khung phải sau bước 2 */}
           {showTopicChoice && (
             <TopicChoice
               options={topicOptions}
@@ -1125,15 +1184,37 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               customTopic={customTopic}
               onSelect={setTopicSelection}
               onCustomTopicChange={setCustomTopic}
-              onContinue={handleContinueWriteFromQuickCheck}
-              continueDisabled={!canContinueQuickCheck}
+              onContinue={handleContinueFromTopicAndFacts}
+              continueDisabled={!canContinueTopicFacts}
               continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
+              continueErrorHint={
+                selectedFacts.size === 0
+                  ? "Chọn ít nhất 1 ý chính để tiếp tục viết bài."
+                  : undefined
+              }
+              factsSlot={
+                <FactsReview
+                  heading="Ý chính sẽ đưa vào bài"
+                  hideManualLink
+                  facts={facts}
+                  flags={factFlags}
+                  selected={selectedFacts}
+                  onToggle={handleToggleFact}
+                  isLoading={isExtracting}
+                  error={extractError}
+                  onRetry={handleStartWrite}
+                  manualDraft={manualDraft}
+                  onManualDraftChange={setManualDraft}
+                  showManual={false}
+                  onShowManual={() => setShowManual(true)}
+                />
+              }
               busy={isPipelineBusy}
             />
           )}
 
-          {/* Sau khi đã chọn chủ đề và chạy tiếp: thu gọn thành 1–2 dòng tóm tắt */}
-          {showTopicSummary && (
+          {/* Sau khi đã qua điểm dừng 1: thu gọn thành các dòng tóm tắt */}
+          {showTopicSummary && facts && (
             <div className="flex flex-col gap-1 rounded-control border border-border bg-surface px-3 py-2 text-caption">
               <p
                 className="line-clamp-2 text-foreground"
@@ -1143,13 +1224,61 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 <span>{activeTopic ? truncateReportTopic(activeTopic, 110) : "Toàn bộ ý chính"}</span>
                 <span className="text-muted-foreground"> · {getTopicModeLabel(activeMode)}</span>
               </p>
-              {segmentSummary && (
+              <p className="text-muted-foreground">
+                <span className="font-semibold text-foreground">Ý chính: </span>
+                <span className="tabular-nums">
+                  {selectedFacts.size}/{facts.length} ý
+                </span>
+              </p>
+              {!showSegmentsChoice && segmentSummary && (
                 <p className="truncate text-muted-foreground" title={segmentSummary.full}>
                   <span className="font-semibold text-foreground">Nhóm khách: </span>
                   <span>{segmentSummary.short}</span>
                 </p>
               )}
             </div>
+          )}
+
+          {/* Điểm dừng 2 (Xác định tệp khách hàng): luôn dừng sau bước 4 trước khi viết bài */}
+          {showSegmentsChoice && (
+            <section
+              aria-label="Xác nhận nhóm khách áp dụng"
+              className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5"
+            >
+              <h2 className="text-section font-semibold text-foreground">
+                Bài này dành cho nhóm khách nào?
+              </h2>
+
+              <SegmentsReview
+                compact
+                rows={segmentRows}
+                flags={segmentFlags}
+                isLoading={isAssessing}
+                error={assessError}
+                canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                onAssess={handleRetryAssess}
+                onChangeStatus={handleChangeSegmentStatus}
+                expertDraft={expertDraft}
+                onExpertDraftChange={setExpertDraft}
+                expertNote={expertNote}
+                onSaveExpertNote={handleSaveExpertNote}
+              />
+
+              {unclearSegmentCount > 0 && (
+                <p className="text-caption text-muted-foreground">
+                  Bạn có thể đổi trạng thái hoặc cứ tiếp tục, người duyệt sẽ xem lại.
+                </p>
+              )}
+
+              <Button
+                variant="primary"
+                fullWidth
+                onClick={handleContinueFromSegments}
+                disabled={!canContinueSegments}
+              >
+                Tiếp tục viết bài
+              </Button>
+            </section>
           )}
 
           {/* Khối chờ có animation nhẹ (hiện trước điểm dừng và sau điểm dừng tới khi có bản nháp) */}
@@ -1184,7 +1313,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               matrix={matrix}
               isWriting={isWriting}
               writeError={writeError}
-              onRetryWrite={handleContinueWriteFromQuickCheck}
+              onRetryWrite={handleContinueFromSegments}
               reviews={effectiveReviews}
               isChecking={isChecking}
               reviewError={reviewError}

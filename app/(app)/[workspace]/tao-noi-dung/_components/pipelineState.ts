@@ -17,6 +17,9 @@ export type PipelineStageId =
 
 export type PipelineStageStatus = "pending" | "running" | "done" | "paused" | "error";
 
+/** Hai điểm dừng chủ động trong luồng: sau bước 2 (chọn chủ đề + ý chính) và sau bước 4 (xem nhóm khách). */
+export type PipelinePausePoint = "none" | "topic_facts" | "segments";
+
 export interface PipelineStage {
   id: PipelineStageId;
   order: number;
@@ -106,6 +109,7 @@ export function getActivePipelineProgress(
   stages: readonly PipelineStage[],
   quickCheckState: "idle" | "paused" | "passed",
   draftReviewState: "idle" | "ready",
+  pausePoint: PipelinePausePoint = "none",
 ): ActivePipelineProgress {
   const total = stages.length;
   const fallbackStage = stages[0] ?? {
@@ -143,16 +147,23 @@ export function getActivePipelineProgress(
 
   const doneCount = stages.filter((s) => s.status === "done").length;
   if (quickCheckState === "paused") {
-    const pausedStage =
-      stages.find((s) => s.status === "paused") ??
-      stages.find((s) => s.id === "assess_segments") ??
+    const explicitPaused = stages.find((s) => s.status === "paused");
+    const targetStage =
+      explicitPaused ??
+      (pausePoint === "topic_facts"
+        ? stages.find((s) => s.id === "extract_facts")
+        : stages.find((s) => s.id === "assess_segments")) ??
       fallbackStage;
+    const stepNumber =
+      pausePoint === "segments"
+        ? Math.max(doneCount, targetStage.order)
+        : Math.max(1, doneCount);
     return {
       title: "PostPilot tạm dừng để bạn kiểm tra",
-      stepNumber: Math.max(1, doneCount),
+      stepNumber,
       total,
-      stageLabel: pausedStage.label,
-      stageDescription: pausedStage.description,
+      stageLabel: targetStage.label,
+      stageDescription: targetStage.description,
       status: "paused",
     };
   }
@@ -219,7 +230,7 @@ export function updateStage(
   return stages.map((stage) => (stage.id === id ? { ...stage, ...patch } : stage));
 }
 
-export type QuickCheckPauseReason = "no_facts" | "unclear_segments" | null;
+export type QuickCheckPauseReason = "no_facts" | "unclear_segments" | "confirm_segments" | null;
 
 export interface QuickCheckDecision {
   pause: boolean;
@@ -228,9 +239,9 @@ export interface QuickCheckDecision {
 }
 
 /**
- * D46 — Điểm dừng 1 (Kiểm tra nhanh):
- * Chỉ dừng khi không trích được ý nào (facts.length === 0) hoặc có ít nhất một tệp khách ở trạng thái "unclear".
- * Các trường hợp khác đi thẳng sang viết bài và kiểm tra.
+ * D46 — Điểm dừng 2 (Xác định tệp khách hàng, sau bước 4):
+ * Luôn dừng để người dùng xem lại/chỉnh trạng thái nhóm khách trước khi viết bài
+ * (kể cả khi không có nhóm "unclear"). Vẫn phân biệt lý do để hiện lời nhắc phù hợp.
  */
 export function evaluateQuickCheckStop(
   facts: readonly Pick<Fact, "id">[],
@@ -243,7 +254,7 @@ export function evaluateQuickCheckStop(
   if (unclearSegmentIds.length > 0) {
     return { pause: true, reason: "unclear_segments", unclearSegmentIds };
   }
-  return { pause: false, reason: null, unclearSegmentIds: [] };
+  return { pause: true, reason: "confirm_segments", unclearSegmentIds: [] };
 }
 
 export interface ReviewStageSummaries {
