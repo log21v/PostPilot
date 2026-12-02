@@ -13,7 +13,7 @@ import { B2_CASES, NST_BRIEF } from "@/lib/checks/fixtures/b2_nst";
 import { reviewDrafts, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { ECOMDY_DEMO_BRAND, NST_DEMO_BRAND } from "@/lib/pipeline/brand";
 import type { Fact } from "@/lib/pipeline/extractFacts";
-import type { GeminiUsage } from "@/lib/pipeline/gemini";
+import { reviewModels, type GeminiUsage } from "@/lib/pipeline/gemini";
 import { STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 
 const RUNS = 3;
@@ -128,7 +128,8 @@ async function main() {
       {
         note: "Kết quả T14: đầu ra THẬT của Gemini bước 4 trên fixture A5, B2, 3 lần. Không sửa tay.",
         run_date: new Date().toISOString(),
-        model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
+        // MT-P2: bước 4 dùng model rà soát (dự phòng Flash khi 503/429); chi phí ở trên vẫn tính theo giá Flash.
+        model: reviewModels().primary,
         thinking_level: STEP3_THINKING_LEVEL ?? "default",
         runs,
       },
