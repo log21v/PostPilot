@@ -8,6 +8,7 @@ import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
 import type { StepError } from "@/lib/pipeline/errors";
 import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/timing";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
@@ -16,11 +17,13 @@ import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
 import {
+  aiEditDraftAction,
   assessSegmentsAction,
   extractFactsAction,
   fetchSourceAction,
   generateVariantsAction,
   reviewDraftsAction,
+  type AiEditDraftActionResult,
   type KnowledgeReference,
 } from "../actions";
 import { ChannelListBox } from "./ChannelListBox";
@@ -31,17 +34,27 @@ import {
   type ChannelKey,
   type ChannelSelection,
 } from "./channelListBoxLogic";
-import { DraftsReview } from "./DraftsReview";
+import { DraftsReview, type AiEditRequestPayload } from "./DraftsReview";
 import {
   applyClientRechecks,
   applyDraftEdits,
   draftRefOf,
+  formatDraftForEditing,
   isDraftManuallyEdited,
   revertDraftEdit,
   setDraftEdit,
 } from "./draftEditLogic";
 import { truncateReportTopic } from "./draftSummary";
 import { FactsReview } from "./FactsReview";
+import {
+  applyFlagStatesToReviews,
+  collectAllDismissedFlags,
+  countDismissedFlags,
+  markFlagDismissed,
+  markFlagResolved,
+  restoreDismissedFlags,
+  type DraftFlagState,
+} from "./flagActionsLogic";
 import { PipelineProgress } from "./PipelineProgress";
 import { PipelineWaiting } from "./PipelineWaiting";
 import {
@@ -192,9 +205,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
+  const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>({});
+  const [dirtyRecheckRefs, setDirtyRecheckRefs] = useState<Set<string>>(() => new Set());
   const [factsDirtyAfterDrafts, setFactsDirtyAfterDrafts] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
   const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
+  const [submittedDismissedCount, setSubmittedDismissedCount] = useState<number>(0);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
@@ -246,9 +262,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviewModel("");
     setReviewUsedFallback(false);
     setDraftEdits({});
+    setFlagStatesByRef({});
+    setDirtyRecheckRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
+    setSubmittedDismissedCount(0);
     setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
@@ -346,9 +365,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftSaveWarning(null);
     setDraftReviewState("idle");
     setDraftEdits({});
+    setFlagStatesByRef({});
+    setDirtyRecheckRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
+    setSubmittedDismissedCount(0);
 
     setIsWriting(true);
     setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
@@ -683,19 +705,191 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
   }
 
+  async function runSingleDraftRecheck(ref: string, editedDraft: VariantDraft) {
+    if (!source || !facts || !drafts) return;
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const run = ++pipelineRun.current;
+    const idx = drafts.findIndex((d) => draftRefOf(d) === ref);
+    const variantId = idx >= 0 ? savedVariantIds.current?.[idx] : undefined;
+
+    setReviewError(null);
+    setIsChecking(true);
+    setIsPipelineBusy(true);
+    setDraftReviewState("idle");
+    // Giữ nguyên bước 1–5 "done"; chạy lại bước 6–9 cho bản vừa sửa.
+    setStage("optimize_brand", { status: "running", summary: "Đang rà lại giọng văn cho bản vừa sửa…" });
+    setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
+    setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
+    setStage("deliver_drafts", { status: "pending", summary: "" });
+
+    try {
+      const res = await reviewDraftsAction({
+        workspace,
+        mode: activeMode,
+        facts: chosen,
+        source: {
+          title: source.title,
+          publisher: source.publisher,
+          published_date: source.published_date,
+          url: source.url,
+        },
+        sourceText: source.text,
+        variants: [editedDraft],
+        variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
+        ...(variantId ? { variantIds: [variantId] } : {}),
+        userEdited: true,
+      });
+
+      if (run !== pipelineRun.current) return;
+      recordTimings("step4", res.timings);
+
+      if (!res.ok) {
+        setReviewError(res);
+        setStage("optimize_brand", { status: "error", summary: res.error });
+        setStage("check_platform", { status: "error", summary: res.error });
+        setStage("check_sensitive", { status: "error", summary: res.error });
+        return;
+      }
+
+      const fresh = res.reviews.find((r) => r.ref === ref) ?? res.reviews[0];
+      const mergedReviews = reviews
+        ? reviews.map((r) => (r.ref === ref && fresh ? fresh : r))
+        : res.reviews;
+      setReviews(mergedReviews);
+      setReviewModel(res.model);
+      setReviewUsedFallback(res.usedFallback);
+      if (res.saveWarning) setDraftSaveWarning(res.saveWarning);
+
+      setFlagStatesByRef((prev) => {
+        if (!(ref in prev)) return prev;
+        const next = { ...prev };
+        delete next[ref];
+        return next;
+      });
+      setDirtyRecheckRefs((prev) => {
+        if (!prev.has(ref)) return prev;
+        const next = new Set(prev);
+        next.delete(ref);
+        return next;
+      });
+
+      const summaries = summarizeReviewStages(mergedReviews);
+      setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
+      setStage("check_platform", { status: "done", summary: summaries.platformSummary });
+      setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
+      setStage("deliver_drafts", {
+        status: "done",
+        summary: "Đã kiểm tra lại bản nháp sau khi chỉnh sửa.",
+      });
+      setDraftReviewState("ready");
+    } finally {
+      if (run === pipelineRun.current) {
+        setIsChecking(false);
+        setIsPipelineBusy(false);
+      }
+    }
+  }
+
+  async function handleAiEdit(req: AiEditRequestPayload): Promise<AiEditDraftActionResult> {
+    if (!source || !facts) {
+      return { ok: false, retryable: false, error: "Chưa có dữ liệu bài gốc để AI sửa." };
+    }
+    const chosen = facts.filter((f) => selectedFacts.has(f.id));
+    const res = await aiEditDraftAction({
+      workspace,
+      mode: req.mode,
+      channel: req.draft.channel,
+      segmentId: req.draft.segment_id,
+      contentMode: activeMode,
+      currentText: req.currentText,
+      currentHashtags: req.currentHashtags,
+      ...(req.mode === "selection"
+        ? {
+            selection: req.selection,
+            selectionStart: req.selectionStart,
+            selectionEnd: req.selectionEnd,
+          }
+        : {}),
+      ...(req.instruction ? { instruction: req.instruction } : {}),
+      facts: chosen,
+      source: {
+        title: source.title,
+        publisher: source.publisher,
+        published_date: source.published_date,
+        url: source.url,
+      },
+      topic: activeTopic || undefined,
+    });
+    recordTimings("edit", res.timings);
+    return res;
+  }
+
   function handleSaveDraftEdit(ref: string, rawText: string) {
-    const original = drafts?.find((d) => draftRefOf(d) === ref);
+    if (!drafts) return;
+    const original = drafts.find((d) => draftRefOf(d) === ref);
     if (!original) return;
-    setDraftEdits((prev) => setDraftEdit(prev, original, rawText));
+    const prevEffective = applyDraftEdits([original], draftEdits)[0];
+    const nextEdits = setDraftEdit(draftEdits, original, rawText);
+    const nextEffective = applyDraftEdits([original], nextEdits)[0];
+    setDraftEdits(nextEdits);
+
+    const changed = formatDraftForEditing(prevEffective) !== formatDraftForEditing(nextEffective);
+    if (changed) {
+      void runSingleDraftRecheck(ref, nextEffective);
+    }
   }
 
   function handleRevertDraftEdit(ref: string) {
     setDraftEdits((prev) => revertDraftEdit(prev, ref));
+    setDirtyRecheckRefs((prev) => {
+      if (!prev.has(ref)) return prev;
+      const next = new Set(prev);
+      next.delete(ref);
+      return next;
+    });
+  }
+
+  function handleApplyFlagFix(ref: string, nextRawText: string, flag: CheckFlag) {
+    const original = drafts?.find((d) => draftRefOf(d) === ref);
+    if (!original) return;
+    setDraftEdits((prev) => setDraftEdit(prev, original, nextRawText));
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: markFlagResolved(prev[ref], flag),
+    }));
+    setDirtyRecheckRefs((prev) => {
+      const next = new Set(prev);
+      next.add(ref);
+      return next;
+    });
+  }
+
+  function handleDismissFlag(ref: string, flag: CheckFlag) {
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: markFlagDismissed(prev[ref], ref, flag),
+    }));
+  }
+
+  function handleRestoreDismissed(ref: string) {
+    setFlagStatesByRef((prev) => ({
+      ...prev,
+      [ref]: restoreDismissedFlags(prev[ref]),
+    }));
+  }
+
+  function handleRecheckSingleDraft(ref: string) {
+    if (!effectiveDrafts) return;
+    const target = effectiveDrafts.find((d) => draftRefOf(d) === ref);
+    if (!target) return;
+    void runSingleDraftRecheck(ref, target);
   }
 
   function handleSubmitForApproval() {
     if (!effectiveDrafts || !canSubmit) return;
+    const dismissed = collectAllDismissedFlags(flagStatesByRef);
     setSubmittedDrafts(effectiveDrafts);
+    setSubmittedDismissedCount(dismissed.length);
     setSubmittedForApproval(true);
   }
 
@@ -736,13 +930,26 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const editedRefs = new Set(
     (drafts ?? []).filter((d) => isDraftManuallyEdited(d, draftEdits)).map((d) => draftRefOf(d)),
   );
-  const effectiveReviews =
+  const clientRecheckedReviews =
     drafts && effectiveDrafts
       ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews)
       : reviews;
+  const effectiveReviews = applyFlagStatesToReviews(clientRecheckedReviews, flagStatesByRef);
+
+  const dismissedCountByRef: Record<string, number> = {};
+  for (const r of clientRecheckedReviews ?? []) {
+    const count = countDismissedFlags(r.flags, flagStatesByRef[r.ref]);
+    if (count > 0) dismissedCountByRef[r.ref] = count;
+  }
 
   const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
-  const canSubmit = !isChecking && !!effectiveReviews && blockingCount === 0 && !submittedForApproval;
+  const needsRecheckCount = dirtyRecheckRefs.size;
+  const canSubmit =
+    !isChecking &&
+    !!effectiveReviews &&
+    blockingCount === 0 &&
+    needsRecheckCount === 0 &&
+    !submittedForApproval;
   const hasDrafts = !!effectiveDrafts && effectiveDrafts.length > 0;
   const showWaiting =
     hasStarted &&
@@ -1000,6 +1207,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               editedRefs={editedRefs}
               onSaveEdit={handleSaveDraftEdit}
               onRevertEdit={handleRevertDraftEdit}
+              onAiEdit={handleAiEdit}
+              onApplyFlagFix={handleApplyFlagFix}
+              onDismissFlag={handleDismissFlag}
+              onRestoreDismissed={handleRestoreDismissed}
+              dismissedCountByRef={dismissedCountByRef}
+              dirtyRecheckRefs={dirtyRecheckRefs}
+              onRecheckDraft={handleRecheckSingleDraft}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
             />
           )}
@@ -1059,6 +1273,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
               </Button>
 
+              {!isChecking && needsRecheckCount > 0 && (
+                <p role="status" className="text-caption text-state-waiting">
+                  Có {needsRecheckCount} bài vừa sửa theo cảnh báo chưa kiểm tra lại. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài trước khi gửi duyệt.
+                </p>
+              )}
+
               {!isChecking && effectiveReviews && blockingCount > 0 && (
                 <p role="status" className="text-caption text-state-action">
                   Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
@@ -1069,8 +1289,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
                   <span>
                     {submittedEditedCount > 0
-                      ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa tay) sang mục Chờ duyệt.`
+                      ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Chờ duyệt.`
                       : "Đã chuyển bản nháp sang mục Chờ duyệt."}
+                    {submittedDismissedCount > 0
+                      ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
+                      : ""}
                   </span>
                   {workspace && (
                     <Link

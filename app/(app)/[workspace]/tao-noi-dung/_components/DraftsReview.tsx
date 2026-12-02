@@ -4,14 +4,22 @@ import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
-import type { KnowledgeReference } from "../actions";
+import type { AiEditDraftActionResult, KnowledgeReference } from "../actions";
 import { DraftReport } from "./DraftReport";
-import { formatDraftForEditing } from "./draftEditLogic";
+import {
+  createVersionHistory,
+  formatDraftForEditing,
+  parseEditedDraftContent,
+  pushDraftVersion,
+  stepDraftVersion,
+  type DraftVersionHistory,
+} from "./draftEditLogic";
 import { summarizeDraftStatus } from "./draftSummary";
 import {
   buildDraftPlatformTabs,
@@ -19,6 +27,11 @@ import {
   shouldShowPlatformTabs,
   type DraftPlatformTab,
 } from "./draftTabsLogic";
+import {
+  buildFlagFixInstruction,
+  locateSingleFlagRange,
+  replaceTextRange,
+} from "./flagActionsLogic";
 import { FlagCard } from "./FlagCard";
 import { HighlightedText } from "./HighlightedText";
 import {
@@ -66,6 +79,18 @@ function getStatusPillClass(tone: StatusTone): string {
   return "bg-state-draft-bg text-state-draft";
 }
 
+export interface AiEditRequestPayload {
+  ref: string;
+  draft: VariantDraft;
+  mode: "selection" | "full";
+  currentText: string;
+  currentHashtags: string[];
+  selection?: string;
+  selectionStart?: number;
+  selectionEnd?: number;
+  instruction?: string;
+}
+
 export interface DraftsReviewProps {
   workspace: string;
   drafts: readonly VariantDraft[] | null;
@@ -92,10 +117,19 @@ export interface DraftsReviewProps {
   reviewModel?: string;
   reviewUsedFallback?: boolean;
   topic?: string;
-  /** Chỉnh sửa tay từng bản nháp. */
+  /** Chỉnh sửa tay / AI từng bản nháp. */
   editedRefs?: ReadonlySet<string>;
   onSaveEdit?: (ref: string, rawText: string) => void;
   onRevertEdit?: (ref: string) => void;
+  /** Đợt B1: gọi AI sửa đoạn đã chọn hoặc viết lại toàn bài. */
+  onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
+  /** Đợt B2: đồng ý sửa theo cờ, bỏ qua cờ, khôi phục cờ và kiểm tra lại 1 bài. */
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onRestoreDismissed?: (ref: string) => void;
+  dismissedCountByRef?: Readonly<Record<string, number>>;
+  dirtyRecheckRefs?: ReadonlySet<string>;
+  onRecheckDraft?: (ref: string) => void;
   /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
   onOpenSummary?: () => void;
 }
@@ -104,10 +138,14 @@ function AutoGrowTextarea({
   value,
   onChange,
   ariaLabel,
+  disabled = false,
+  onSelectionChange,
 }: {
   value: string;
   onChange: (next: string) => void;
   ariaLabel: string;
+  disabled?: boolean;
+  onSelectionChange?: (start: number, end: number) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
 
@@ -118,17 +156,52 @@ function AutoGrowTextarea({
     el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
   }, [value]);
 
+  function syncSelection() {
+    const el = ref.current;
+    if (!el || !onSelectionChange) return;
+    onSelectionChange(el.selectionStart ?? 0, el.selectionEnd ?? 0);
+  }
+
   return (
     <textarea
       ref={ref}
       value={value}
+      disabled={disabled}
       onChange={(event) => onChange(event.target.value)}
+      onSelect={syncSelection}
+      onKeyUp={syncSelection}
+      onMouseUp={syncSelection}
       aria-label={ariaLabel}
       rows={5}
-      className="mt-2 w-full resize-none overflow-hidden rounded-control border border-primary bg-background px-3 py-2 text-body leading-relaxed text-foreground focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className="mt-2 w-full resize-none overflow-hidden rounded-control border border-primary bg-background px-3 py-2 text-body leading-relaxed text-foreground disabled:opacity-60 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
     />
   );
 }
+
+type SelectionPreviewState = {
+  start: number;
+  end: number;
+  oldText: string;
+  replacement: string;
+};
+
+type FlagFixPreviewState =
+  | {
+      flag: CheckFlag;
+      mode: "selection";
+      start: number;
+      end: number;
+      oldText: string;
+      replacement: string;
+      baseNfcText: string;
+    }
+  | {
+      flag: CheckFlag;
+      mode: "full";
+      oldText: string;
+      nextText: string;
+      nextHashtags: string[];
+    };
 
 function DraftCard({
   draft,
@@ -143,10 +216,18 @@ function DraftCard({
   topic,
   isEdited,
   canEdit,
+  isChecking,
+  needsRecheck,
+  dismissedCount,
   warningsOpen,
   onToggleWarnings,
   onSaveEdit,
   onRevertEdit,
+  onAiEdit,
+  onApplyFlagFix,
+  onDismissFlag,
+  onRestoreDismissed,
+  onRecheckDraft,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -160,20 +241,38 @@ function DraftCard({
   topic: string;
   isEdited: boolean;
   canEdit: boolean;
+  isChecking: boolean;
+  needsRecheck: boolean;
+  dismissedCount: number;
   warningsOpen: boolean;
   onToggleWarnings: () => void;
   onSaveEdit?: (ref: string, rawText: string) => void;
   onRevertEdit?: (ref: string) => void;
+  onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onRestoreDismissed?: (ref: string) => void;
+  onRecheckDraft?: (ref: string) => void;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
+  const [selectionRange, setSelectionRange] = useState<{ start: number; end: number }>({ start: 0, end: 0 });
+  const [aiInstruction, setAiInstruction] = useState("");
+  const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full" | "flag">(null);
+  const [aiError, setAiError] = useState("");
+  const [selectionPreview, setSelectionPreview] = useState<SelectionPreviewState | null>(null);
+  const [flagFixPreview, setFlagFixPreview] = useState<FlagFixPreviewState | null>(null);
+  const [versionHistory, setVersionHistory] = useState<DraftVersionHistory>(() =>
+    createVersionHistory(formatDraftForEditing(draft)),
+  );
   const [flashNumber, setFlashNumber] = useState<number | null>(null);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawId = useId();
   const idPrefix = rawId.replace(/:/g, "");
   const warningsListId = `${idPrefix}-warnings`;
+  const aiBusy = aiBusyMode !== null;
 
   useEffect(() => {
     return () => {
@@ -229,19 +328,223 @@ function DraftCard({
   }
 
   function startEditing() {
-    setEditValue(formatDraftForEditing(draft));
+    const formatted = formatDraftForEditing(draft);
+    setEditValue(formatted);
+    setSelectionRange({ start: 0, end: 0 });
+    setSelectionPreview(null);
+    setFlagFixPreview(null);
+    setAiError("");
+    setVersionHistory((prev) =>
+      prev.versions.length > 1 ? pushDraftVersion(prev, formatted) : createVersionHistory(formatted),
+    );
     setEditing(true);
   }
 
   function handleDone() {
+    if (aiBusy) return;
+    setSelectionPreview(null);
+    setAiError("");
     onSaveEdit?.(ref, editValue);
     setEditing(false);
   }
 
   function handleRevert() {
+    if (aiBusy) return;
+    setSelectionPreview(null);
+    setFlagFixPreview(null);
+    setAiError("");
+    setAiInstruction("");
     onRevertEdit?.(ref);
     setEditing(false);
   }
+
+  const hasSelection =
+    selectionRange.end > selectionRange.start &&
+    editValue.slice(selectionRange.start, selectionRange.end).trim().length > 0;
+
+  async function handleAiEditSelection() {
+    if (!onAiEdit || aiBusy || !hasSelection) return;
+    const selected = editValue.slice(selectionRange.start, selectionRange.end);
+    const parsed = parseEditedDraftContent(editValue);
+    setAiError("");
+    setSelectionPreview(null);
+    setAiBusyMode("selection");
+    try {
+      const res = await onAiEdit({
+        ref,
+        draft,
+        mode: "selection",
+        currentText: parsed.text || editValue.trim(),
+        currentHashtags: parsed.hashtags,
+        selection: selected,
+        selectionStart: selectionRange.start,
+        selectionEnd: selectionRange.end,
+        instruction: aiInstruction.trim() || undefined,
+      });
+      if (!res.ok) {
+        setAiError(res.error);
+        return;
+      }
+      if (res.mode === "selection") {
+        setSelectionPreview({
+          start: selectionRange.start,
+          end: selectionRange.end,
+          oldText: selected,
+          replacement: res.replacement,
+        });
+      }
+    } catch {
+      setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  async function handleAiRewriteFull() {
+    if (!onAiEdit || aiBusy) return;
+    const parsed = parseEditedDraftContent(editValue);
+    setAiError("");
+    setSelectionPreview(null);
+    setAiBusyMode("full");
+    try {
+      const res = await onAiEdit({
+        ref,
+        draft,
+        mode: "full",
+        currentText: parsed.text || editValue.trim(),
+        currentHashtags: parsed.hashtags,
+        instruction: aiInstruction.trim() || undefined,
+      });
+      if (!res.ok) {
+        setAiError(res.error);
+        return;
+      }
+      if (res.mode === "full") {
+        const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
+        setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), nextFormatted));
+        setEditValue(nextFormatted);
+        setSelectionRange({ start: 0, end: 0 });
+      }
+    } catch {
+      setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  function handleApplySelectionPreview() {
+    if (!selectionPreview) return;
+    const next = replaceTextRange(
+      editValue,
+      selectionPreview.start,
+      selectionPreview.end,
+      selectionPreview.replacement,
+    );
+    setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), next));
+    setEditValue(next);
+    setSelectionPreview(null);
+    setSelectionRange({ start: 0, end: 0 });
+  }
+
+  function handleStepVersion(delta: -1 | 1) {
+    if (aiBusy) return;
+    setSelectionPreview(null);
+    setVersionHistory((prev) => {
+      const next = stepDraftVersion(prev, delta);
+      const text = next.versions[next.index];
+      if (typeof text === "string") setEditValue(text);
+      return next;
+    });
+  }
+
+  async function handleAcceptFlagFix(flag: CheckFlag) {
+    if (!onAiEdit || aiBusy || !canEdit) return;
+    setAiError("");
+    setFlagFixPreview(null);
+    setAiBusyMode("flag");
+    try {
+      const instruction = buildFlagFixInstruction(flag);
+      const { text: nfcText, range } = locateSingleFlagRange(draft.text, flag);
+      if (range) {
+        const oldSlice = nfcText.slice(range.start, range.end);
+        const res = await onAiEdit({
+          ref,
+          draft,
+          mode: "selection",
+          currentText: nfcText,
+          currentHashtags: draft.hashtags,
+          selection: oldSlice,
+          selectionStart: range.start,
+          selectionEnd: range.end,
+          instruction,
+        });
+        if (!res.ok) {
+          setAiError(res.error);
+          return;
+        }
+        if (res.mode === "selection") {
+          setFlagFixPreview({
+            flag,
+            mode: "selection",
+            start: range.start,
+            end: range.end,
+            oldText: oldSlice,
+            replacement: res.replacement,
+            baseNfcText: nfcText,
+          });
+        }
+      } else {
+        const res = await onAiEdit({
+          ref,
+          draft,
+          mode: "full",
+          currentText: draft.text,
+          currentHashtags: draft.hashtags,
+          instruction,
+        });
+        if (!res.ok) {
+          setAiError(res.error);
+          return;
+        }
+        if (res.mode === "full") {
+          setFlagFixPreview({
+            flag,
+            mode: "full",
+            oldText: draft.text,
+            nextText: res.text,
+            nextHashtags: res.hashtags,
+          });
+        }
+      }
+    } catch {
+      setAiError("Không thể nhờ AI sửa lúc này. Bạn hãy thử lại hoặc tự sửa tay.");
+    } finally {
+      setAiBusyMode(null);
+    }
+  }
+
+  function handleApplyFlagFixPreview() {
+    if (!flagFixPreview || !onApplyFlagFix) return;
+    let nextRaw = "";
+    if (flagFixPreview.mode === "selection") {
+      const nextText = replaceTextRange(
+        flagFixPreview.baseNfcText,
+        flagFixPreview.start,
+        flagFixPreview.end,
+        flagFixPreview.replacement,
+      );
+      nextRaw = formatDraftForEditing({ text: nextText, hashtags: draft.hashtags });
+    } else {
+      nextRaw = formatDraftForEditing({
+        text: flagFixPreview.nextText,
+        hashtags: flagFixPreview.nextHashtags,
+      });
+    }
+    onApplyFlagFix(ref, nextRaw, flagFixPreview.flag);
+    setFlagFixPreview(null);
+  }
+
+  const canUseFlagActions = canEdit && !editing;
 
   return (
     <article
@@ -260,7 +563,7 @@ function DraftCard({
             </h3>
             {isEdited && (
               <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold leading-none text-primary">
-                Đã sửa tay
+                Đã sửa
               </span>
             )}
           </div>
@@ -292,11 +595,22 @@ function DraftCard({
                 label={status.label}
               />
             )}
+            {needsRecheck && onRecheckDraft && !editing && (
+              <button
+                type="button"
+                disabled={isChecking || aiBusy}
+                onClick={() => onRecheckDraft(ref)}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-2.5 py-0.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {isChecking ? "Đang kiểm tra…" : "Kiểm tra lại"}
+              </button>
+            )}
             {canEdit && onSaveEdit && !editing && (
               <button
                 type="button"
+                disabled={aiBusy}
                 onClick={startEditing}
-                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Sửa
               </button>
@@ -312,23 +626,132 @@ function DraftCard({
           <div className="flex flex-col gap-2">
             <AutoGrowTextarea
               value={editValue}
-              onChange={setEditValue}
+              onChange={(next) => {
+                setEditValue(next);
+                setSelectionPreview(null);
+              }}
+              disabled={aiBusy}
+              onSelectionChange={(start, end) => setSelectionRange({ start, end })}
               ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
             />
+
+            {onAiEdit && (
+              <div className="flex flex-col gap-2 rounded-control border border-border bg-background/60 p-2.5">
+                <input
+                  type="text"
+                  maxLength={300}
+                  disabled={aiBusy}
+                  value={aiInstruction}
+                  onChange={(event) => setAiInstruction(event.target.value)}
+                  placeholder="Yêu cầu ngắn cho AI (tùy chọn), ví dụ: ngắn hơn, thêm emoji…"
+                  aria-label="Yêu cầu ngắn cho AI"
+                  className="w-full rounded-control border border-input bg-surface px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground disabled:opacity-60 focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={aiBusy || !hasSelection}
+                      title={
+                        hasSelection
+                          ? "Nhờ AI sửa riêng đoạn bạn vừa bôi đen"
+                          : "Bôi đen một đoạn trong bài để AI sửa đoạn đó"
+                      }
+                      onClick={handleAiEditSelection}
+                      className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {aiBusyMode === "selection" ? "AI đang sửa…" : "AI sửa đoạn này"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiBusy}
+                      onClick={handleAiRewriteFull}
+                      className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {aiBusyMode === "full" ? "AI đang sửa…" : "AI viết lại cả bài"}
+                    </button>
+                  </div>
+
+                  {versionHistory.versions.length > 1 && (
+                    <div className="inline-flex items-center gap-1 text-caption text-muted-foreground">
+                      <button
+                        type="button"
+                        disabled={aiBusy || versionHistory.index === 0}
+                        aria-label="Phiên bản trước"
+                        onClick={() => handleStepVersion(-1)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ‹
+                      </button>
+                      <span className="px-1 font-medium text-foreground">
+                        Bản {versionHistory.index + 1}/{versionHistory.versions.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={aiBusy || versionHistory.index >= versionHistory.versions.length - 1}
+                        aria-label="Phiên bản sau"
+                        onClick={() => handleStepVersion(1)}
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        ›
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {selectionPreview && (
+                  <div className="flex flex-col gap-1.5 rounded-control border border-primary/40 bg-surface p-2.5 text-caption">
+                    <p className="font-semibold text-foreground">Xem trước đoạn AI sửa</p>
+                    <p className="whitespace-pre-line text-muted-foreground line-through">
+                      {selectionPreview.oldText}
+                    </p>
+                    <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
+                      {selectionPreview.replacement}
+                    </p>
+                    <div className="flex items-center justify-end gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectionPreview(null)}
+                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+                      >
+                        Bỏ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleApplySelectionPreview}
+                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
+                      >
+                        Dùng
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {aiError && (
+                  <p role="alert" className="text-caption text-state-action">
+                    {aiError}
+                  </p>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-end gap-2">
               {onRevertEdit && (
                 <button
                   type="button"
+                  disabled={aiBusy}
                   onClick={handleRevert}
-                  className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   Hoàn tác về bản AI
                 </button>
               )}
               <button
                 type="button"
+                disabled={aiBusy}
                 onClick={handleDone}
-                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
                 Xong
               </button>
@@ -364,6 +787,55 @@ function DraftCard({
           </>
         )}
 
+        {!editing && aiBusyMode === "flag" && (
+          <p role="status" className="mt-2 text-caption font-medium text-primary">
+            AI đang sửa theo cảnh báo…
+          </p>
+        )}
+
+        {!editing && aiError && (
+          <p role="alert" className="mt-2 text-caption text-state-action">
+            {aiError}
+          </p>
+        )}
+
+        {!editing && flagFixPreview && (
+          <div className="mt-2.5 flex flex-col gap-1.5 rounded-control border border-primary/40 bg-background p-2.5 text-caption">
+            <p className="font-semibold text-foreground">
+              {flagFixPreview.mode === "selection"
+                ? "Xem trước đoạn AI sửa theo cảnh báo"
+                : "Xem trước bài AI viết lại theo cảnh báo"}
+            </p>
+            <p className="whitespace-pre-line text-muted-foreground line-through">
+              {flagFixPreview.oldText}
+            </p>
+            <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
+              {flagFixPreview.mode === "selection"
+                ? flagFixPreview.replacement
+                : flagFixPreview.nextText}
+            </p>
+            {flagFixPreview.mode === "full" && flagFixPreview.nextHashtags.length > 0 && (
+              <p className="text-caption text-brand-dark">{flagFixPreview.nextHashtags.join(" ")}</p>
+            )}
+            <div className="flex items-center justify-end gap-1.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setFlagFixPreview(null)}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
+              >
+                Bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyFlagFixPreview}
+                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
+              >
+                Dùng
+              </button>
+            </div>
+          </div>
+        )}
+
         {showWarnings && textLocated && (
           <div
             id={warningsListId}
@@ -384,11 +856,34 @@ function DraftCard({
                       located={isLocated}
                       highlighted={flashNumber === item.number}
                       onSelect={isLocated ? () => handleSelectFlag(item.number) : undefined}
+                      onAcceptFix={
+                        canUseFlagActions && onAiEdit
+                          ? () => handleAcceptFlagFix(item.flag)
+                          : undefined
+                      }
+                      onDismiss={
+                        canUseFlagActions && onDismissFlag
+                          ? () => onDismissFlag(ref, item.flag)
+                          : undefined
+                      }
+                      actionBusy={aiBusy}
                     />
                   </li>
                 );
               })}
             </ol>
+          </div>
+        )}
+
+        {!editing && dismissedCount > 0 && onRestoreDismissed && (
+          <div className="mt-2">
+            <button
+              type="button"
+              onClick={() => onRestoreDismissed(ref)}
+              className="inline-flex cursor-pointer items-center text-[12px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Hiện {dismissedCount} cảnh báo đã bỏ qua
+            </button>
           </div>
         )}
       </div>
@@ -403,6 +898,13 @@ function DraftCard({
         reviewModel={reviewModel}
         reviewUsedFallback={reviewUsedFallback}
         topic={topic}
+        onAcceptFlag={canUseFlagActions && onAiEdit ? handleAcceptFlagFix : undefined}
+        onDismissFlag={
+          canUseFlagActions && onDismissFlag ? (flag) => onDismissFlag(ref, flag) : undefined
+        }
+        flagActionBusy={aiBusy}
+        dismissedCount={dismissedCount}
+        onRestoreDismissed={onRestoreDismissed ? () => onRestoreDismissed(ref) : undefined}
       />
     </article>
   );
@@ -433,6 +935,13 @@ export function DraftsReview({
   editedRefs,
   onSaveEdit,
   onRevertEdit,
+  onAiEdit,
+  onApplyFlagFix,
+  onDismissFlag,
+  onRestoreDismissed,
+  dismissedCountByRef,
+  dirtyRecheckRefs,
+  onRecheckDraft,
   onOpenSummary,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
@@ -618,10 +1127,18 @@ export function DraftsReview({
               topic={topic}
               isEdited={Boolean(editedRefs?.has(ref))}
               canEdit={!submittedForApproval}
+              isChecking={isChecking}
+              needsRecheck={Boolean(dirtyRecheckRefs?.has(ref))}
+              dismissedCount={dismissedCountByRef?.[ref] ?? 0}
               warningsOpen={openWarningRefs.has(ref)}
               onToggleWarnings={() => toggleWarningRef(ref)}
               onSaveEdit={onSaveEdit}
               onRevertEdit={onRevertEdit}
+              onAiEdit={onAiEdit}
+              onApplyFlagFix={onApplyFlagFix}
+              onDismissFlag={onDismissFlag}
+              onRestoreDismissed={onRestoreDismissed}
+              onRecheckDraft={onRecheckDraft}
             />
           );
         })}

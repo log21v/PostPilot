@@ -21,6 +21,13 @@ import { reviewDraftsDetailed, type DraftReview } from "@/lib/checks/reviewDraft
 import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
 import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
 import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
+import {
+  aiEditDraft,
+  MAX_DRAFT_TEXT_LENGTH,
+  MAX_EDIT_INSTRUCTION_LENGTH,
+  MAX_SELECTION_LENGTH,
+  sanitizeEditInstruction,
+} from "@/lib/pipeline/aiEditDraft";
 import { DEMO_BRANDS } from "@/lib/pipeline/brand";
 import { generateVariants, sanitizeTopic, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
@@ -306,7 +313,30 @@ const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
   variantIds: z.array(z.string().uuid()).max(20).optional(),
+  /** Đợt B1: bản nháp do người dùng sửa tay hoặc nhờ AI sửa → nhắc prompt chỉ góp ý nhẹ về giọng văn. */
+  userEdited: z.boolean().optional(),
 });
+
+const AiEditInputSchema = z
+  .object({
+    workspace: z.string().max(100),
+    mode: z.enum(["selection", "full"]),
+    channel: z.enum(CHANNELS),
+    segmentId: z.string().max(20).nullable().optional(),
+    contentMode: z.enum(["update", "campaign"]).optional(),
+    currentText: z.string().min(1).max(MAX_DRAFT_TEXT_LENGTH),
+    currentHashtags: z.array(z.string().max(100)).max(60).optional(),
+    selection: z.string().max(MAX_SELECTION_LENGTH).optional(),
+    selectionStart: z.number().int().min(0).max(MAX_DRAFT_TEXT_LENGTH).optional(),
+    selectionEnd: z.number().int().min(0).max(MAX_DRAFT_TEXT_LENGTH).optional(),
+    instruction: z.string().max(MAX_EDIT_INSTRUCTION_LENGTH).optional(),
+    facts: FactListSchema,
+    source: SourceInfoSchema.optional(),
+    topic: z.string().max(1000).optional(),
+  })
+  .refine((v) => v.mode !== "selection" || Boolean(v.selection && v.selection.trim().length > 0), {
+    message: "Thiếu đoạn văn bản đã chọn để sửa.",
+  });
 
 const BAD_INPUT: StepError = {
   ok: false,
@@ -433,7 +463,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, mode = "update", facts, source, sourceText, variants, variantFlags, variantIds } = parsed.data;
+  const { workspace, mode = "update", facts, source, sourceText, variants, variantFlags, variantIds, userEdited } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   try {
@@ -454,6 +484,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         facts,
         chunks: knowledgeFor(workspace, source.title).chunks,
         variantFlags,
+        ...(userEdited ? { userEdited: true } : {}),
       },
       // Bước 4 chưa có quyết định riêng về mức suy nghĩ: dùng như bước 3 (LOW), đo ở T14.
       { thinkingLevel: STEP3_THINKING_LEVEL },
@@ -484,6 +515,97 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     };
   } catch (err) {
     console.error("[gemini] step4 lỗi", err instanceof Error ? err.message : err);
+    return { ...toStepError(err), timings: timer.timings };
+  }
+}
+
+export type AiEditDraftActionResult =
+  | {
+      ok: true;
+      mode: "selection";
+      replacement: string;
+      model: string;
+      timings: StepTiming[];
+    }
+  | {
+      ok: true;
+      mode: "full";
+      text: string;
+      hashtags: string[];
+      model: string;
+      timings: StepTiming[];
+    }
+  | StepError;
+
+/**
+ * Đợt B1: AI hỗ trợ sửa 1 đoạn đã chọn (mode "selection") hoặc viết lại toàn bài (mode "full").
+ * Đúng 1 lời gọi Gemini (gemini-3.8-flash), có kiểm đăng nhập + Membership, zod validate và StepTiming.
+ */
+export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActionResult> {
+  const timer = startStepTimer("edit");
+  const member = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (typeof member === "string") return { ok: false, retryable: false, error: member };
+  const parsed = AiEditInputSchema.safeParse(input);
+  if (!parsed.success) return BAD_INPUT;
+
+  const {
+    workspace,
+    mode,
+    channel,
+    segmentId,
+    contentMode = "update",
+    currentText,
+    currentHashtags = [],
+    selection,
+    instruction,
+    facts,
+    source,
+    topic,
+  } = parsed.data;
+
+  const brand = DEMO_BRANDS[workspace];
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+
+  const knowledge = source?.title ? knowledgeFor(workspace, source.title) : undefined;
+  try {
+    const result = await aiEditDraft(
+      {
+        mode,
+        brand,
+        channel,
+        segmentId: segmentId ?? null,
+        contentMode,
+        currentText,
+        currentHashtags,
+        selection,
+        instruction: sanitizeEditInstruction(instruction) || undefined,
+        facts,
+        source,
+        topic: sanitizeTopic(topic) || undefined,
+        knowledge,
+      },
+      { thinkingLevel: STEP3_THINKING_LEVEL },
+      { onUsage: (u) => logUsage("edit", u), budget: timer.budget, onAttempt: timer.onAttempt },
+    );
+    if (result.mode === "selection") {
+      return {
+        ok: true,
+        mode: "selection",
+        replacement: result.replacement,
+        model: configuredGeminiModel(),
+        timings: timer.timings,
+      };
+    }
+    return {
+      ok: true,
+      mode: "full",
+      text: result.text,
+      hashtags: result.hashtags,
+      model: configuredGeminiModel(),
+      timings: timer.timings,
+    };
+  } catch (err) {
+    console.error("[gemini] edit lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
   }
 }

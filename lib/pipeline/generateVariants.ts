@@ -143,7 +143,7 @@ export function sourceLine(source: SourceInfo): string {
   return `Nguồn: ${source.publisher || "nguồn chính thức"}, ${source.published_date ? formatDateVi(source.published_date) : "chưa rõ ngày"}.`;
 }
 
-const CHANNEL_RULES: Record<Channel, string> = {
+export const CHANNEL_RULES: Record<Channel, string> = {
   facebook:
     'Bài đăng Facebook hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, chung cho mọi người đọc. ĐỊNH DẠNG BÀI MẠNG XÃ HỘI, không viết thành một khối văn nghị luận: (1) dòng 1 là tiêu đề/câu móc (hook) ngắn, tối đa 90 ký tự, đi thẳng vào nội dung, có thể mở bằng 1 emoji; KHÔNG chào hỏi kiểu chat; (2) thân bài chia đoạn ngắn 1–3 câu, các đoạn cách nhau 1 dòng trống; khi liệt kê thì mỗi ý một dòng, đầu dòng bằng emoji/ký hiệu (✅, 👉, 📌 hoặc •); (3) lời kêu gọi hành động là 1 dòng riêng (điền cùng câu vào `cta`); (4) dòng "Nguồn: …, dd/mm/yyyy." (nếu có) là dòng RIÊNG cuối cùng của `text`, không chèn vào giữa đoạn; (5) hashtag chỉ đặt trong `hashtags` (hiển thị ở dòng cuối riêng), không viết trong `text`. Cả bài khoảng 3–5 emoji, không vượt giới hạn emoji trong giọng văn thương hiệu; hết suất emoji thì dùng • cho gạch đầu dòng.',
   instagram:

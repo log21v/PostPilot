@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     model: "gemini-4-hydrogen",
     usedFallback: false,
   })),
+  aiEditDraft: vi.fn(async () => ({ mode: "full" as const, text: "x", hashtags: [] })),
 }));
 
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: mocks.requireWorkspace }));
@@ -36,9 +37,14 @@ vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
   reviewDraftsDetailed: mocks.reviewDraftsDetailed,
 }));
+vi.mock("@/lib/pipeline/aiEditDraft", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/aiEditDraft")>()),
+  aiEditDraft: mocks.aiEditDraft,
+}));
 
 import { ForbiddenError } from "@/lib/auth/membership";
 import {
+  aiEditDraftAction,
   assessSegmentsAction,
   extractFactsAction,
   fetchSourceAction,
@@ -74,6 +80,14 @@ async function callAll(workspace: string) {
       sourceText: "x",
     }),
     reviewDraftsAction({ workspace, facts: [FACT], source: SOURCE, sourceText: "x", variants: [DRAFT], variantFlags: [] }),
+    aiEditDraftAction({
+      workspace,
+      mode: "full",
+      channel: "facebook",
+      currentText: "x",
+      facts: [FACT],
+      source: SOURCE,
+    }),
   ]);
 }
 
@@ -84,6 +98,7 @@ function expectNothingCalled() {
     mocks.assessSegments,
     mocks.generateVariants,
     mocks.reviewDraftsDetailed,
+    mocks.aiEditDraft,
   ]) {
     expect(fn).not.toHaveBeenCalled();
   }
@@ -91,12 +106,12 @@ function expectNothingCalled() {
 
 afterEach(() => vi.clearAllMocks());
 
-describe("D33: khóa 5 Server Function bằng đăng nhập + Membership", () => {
-  it("thành viên của workspace → cả 5 hàm chạy, kiểm đúng slug", async () => {
+describe("D33: khóa Server Function bằng đăng nhập + Membership", () => {
+  it("thành viên của workspace → cả 6 hàm chạy, kiểm đúng slug", async () => {
     mocks.requireWorkspace.mockResolvedValue({ role: "editor" });
     const results = await callAll("ecomdy-demo");
     expect(results.every((r) => r.ok)).toBe(true);
-    expect(mocks.requireWorkspace).toHaveBeenCalledTimes(5);
+    expect(mocks.requireWorkspace).toHaveBeenCalledTimes(6);
     expect(mocks.requireWorkspace).toHaveBeenCalledWith("ecomdy-demo");
   });
 

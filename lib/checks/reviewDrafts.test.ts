@@ -301,4 +301,14 @@ describe("MT-P2 (D47): bước 4 dùng model rà soát, 503/429 tự về Flash"
     await callGeminiJson({ prompt: "p", jsonSchema: {}, zodSchema: z.object({}) }, { generate, sleep: async () => {}, cache: false });
     expect(generate.mock.calls[0][0].model).toBe("test-model");
   });
+
+  it("Đợt B1: userEdited=true bổ sung hướng dẫn góp ý giọng văn ở mức đề xuất, vẫn giữ block cho chính sách/bịa số", () => {
+    const promptDefault = buildReviewPrompt({ ...SMART_PLUS, drafts: [draft] });
+    expect(promptDefault).not.toContain("đã được người dùng chỉnh sửa");
+
+    const promptEdited = buildReviewPrompt({ ...SMART_PLUS, drafts: [draft], userEdited: true });
+    expect(promptEdited).toContain("đã được người dùng chỉnh sửa");
+    expect(promptEdited).toContain("KHÔNG đề nghị viết lại toàn bộ");
+    expect(promptEdited).toContain('giữ nguyên mức "block"');
+  });
 });

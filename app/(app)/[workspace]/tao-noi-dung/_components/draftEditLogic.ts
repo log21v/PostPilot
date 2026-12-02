@@ -180,3 +180,39 @@ export function applyClientRechecks(
     return recheckEditedDraftClient(draft, base);
   });
 }
+
+/** Lịch sử các phiên bản viết lại của 1 bản nháp phía client (để chuyển qua lại "Bản 2/4" với nút ‹ ›). */
+export interface DraftVersionHistory {
+  versions: readonly string[];
+  index: number;
+}
+
+export function createVersionHistory(initialText: string): DraftVersionHistory {
+  return {
+    versions: [initialText.replace(/\r\n?/g, "\n")],
+    index: 0,
+  };
+}
+
+export function pushDraftVersion(history: DraftVersionHistory, nextText: string): DraftVersionHistory {
+  const normalized = nextText.replace(/\r\n?/g, "\n");
+  const current = history.versions[history.index];
+  if (current !== undefined && current.trimEnd() === normalized.trimEnd()) {
+    return history;
+  }
+  const versions = [...history.versions, normalized];
+  return {
+    versions,
+    index: versions.length - 1,
+  };
+}
+
+export function stepDraftVersion(history: DraftVersionHistory, delta: -1 | 1): DraftVersionHistory {
+  if (history.versions.length <= 1) return history;
+  const nextIndex = Math.max(0, Math.min(history.versions.length - 1, history.index + delta));
+  if (nextIndex === history.index) return history;
+  return {
+    versions: history.versions,
+    index: nextIndex,
+  };
+}

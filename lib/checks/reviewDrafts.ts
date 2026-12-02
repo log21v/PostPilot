@@ -113,6 +113,8 @@ export interface ReviewInput {
   variantFlags?: readonly VariantFlag[];
   /** Cờ ảnh từ hàm kiểm ảnh của Ngân (C09/C15). CHỜ NGÂN: hiện truyền vào từ ngoài. */
   imageFlags?: Readonly<Record<string, CheckFlag[]>>;
+  /** Đợt B1: bản nháp đã được người dùng chỉnh sửa (tay hoặc nhờ AI sửa) → góp ý văn phong/giọng chỉ đề xuất nhẹ. */
+  userEdited?: boolean;
 }
 
 export interface DraftReview {
@@ -141,6 +143,9 @@ export function buildReviewPrompt(input: ReviewInput): string {
   return [
     `Thương hiệu: ${input.brand.name}. Chế độ: ${input.mode === "update" ? "Cập nhật chính thức" : "Chiến dịch"}.`,
     `Từ/claim cấm: ${input.brand.banned_terms.join(", ")}. Chủ đề cấm: ${input.brand.banned_topics.join(", ")}.`,
+    input.userEdited
+      ? "LƯU Ý QUAN TRỌNG: Bản nháp dưới đây đã được người dùng chỉnh sửa. Với các góp ý về giọng văn thương hiệu hoặc văn phong, chỉ gắn mức \"info\" hoặc \"review\" mang tính đề xuất nhẹ nhàng, KHÔNG đề nghị viết lại toàn bộ bài. Vẫn giữ nguyên mức \"block\" cho vi phạm chính sách, pháp lý, từ cấm, hoặc thông tin/số liệu không có trong nguồn."
+      : "",
     input.source
       ? `Nguồn công bố: ${input.source.publisher}, ${input.source.published_date ? formatDateVi(input.source.published_date) : "chưa rõ ngày"}.`
       : "",

@@ -4,13 +4,16 @@ import type { VariantDraft } from "@/lib/pipeline/generateVariants";
 import {
   applyClientRechecks,
   applyDraftEdits,
+  createVersionHistory,
   draftRefOf,
   formatDraftForEditing,
   isDraftManuallyEdited,
   parseEditedDraftContent,
+  pushDraftVersion,
   recheckEditedDraftClient,
   revertDraftEdit,
   setDraftEdit,
+  stepDraftVersion,
 } from "./draftEditLogic";
 
 const FB_DRAFT: VariantDraft = {
@@ -154,5 +157,27 @@ describe("draftEditLogic", () => {
     const rechecked = recheckEditedDraftClient(inlineSourceDraft);
     expect(rechecked.flags.map((f) => f.rule_id)).toContain("LAYOUT_SOURCE_LINE");
     expect(rechecked.blocking).toBe(false);
+  });
+
+  it("Đợt B1: lịch sử phiên bản viết lại lưu tuần tự và chuyển qua lại bằng ‹ ›", () => {
+    let h = createVersionHistory("Bản 1");
+    expect(h).toEqual({ versions: ["Bản 1"], index: 0 });
+
+    h = pushDraftVersion(h, "Bản 2");
+    h = pushDraftVersion(h, "Bản 3");
+    expect(h).toEqual({ versions: ["Bản 1", "Bản 2", "Bản 3"], index: 2 });
+
+    // Không thêm trùng nếu giống hệt bản hiện tại
+    expect(pushDraftVersion(h, "Bản 3")).toEqual(h);
+
+    const prev = stepDraftVersion(h, -1);
+    expect(prev.index).toBe(1);
+    expect(prev.versions[prev.index]).toBe("Bản 2");
+
+    const backStart = stepDraftVersion(stepDraftVersion(prev, -1), -1);
+    expect(backStart.index).toBe(0);
+
+    const forward = stepDraftVersion(backStart, 1);
+    expect(forward.index).toBe(1);
   });
 });

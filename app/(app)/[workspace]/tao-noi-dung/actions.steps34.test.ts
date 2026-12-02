@@ -7,12 +7,16 @@ vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" 
 // D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
-const { generateVariants, reviewDraftsDetailed } = vi.hoisted(() => ({
+const { generateVariants, reviewDraftsDetailed, aiEditDraft } = vi.hoisted(() => ({
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),
   reviewDraftsDetailed: vi.fn(async () => ({
     reviews: [],
     model: "gemini-4-hydrogen",
     usedFallback: false,
+  })),
+  aiEditDraft: vi.fn(async () => ({
+    mode: "selection" as const,
+    replacement: "Đoạn mới đã sửa.",
   })),
 }));
 
@@ -24,8 +28,12 @@ vi.mock("@/lib/checks/reviewDrafts", async (orig) => ({
   ...(await orig<typeof import("@/lib/checks/reviewDrafts")>()),
   reviewDraftsDetailed,
 }));
+vi.mock("@/lib/pipeline/aiEditDraft", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/aiEditDraft")>()),
+  aiEditDraft,
+}));
 
-import { generateVariantsAction, reviewDraftsAction } from "./actions";
+import { aiEditDraftAction, generateVariantsAction, reviewDraftsAction } from "./actions";
 import { GeminiError } from "@/lib/pipeline/gemini";
 
 const FACT = { id: "F1", statement_vi: "Smart+ ra mắt.", quote: "Smart+", type: "product", qualifiers: "" };
@@ -167,5 +175,56 @@ describe("reviewDraftsAction (bước 4)", () => {
     expect((await reviewDraftsAction({ ...WRITE, variants: [], variantFlags: [] })).ok).toBe(false);
     expect((await reviewDraftsAction({ ...WRITE, variants: [{ ...DRAFT, channel: "tiktok" }], variantFlags: [] })).ok).toBe(false);
     expect(reviewDraftsDetailed).not.toHaveBeenCalled();
+  });
+
+  it("Đợt B1: truyền userEdited=true xuống reviewDraftsDetailed khi kiểm lại bản đã sửa", async () => {
+    const r = await reviewDraftsAction({ ...WRITE, variants: [DRAFT], variantFlags: [], userEdited: true });
+    expect(r.ok).toBe(true);
+    expect(reviewDraftsDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({ userEdited: true }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+});
+
+describe("aiEditDraftAction (Đợt B1)", () => {
+  const EDIT_BASE = {
+    workspace: "ecomdy-demo",
+    mode: "selection" as const,
+    channel: "facebook" as const,
+    currentText: DRAFT.text,
+    currentHashtags: ["#Ecomdy"],
+    selection: "Smart+ ra mắt.",
+    instruction: "ngắn hơn",
+    facts: [FACT],
+    source: SOURCE,
+  };
+
+  it("chế độ selection gọi aiEditDraft 1 lần và trả replacement + timings", async () => {
+    const r = await aiEditDraftAction(EDIT_BASE);
+    expect(r.ok).toBe(true);
+    if (r.ok && r.mode === "selection") {
+      expect(r.replacement).toBe("Đoạn mới đã sửa.");
+      expect(r.model).toBe("gemini-3.8-flash");
+      expect(Array.isArray(r.timings)).toBe(true);
+    }
+    expect(aiEditDraft).toHaveBeenCalledTimes(1);
+    expect(aiEditDraft).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "selection",
+        channel: "facebook",
+        selection: "Smart+ ra mắt.",
+        instruction: "ngắn hơn",
+      }),
+      { thinkingLevel: ThinkingLevel.LOW },
+      expect.anything(),
+    );
+  });
+
+  it("chế độ selection thiếu đoạn chọn hoặc instruction quá 300 ký tự → từ chối không gọi Gemini", async () => {
+    expect((await aiEditDraftAction({ ...EDIT_BASE, selection: "   " })).ok).toBe(false);
+    expect((await aiEditDraftAction({ ...EDIT_BASE, instruction: "a".repeat(301) })).ok).toBe(false);
+    expect(aiEditDraft).not.toHaveBeenCalled();
   });
 });

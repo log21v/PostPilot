@@ -2,6 +2,7 @@
 // MT-P1 (D45, D48): Báo cáo cách làm bài tối đa 3 dòng chữ thường ngày; chi tiết ẩn sau "Xem chi tiết".
 import { useState } from "react";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
 import type { KnowledgeReference } from "../actions";
@@ -20,6 +21,12 @@ export interface DraftReportProps {
   reviewModel?: string;
   reviewUsedFallback?: boolean;
   topic?: string;
+  /** Đợt B2: thao tác ✓ / ✕ cho từng cảnh báo trong Xem chi tiết. */
+  onAcceptFlag?: (flag: CheckFlag) => void;
+  onDismissFlag?: (flag: CheckFlag) => void;
+  flagActionBusy?: boolean;
+  dismissedCount?: number;
+  onRestoreDismissed?: () => void;
 }
 
 const DOC_TYPE_LABELS: Record<KnowledgeReference["doc_type"], string> = {
@@ -39,6 +46,11 @@ export function DraftReport({
   reviewModel = "",
   reviewUsedFallback = false,
   topic = "",
+  onAcceptFlag,
+  onDismissFlag,
+  flagActionBusy = false,
+  dismissedCount = 0,
+  onRestoreDismissed,
 }: DraftReportProps) {
   const [expanded, setExpanded] = useState(false);
   const factMap = new Map(facts.map((f) => [f.id, f]));
@@ -84,10 +96,25 @@ export function DraftReport({
               <ol className="mt-1.5 flex flex-col gap-2">
                 {sortedFlags.map((flag, idx) => (
                   <li key={`${flag.rule_id}-${idx}`}>
-                    <FlagCard flag={flag} number={idx + 1} />
+                    <FlagCard
+                      flag={flag}
+                      number={idx + 1}
+                      onAcceptFix={onAcceptFlag ? () => onAcceptFlag(flag) : undefined}
+                      onDismiss={onDismissFlag ? () => onDismissFlag(flag) : undefined}
+                      actionBusy={flagActionBusy}
+                    />
                   </li>
                 ))}
               </ol>
+            )}
+            {dismissedCount > 0 && onRestoreDismissed && (
+              <button
+                type="button"
+                onClick={onRestoreDismissed}
+                className="mt-2 inline-flex cursor-pointer items-center text-[12px] font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Hiện {dismissedCount} cảnh báo đã bỏ qua
+              </button>
             )}
           </div>
 
