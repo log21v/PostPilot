@@ -11,6 +11,13 @@ export {
 } from "./Field";
 export { Notice, type NoticeProps } from "./Notice";
 export {
+  PlatformIcon,
+  resolvePlatformIconColor,
+  type PlatformIconProps,
+  type PlatformIconTone,
+  type PlatformKind,
+} from "./PlatformIcon";
+export {
   SYSTEM_STATUSES,
   statusView,
   type StatusContext,

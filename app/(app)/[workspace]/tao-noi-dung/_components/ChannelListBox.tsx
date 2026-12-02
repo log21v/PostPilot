@@ -1,6 +1,7 @@
 "use client";
 // MT-P1: List box thả xuống chọn nhiều kênh đăng (Facebook, Instagram, Email).
 import { useEffect, useId, useRef, useState } from "react";
+import { PlatformIcon } from "@/components/ui";
 import {
   CHANNEL_OPTIONS,
   formatSelectedChannelsSummary,
@@ -65,7 +66,8 @@ export function ChannelListBox({
   }, [open]);
 
   const summary = formatSelectedChannelsSummary(selection);
-  const noneSelected = summary === "Chưa chọn kênh";
+  const selectedOptions = CHANNEL_OPTIONS.filter((opt) => selection[opt.key]);
+  const noneSelected = selectedOptions.length === 0;
 
   return (
     <div ref={containerRef} className="relative">
@@ -89,7 +91,18 @@ export function ChannelListBox({
           disabled ? "cursor-not-allowed opacity-60" : "",
         ].join(" ")}
       >
-        <span className="truncate">{summary}</span>
+        {noneSelected ? (
+          <span className="truncate">{summary}</span>
+        ) : (
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+            {selectedOptions.map((option) => (
+              <span key={option.key} className="inline-flex items-center gap-1 whitespace-nowrap">
+                <PlatformIcon platform={option.key} size={15} />
+                <span>{option.label}</span>
+              </span>
+            ))}
+          </span>
+        )}
         <ChevronIcon open={open} />
       </button>
 
@@ -125,6 +138,7 @@ export function ChannelListBox({
                   onChange={() => onToggle(option.key)}
                   className="h-4 w-4 accent-primary"
                 />
+                <PlatformIcon platform={option.key} size={16} />
                 <span>{option.label}</span>
               </label>
             );

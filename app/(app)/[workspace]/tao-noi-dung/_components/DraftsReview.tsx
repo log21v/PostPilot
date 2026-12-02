@@ -2,7 +2,7 @@
 // Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Badge, Button, Notice, type StatusTone } from "@/components/ui";
+import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { Fact } from "@/lib/pipeline/extractFacts";
@@ -49,13 +49,6 @@ function getTabBrandClasses(channel: VariantDraft["channel"], isActive: boolean)
   return isActive
     ? "border-primary bg-primary text-primary-foreground"
     : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft";
-}
-
-function getTabDotClass(channel: VariantDraft["channel"]): string {
-  if (channel === "facebook") return "bg-brand-facebook";
-  if (channel === "instagram") return "pp-brand-instagram-dot";
-  if (channel === "email") return "bg-brand-email";
-  return "bg-primary";
 }
 
 function getStatusPillClass(tone: StatusTone): string {
@@ -188,9 +181,12 @@ function DraftCard({
       <div>
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="text-section font-semibold text-foreground">
-              {CHANNEL_LABELS[draft.channel]}
-              {segmentName ? ` · ${segmentName}` : ""}
+            <h3 className="flex items-center gap-1.5 text-section font-semibold text-foreground">
+              <PlatformIcon platform={draft.channel} tone="brand" size={16} />
+              <span>
+                {CHANNEL_LABELS[draft.channel]}
+                {segmentName ? ` · ${segmentName}` : ""}
+              </span>
             </h3>
             {isEdited && (
               <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold leading-none text-primary">
@@ -376,12 +372,11 @@ export function DraftsReview({
                       getTabBrandClasses(tab.channel, isActive),
                     ].join(" ")}
                   >
-                    {!isActive && (
-                      <span
-                        aria-hidden="true"
-                        className={["h-2 w-2 shrink-0 rounded-full", getTabDotClass(tab.channel)].join(" ")}
-                      />
-                    )}
+                    <PlatformIcon
+                      platform={tab.channel}
+                      tone={isActive ? "inverse" : "brand"}
+                      size={16}
+                    />
                     <span>{tab.label}</span>
                     <span
                       className={[
