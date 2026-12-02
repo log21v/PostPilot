@@ -336,20 +336,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function executeFromSource(run: number, resolvedSource: SourceDraft) {
     setSource(resolvedSource);
 
-    // Gợi ý chế độ tự động từ nội dung nguồn (trừ khi người dùng vừa chủ động đổi chế độ trước khi bấm Viết lại).
-    let effectivePipelineMode: SuggestedMode;
-    if (modeOverridden) {
-      effectivePipelineMode = toPipelineMode(mode);
-      setModeConfirmed(true);
-    } else {
-      const suggestion = suggestMode(resolvedSource.text);
-      effectivePipelineMode = suggestion.mode;
-      setMode(suggestion.mode === "campaign" ? "promo" : "news");
-      setModeSuggestion(suggestion);
-      setModeConfirmed(false);
-    }
-
-    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction).
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — gộp luôn gợi ý chế độ của AI.
     setIsExtracting(true);
     setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
 
@@ -384,6 +371,28 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSaveWarning(extractRes.saveWarning ?? null);
     setSourceId(extractRes.sourceId);
     setUsedModel(extractRes.model);
+
+    // Dùng chế độ AI gợi ý từ bước 1; chỉ dùng luật từ khóa suggestMode làm dự phòng nếu AI không trả.
+    // Không ghi đè nếu người dùng đã chủ động đổi chế độ rồi bấm Viết lại.
+    let effectivePipelineMode: SuggestedMode;
+    if (modeOverridden) {
+      effectivePipelineMode = toPipelineMode(mode);
+      setModeConfirmed(true);
+    } else if (extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update") {
+      effectivePipelineMode = extractRes.suggestedMode;
+      setMode(extractRes.suggestedMode === "campaign" ? "promo" : "news");
+      setModeSuggestion({
+        mode: extractRes.suggestedMode,
+        reason: extractRes.modeReason?.trim() || "",
+      });
+      setModeConfirmed(false);
+    } else {
+      const fallback = suggestMode(updatedSource.text);
+      effectivePipelineMode = fallback.mode;
+      setMode(fallback.mode === "campaign" ? "promo" : "news");
+      setModeSuggestion(fallback);
+      setModeConfirmed(false);
+    }
 
     setStage("extract_facts", {
       status: "done",

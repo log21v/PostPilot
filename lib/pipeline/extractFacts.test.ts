@@ -179,6 +179,30 @@ describe("extractFacts (mock Gemini)", () => {
     delete bad.facts[1].quote;
     await expect(extractFacts(SOURCE, {}, deps(bad))).rejects.toMatchObject({ kind: "schema_mismatch" });
   });
+
+  it("MT-P1: trả suggestedMode campaign kèm modeReason khi AI phân loại quảng bá", async () => {
+    const campaignOut = {
+      ...mockOutput,
+      suggestedMode: "campaign",
+      modeReason: "Nội dung giới thiệu ưu đãi học phí và kêu gọi đăng ký sớm.",
+    };
+    const result = await extractFacts(SOURCE, {}, deps(campaignOut));
+    expect(result.suggestedMode).toBe("campaign");
+    expect(result.modeReason).toBe("Nội dung giới thiệu ưu đãi học phí và kêu gọi đăng ký sớm.");
+  });
+
+  it("MT-P1: thiếu suggestedMode/modeReason (kết quả cũ hoặc mock) → mặc định update và lý do rỗng", async () => {
+    const result = await extractFacts(SOURCE, {}, deps(mockOutput));
+    expect(result.suggestedMode).toBe("update");
+    expect(result.modeReason).toBe("");
+  });
+
+  it("MT-P1: AI trả suggestedMode giá trị lạ → chuẩn hóa về update", async () => {
+    const weird = { ...mockOutput, suggestedMode: "promo_special", modeReason: "  Lý do lạ  " };
+    const result = await extractFacts(SOURCE, {}, deps(weird));
+    expect(result.suggestedMode).toBe("update");
+    expect(result.modeReason).toBe("Lý do lạ");
+  });
 });
 
 describe("renumberFacts", () => {

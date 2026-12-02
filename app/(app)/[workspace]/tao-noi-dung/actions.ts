@@ -24,7 +24,7 @@ import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/l
 import { DEMO_BRANDS } from "@/lib/pipeline/brand";
 import { generateVariants, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
-import { extractFacts, FactListSchema, type ExtractFactsResult } from "@/lib/pipeline/extractFacts";
+import { extractFacts, FactListSchema, type ExtractFactsResult, type SuggestedMode } from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
@@ -95,8 +95,11 @@ export type ExtractFactsActionResult =
       saveWarning?: string;
       /** Model Gemini dùng cho bước này (MT-P1). */
       model: string;
+      /** Chế độ AI gợi ý gộp trong bước 1; undefined nếu kết quả cũ/mock thiếu để giao diện dùng luật dự phòng. */
+      suggestedMode?: SuggestedMode;
+      modeReason?: string;
       timings: StepTiming[];
-    } & ExtractFactsResult)
+    } & Omit<ExtractFactsResult, "suggestedMode" | "modeReason">)
   | StepError;
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
@@ -128,7 +131,20 @@ export async function extractFactsAction(input: {
       { onUsage: (u) => logUsage("step1", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
-    return { ok: true, ...result, ...saved, model: configuredGeminiModel(), timings: timer.timings };
+    const suggestedMode =
+      result.suggestedMode === "campaign" || result.suggestedMode === "update"
+        ? result.suggestedMode
+        : undefined;
+    const modeReason = typeof result.modeReason === "string" ? result.modeReason.trim() : undefined;
+    return {
+      ok: true,
+      ...result,
+      ...saved,
+      suggestedMode,
+      modeReason,
+      model: configuredGeminiModel(),
+      timings: timer.timings,
+    };
   } catch (err) {
     console.error("[gemini] step1 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };

@@ -43,10 +43,21 @@ describe("D31: mức suy nghĩ", () => {
 });
 
 describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => {
-  it("extractFactsAction gọi bước 1 với LOW", async () => {
+  it("extractFactsAction gọi bước 1 với LOW và chuyển tiếp suggestedMode/modeReason của AI", async () => {
     vi.stubEnv("NODE_ENV", "production");
+    extractFacts.mockResolvedValueOnce({
+      source: { title: "", publisher: "", published_date: "", url: "" },
+      facts: [],
+      flags: [],
+      suggestedMode: "campaign",
+      modeReason: "Bài có ưu đãi giảm giá rõ ràng.",
+    } as never);
     const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "Nội dung nguồn." });
     expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.suggestedMode).toBe("campaign");
+      expect(r.modeReason).toBe("Bài có ưu đãi giảm giá rõ ràng.");
+    }
     expect(extractFacts).toHaveBeenCalledWith(
       "Nội dung nguồn.",
       expect.objectContaining({ thinkingLevel: ThinkingLevel.LOW }),

@@ -1,5 +1,5 @@
-// MT-P1: gợi ý tự động chế độ viết bài ("update" = Báo tin, "campaign" = Quảng bá, khuyến mãi) bằng luật đơn giản.
-// TODO: sau này thay bằng bước phân loại chế độ trong lib/pipeline/ (Thùy).
+// MT-P1: luật từ khóa DỰ PHÒNG gợi ý chế độ ("update" = Báo tin, "campaign" = Quảng bá, khuyến mãi).
+// Chỉ dùng khi bước 1 (lib/pipeline/extractFacts.ts) không trả suggestedMode (lỗi, kết quả cũ hoặc thiếu trường).
 import type { GenerateVariantsInput } from "@/lib/pipeline/generateVariants";
 
 export type SuggestedMode = GenerateVariantsInput["mode"];
