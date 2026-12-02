@@ -145,9 +145,9 @@ export function sourceLine(source: SourceInfo): string {
 
 const CHANNEL_RULES: Record<Channel, string> = {
   facebook:
-    "Bài đăng Facebook hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, chung cho mọi người đọc; mở đầu bằng câu móc (hook) đi thẳng vào nội dung, KHÔNG chào hỏi kiểu chat.",
+    'Bài đăng Facebook hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, chung cho mọi người đọc. ĐỊNH DẠNG BÀI MẠNG XÃ HỘI, không viết thành một khối văn nghị luận: (1) dòng 1 là tiêu đề/câu móc (hook) ngắn, tối đa 90 ký tự, đi thẳng vào nội dung, có thể mở bằng 1 emoji; KHÔNG chào hỏi kiểu chat; (2) thân bài chia đoạn ngắn 1–3 câu, các đoạn cách nhau 1 dòng trống; khi liệt kê thì mỗi ý một dòng, đầu dòng bằng emoji/ký hiệu (✅, 👉, 📌 hoặc •); (3) lời kêu gọi hành động là 1 dòng riêng (điền cùng câu vào `cta`); (4) dòng "Nguồn: …, dd/mm/yyyy." (nếu có) là dòng RIÊNG cuối cùng của `text`, không chèn vào giữa đoạn; (5) hashtag chỉ đặt trong `hashtags` (hiển thị ở dòng cuối riêng), không viết trong `text`. Cả bài khoảng 3–5 emoji, không vượt giới hạn emoji trong giọng văn thương hiệu; hết suất emoji thì dùng • cho gạch đầu dòng.',
   instagram:
-    "Caption Instagram hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, ngắn, tối đa 2.200 ký tự; mở đầu bằng câu móc (hook) đi thẳng vào nội dung, KHÔNG chào hỏi kiểu chat; hashtag đặt trong `hashtags`.",
+    'Caption Instagram hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, ngắn hơn bài Facebook (thân bài 2–3 đoạn ngắn), tối đa 2.200 ký tự. ĐỊNH DẠNG BÀI MẠNG XÃ HỘI, không viết thành một khối văn nghị luận: (1) dòng 1 là tiêu đề/câu móc (hook) ngắn, tối đa 90 ký tự, đi thẳng vào nội dung, có thể mở bằng 1 emoji; KHÔNG chào hỏi kiểu chat; (2) thân bài chia đoạn ngắn 1–3 câu, các đoạn cách nhau 1 dòng trống; khi liệt kê thì mỗi ý một dòng, đầu dòng bằng emoji/ký hiệu (✅, 👉, 📌 hoặc •); (3) lời kêu gọi hành động là 1 dòng riêng (điền cùng câu vào `cta`); (4) dòng "Nguồn: …, dd/mm/yyyy." (nếu có) là dòng RIÊNG cuối cùng của `text`, không chèn vào giữa đoạn; (5) hashtag đặt trong `hashtags` (hiển thị ở dòng cuối riêng), không viết trong `text`. Cả bài khoảng 3–5 emoji, không vượt giới hạn emoji trong giọng văn thương hiệu; hết suất emoji thì dùng • cho gạch đầu dòng.',
   email: "Email gửi riêng cho một tệp: có `subject`; mở đầu \"Chào [Tên khách],\".",
   message: "Tin nhắn gửi riêng cho một tệp: ngắn (dưới 500 ký tự); mở đầu \"Chào [Tên khách],\".",
 };
@@ -157,6 +157,7 @@ function systemInstruction(input: GenerateVariantsInput): string {
   return [
     `Bạn viết bản nháp nội dung cho thương hiệu ${b.name}.`,
     "Với bài đăng mạng xã hội (facebook, instagram): viết thành bài đăng hoàn chỉnh của thương hiệu cho độc giả, mở đầu bằng câu móc (hook) về nội dung chính. TUYỆT ĐỐI KHÔNG mở đầu bằng lời chào kiểu trò chuyện (\"Chào bạn\", \"Xin chào\", \"Chào cả nhà\", \"Hello\"), KHÔNG trả lời hay nhắc lại yêu cầu/mô tả chủ đề của người dùng, KHÔNG dùng lời dẫn meta (\"Dưới đây là\", \"Bài viết này\", \"Theo yêu cầu\", \"Tôi sẽ\", \"Mình sẽ\").",
+    "Bài facebook/instagram viết theo định dạng bài mạng xã hội: dòng tiêu đề/câu móc ngắn, đoạn ngắn 1–3 câu cách nhau dòng trống, gạch đầu dòng bằng emoji khi liệt kê, CTA một dòng riêng, dòng \"Nguồn:\" một dòng riêng cuối `text`, hashtag chỉ trong `hashtags`. Định dạng không phải lý do để thêm ý hay số liệu ngoài dữ kiện. Email và tin nhắn giữ định dạng riêng của kênh.",
     "Chỉ dùng: các dữ kiện được đưa, đoạn kho tri thức loại BẰNG CHỨNG, hồ sơ thương hiệu, quy cách kênh, bảng tệp đã xác nhận.",
     "Không thêm số liệu, ngày, ưu đãi, điều kiện nào ngoài các nguồn đó. Số liệu phải kèm đủ điều kiện như trong `qualifiers`.",
     "Đoạn kho tri thức loại MẪU GIỌNG VĂN chỉ để bắt chước giọng và cấu trúc; KHÔNG lấy số liệu, ngày, ưu đãi từ đó; không trỏ evidence vào đó.",
@@ -195,7 +196,7 @@ export function buildGenerateVariantsPrompt(input: GenerateVariantsInput): strin
     `Chế độ: ${input.mode === "update" ? "Cập nhật chính thức" : "Chiến dịch"}. Sinh các bản sau theo schema JSON:`,
     ...slotLines,
     input.source
-      ? `Bài công khai (facebook, instagram) phải kết thúc bằng dòng: "${sourceLine(input.source)}"`
+      ? `Bài công khai (facebook, instagram) phải có dòng nguồn đứng RIÊNG một dòng ở cuối \`text\` (sau CTA, cách đoạn trên 1 dòng trống, không dính vào câu khác): "${sourceLine(input.source)}"`
       : "",
     input.matrix.needs_expert_input ? "Mọi tệp đang Chưa rõ: chỉ viết bài công khai chung." : "",
     topic

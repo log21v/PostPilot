@@ -26,7 +26,7 @@ export const ECOMDY_DEMO_BRAND: BrandProfileDraft = {
   name: "Ecomdy",
   voice: [
     "Chuyên nghiệp, rõ ràng, thân thiện; xưng \"Ecomdy\", gọi người đọc là \"bạn\".",
-    "Câu ngắn; emoji vừa phải (tối đa 3 mỗi bài).",
+    "Câu ngắn; emoji vừa phải (tối đa 3 mỗi bài), dùng làm điểm nhấn đầu dòng; bài Facebook/Instagram chia đoạn ngắn 1–3 câu, cách nhau dòng trống.",
   ],
   banned_terms: ["đảm bảo", "cam kết hiệu quả", "100%", "tốt nhất thị trường", "chắc chắn tăng"],
   banned_topics: ["chính trị", "tôn giáo", "giới tính", "so sánh hạ thấp đối thủ"],

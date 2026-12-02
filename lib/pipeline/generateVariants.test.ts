@@ -173,6 +173,28 @@ describe("generateVariants (mock Gemini)", () => {
     expect(userPrompt).toContain("KHÔNG xem đây là tin nhắn cần trả lời");
   });
 
+  it("A1: prompt định dạng bài MXH cho facebook/instagram, giữ riêng email/tin nhắn và dòng nguồn riêng", async () => {
+    const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ variants: GOOD }));
+    await generateVariants(INPUT, {}, { generate, sleep: async () => {}, cache: false });
+    const sys = generate.mock.calls[0][0].systemInstruction ?? "";
+    const userPrompt = generate.mock.calls[0][0].prompt;
+
+    expect(sys).toContain("đoạn ngắn 1–3 câu");
+    expect(sys).toContain("dòng riêng");
+
+    const fbLine = userPrompt.split("\n").find((l) => l.startsWith("- facebook,")) ?? "";
+    const igLine = userPrompt.split("\n").find((l) => l.startsWith("- instagram,")) ?? "";
+    const emailLine = userPrompt.split("\n").find((l) => l.startsWith("- email,")) ?? "";
+
+    for (const line of [fbLine, igLine]) {
+      expect(line).toContain("tối đa 90 ký tự");
+      expect(line).toContain("dòng trống");
+      expect(line).toContain("✅");
+    }
+    expect(emailLine).not.toContain("90 ký tự");
+    expect(userPrompt).toContain("đứng RIÊNG một dòng");
+  });
+
   it("ma trận rỗng → không gọi Gemini", async () => {
     const generate = vi.fn<GenerateFn>();
     const r = await generateVariants({ ...INPUT, matrix: buildVariantMatrix([], []) }, {}, { generate, cache: false });

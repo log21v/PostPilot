@@ -12,7 +12,7 @@ import { callGeminiJsonWithFallback, reviewModels, type GeminiDeps, type ModelUs
 import { formatDateVi, type SourceInfo, type VariantFlag } from "@/lib/pipeline/generateVariants";
 import { collectAllowedNumbers, extractNumbers } from "@/lib/pipeline/numbers";
 import { codeChecks, fullText, variantFlagToCheck, type DraftToCheck } from "./draftChecks";
-import { foldVietnamese, isEmojiOnly } from "./text";
+import { isEmojiOnly, normalizeForMatch } from "./text";
 import type { CheckFlag } from "./types";
 
 /** Loại lỗi bước 4 theo GIC_01 §8. */
@@ -164,10 +164,10 @@ export function buildReviewPrompt(input: ReviewInput): string {
     .join("\n\n");
 }
 
-/** Hai đoạn chồng nhau (so sau khi bỏ dấu, chữ thường). */
+/** Hai đoạn chồng nhau (chuẩn hóa NFC, giữ dấu, không phân biệt hoa thường). */
 function overlaps(a: string, b: string): boolean {
-  const x = foldVietnamese(a).toLowerCase().trim();
-  const y = foldVietnamese(b).toLowerCase().trim();
+  const x = normalizeForMatch(a);
+  const y = normalizeForMatch(b);
   return !!x && !!y && (x.includes(y) || y.includes(x));
 }
 

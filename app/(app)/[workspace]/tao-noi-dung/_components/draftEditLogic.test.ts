@@ -145,4 +145,14 @@ describe("draftEditLogic", () => {
     expect(updatedReviews?.[0].flags).toEqual([]);
     expect(updatedReviews?.[1]).toBe(baseReviews[1]);
   });
+
+  it("A1: sửa tay chèn dòng nguồn vào giữa đoạn → kiểm lại phía client báo LAYOUT_SOURCE_LINE", () => {
+    const inlineSourceDraft: VariantDraft = {
+      ...FB_DRAFT,
+      text: "Smart+ tối ưu chiến dịch tự động. Nguồn: TikTok Newsroom, 07/10/2024.",
+    };
+    const rechecked = recheckEditedDraftClient(inlineSourceDraft);
+    expect(rechecked.flags.map((f) => f.rule_id)).toContain("LAYOUT_SOURCE_LINE");
+    expect(rechecked.blocking).toBe(false);
+  });
 });

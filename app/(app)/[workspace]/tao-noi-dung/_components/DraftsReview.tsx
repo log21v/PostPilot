@@ -1,6 +1,6 @@
 "use client";
 // Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
@@ -17,7 +17,15 @@ import {
   buildDraftPlatformTabs,
   resolveActivePlatformTab,
   shouldShowPlatformTabs,
+  type DraftPlatformTab,
 } from "./draftTabsLogic";
+import { FlagCard } from "./FlagCard";
+import { HighlightedText } from "./HighlightedText";
+import {
+  locateFlags,
+  sortFlagsBySeverity,
+  type HighlightMark,
+} from "./flagHighlightLogic";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -135,6 +143,8 @@ function DraftCard({
   topic,
   isEdited,
   canEdit,
+  warningsOpen,
+  onToggleWarnings,
   onSaveEdit,
   onRevertEdit,
 }: {
@@ -150,6 +160,8 @@ function DraftCard({
   topic: string;
   isEdited: boolean;
   canEdit: boolean;
+  warningsOpen: boolean;
+  onToggleWarnings: () => void;
   onSaveEdit?: (ref: string, rawText: string) => void;
   onRevertEdit?: (ref: string) => void;
 }) {
@@ -157,6 +169,64 @@ function DraftCard({
   const status = summarizeDraftStatus(review);
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
+  const [flashNumber, setFlashNumber] = useState<number | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rawId = useId();
+  const idPrefix = rawId.replace(/:/g, "");
+  const warningsListId = `${idPrefix}-warnings`;
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  const hasFlags = (review?.flags.length ?? 0) > 0;
+  const showWarnings = warningsOpen && !editing && hasFlags && !!review;
+  const sortedFlags = showWarnings ? sortFlagsBySeverity(review.flags) : [];
+  const textLocated = showWarnings ? locateFlags(draft.text, sortedFlags) : null;
+  const hashtagLine = draft.hashtags.join(" ");
+  const hashtagLocated =
+    showWarnings && hashtagLine ? locateFlags(hashtagLine, sortedFlags) : null;
+
+  const textMarks: HighlightMark[] = textLocated
+    ? textLocated.items.flatMap((item) =>
+        item.ranges.map((r) => ({
+          number: item.number,
+          severity: item.flag.severity,
+          start: r.start,
+          end: r.end,
+        })),
+      )
+    : [];
+  const hashtagMarks: HighlightMark[] = hashtagLocated
+    ? hashtagLocated.items.flatMap((item) =>
+        item.ranges.map((r) => ({
+          number: item.number,
+          severity: item.flag.severity,
+          start: r.start,
+          end: r.end,
+        })),
+      )
+    : [];
+  const textAnchorNumbers = new Set(
+    (textLocated?.items ?? [])
+      .filter((item) => item.ranges.length > 0)
+      .map((item) => item.number),
+  );
+  const hashtagAnchorNumbers = new Set(
+    (hashtagLocated?.items ?? [])
+      .filter((item) => item.ranges.length > 0 && !textAnchorNumbers.has(item.number))
+      .map((item) => item.number),
+  );
+
+  function handleSelectFlag(num: number) {
+    const target = document.getElementById(`${idPrefix}-hl-${num}`);
+    target?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setFlashNumber(num);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlashNumber(null), 1500);
+  }
 
   function startEditing() {
     setEditValue(formatDraftForEditing(draft));
@@ -196,11 +266,32 @@ function DraftCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge
-              tone={status.tone}
-              icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
-              label={status.label}
-            />
+            {hasFlags ? (
+              <button
+                type="button"
+                aria-expanded={warningsOpen}
+                aria-controls={warningsListId}
+                onClick={onToggleWarnings}
+                className={[
+                  "inline-flex min-h-[2rem] cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-semibold transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                  getStatusPillClass(status.tone),
+                ].join(" ")}
+              >
+                <span aria-hidden="true">
+                  {status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
+                </span>
+                <span>{status.label}</span>
+                <span aria-hidden="true" className="text-[11px]">
+                  {warningsOpen ? "▴" : "▾"}
+                </span>
+              </button>
+            ) : (
+              <Badge
+                tone={status.tone}
+                icon={status.tone === "ok" ? "✓" : status.tone === "action" ? "!" : "•"}
+                label={status.label}
+              />
+            )}
             {canEdit && onSaveEdit && !editing && (
               <button
                 type="button"
@@ -243,6 +334,27 @@ function DraftCard({
               </button>
             </div>
           </div>
+        ) : showWarnings && textLocated ? (
+          <>
+            <HighlightedText
+              text={textLocated.text}
+              marks={textMarks}
+              idPrefix={idPrefix}
+              flashNumber={flashNumber}
+              anchorNumbers={textAnchorNumbers}
+              className="mt-2 whitespace-pre-line text-body text-foreground"
+            />
+            {draft.hashtags.length > 0 && hashtagLocated && (
+              <HighlightedText
+                text={hashtagLocated.text}
+                marks={hashtagMarks}
+                idPrefix={idPrefix}
+                flashNumber={flashNumber}
+                anchorNumbers={hashtagAnchorNumbers}
+                className="mt-1.5 text-caption text-brand-dark"
+              />
+            )}
+          </>
         ) : (
           <>
             <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
@@ -250,6 +362,34 @@ function DraftCard({
               <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
             )}
           </>
+        )}
+
+        {showWarnings && textLocated && (
+          <div
+            id={warningsListId}
+            className="mt-3 flex flex-col gap-2 border-t border-border pt-2.5"
+          >
+            <p className="text-caption font-semibold text-foreground">
+              Cảnh báo của bài này ({sortedFlags.length})
+            </p>
+            <ol className="flex flex-col gap-2">
+              {textLocated.items.map((item, idx) => {
+                const tagRanges = hashtagLocated?.items[idx]?.ranges ?? [];
+                const isLocated = item.ranges.length > 0 || tagRanges.length > 0;
+                return (
+                  <li key={`${item.flag.rule_id}-${idx}`}>
+                    <FlagCard
+                      flag={item.flag}
+                      number={item.number}
+                      located={isLocated}
+                      highlighted={flashNumber === item.number}
+                      onSelect={isLocated ? () => handleSelectFlag(item.number) : undefined}
+                    />
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
         )}
       </div>
 
@@ -296,10 +436,43 @@ export function DraftsReview({
   onOpenSummary,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
+  const [openWarningRefs, setOpenWarningRefs] = useState<Set<string>>(() => new Set());
 
   const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
+
+  function toggleWarningRef(ref: string) {
+    setOpenWarningRefs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ref)) next.delete(ref);
+      else next.add(ref);
+      return next;
+    });
+  }
+
+  function toggleTabWarnings(tab: DraftPlatformTab) {
+    const flaggedRefs = tab.drafts
+      .map((d) => refOf(d))
+      .filter((ref) => (reviewByRef.get(ref)?.flags.length ?? 0) > 0);
+    if (flaggedRefs.length === 0) return;
+
+    const allOpen = flaggedRefs.every((ref) => openWarningRefs.has(ref));
+    if (allOpen) {
+      setOpenWarningRefs((prev) => {
+        const next = new Set(prev);
+        for (const ref of flaggedRefs) next.delete(ref);
+        return next;
+      });
+    } else {
+      setSelectedChannel(tab.channel);
+      setOpenWarningRefs((prev) => {
+        const next = new Set(prev);
+        for (const ref of flaggedRefs) next.add(ref);
+        return next;
+      });
+    }
+  }
 
   if (isWriting) return null;
 
@@ -358,35 +531,58 @@ export function DraftsReview({
               {tabs.map((tab) => {
                 const isActive = tab.channel === activeTab?.channel;
                 const statusPillClass = getStatusPillClass(tab.status.tone);
+                const flaggedRefs = tab.drafts
+                  .map((d) => refOf(d))
+                  .filter((ref) => (reviewByRef.get(ref)?.flags.length ?? 0) > 0);
+                const tabWarningsOpen =
+                  flaggedRefs.length > 0 && flaggedRefs.every((ref) => openWarningRefs.has(ref));
 
                 return (
-                  <button
+                  <div
                     key={tab.channel}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    onClick={() => setSelectedChannel(tab.channel)}
                     className={[
-                      "inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border px-3 py-1 text-caption font-semibold transition-colors",
-                      "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      "inline-flex min-h-[2.25rem] items-center gap-1 rounded-control border px-2 py-1 text-caption font-semibold transition-colors",
                       getTabBrandClasses(tab.channel, isActive),
                     ].join(" ")}
                   >
-                    <PlatformIcon
-                      platform={tab.channel}
-                      tone={isActive ? "inverse" : "brand"}
-                      size={16}
-                    />
-                    <span>{tab.label}</span>
-                    <span
-                      className={[
-                        "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
-                        statusPillClass,
-                      ].join(" ")}
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      onClick={() => setSelectedChannel(tab.channel)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
-                      {tab.status.label}
-                    </span>
-                  </button>
+                      <PlatformIcon
+                        platform={tab.channel}
+                        tone={isActive ? "inverse" : "brand"}
+                        size={16}
+                      />
+                      <span>{tab.label}</span>
+                    </button>
+                    {tab.status.count > 0 ? (
+                      <button
+                        type="button"
+                        aria-expanded={tabWarningsOpen}
+                        onClick={() => toggleTabWarnings(tab)}
+                        className={[
+                          "inline-flex cursor-pointer items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          statusPillClass,
+                        ].join(" ")}
+                      >
+                        <span>{tab.status.label}</span>
+                        <span aria-hidden="true">{tabWarningsOpen ? "▴" : "▾"}</span>
+                      </button>
+                    ) : (
+                      <span
+                        className={[
+                          "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                          statusPillClass,
+                        ].join(" ")}
+                      >
+                        {tab.status.label}
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -422,6 +618,8 @@ export function DraftsReview({
               topic={topic}
               isEdited={Boolean(editedRefs?.has(ref))}
               canEdit={!submittedForApproval}
+              warningsOpen={openWarningRefs.has(ref)}
+              onToggleWarnings={() => toggleWarningRef(ref)}
               onSaveEdit={onSaveEdit}
               onRevertEdit={onRevertEdit}
             />
@@ -437,7 +635,7 @@ export function DraftsReview({
 
           {!isChecking && reviews && blockingCount > 0 && (
             <p role="status" className="text-caption text-state-action">
-              Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
+              Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
             </p>
           )}
 

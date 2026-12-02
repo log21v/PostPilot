@@ -1061,7 +1061,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
               {!isChecking && effectiveReviews && blockingCount > 0 && (
                 <p role="status" className="text-caption text-state-action">
-                  Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm &ldquo;Xem chi tiết&rdquo; trên thẻ bài để xem chỗ cần sửa.
+                  Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
                 </p>
               )}
 

@@ -50,6 +50,10 @@ describe("CNT-01 từ rủi ro cao", () => {
   it("→ review (cần ngữ cảnh, không block chỉ vì từ khóa: FIX-07)", () => {
     expect(find("Phim nói về bạo lực học đường", "CNT-01")[0]).toMatchObject({ severity: "review" });
   });
+
+  it('"từ từ" không bị bắt nhầm thành "tự tử"', () => {
+    expect(find("Ecomdy đi từ từ từng bước để tối ưu chiến dịch.", "CNT-01")).toHaveLength(0);
+  });
 });
 
 describe("CNT-08 hàng hạn chế", () => {

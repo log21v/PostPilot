@@ -1,5 +1,6 @@
 // Logic thuần cho chỉnh sửa caption từng bản nháp và chạy lại các kiểm tra xác định phía client (không gọi Gemini).
 import { checkContent } from "@/lib/checks/content";
+import { checkSocialLayout } from "@/lib/checks/layout";
 import { checkConversationalOpening } from "@/lib/checks/opening";
 import { checkInstagramCaption } from "@/lib/checks/platform";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
@@ -14,6 +15,8 @@ const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "IG_HASHTAG_COUNT",
   "IG_MENTION_COUNT",
   "VOICE_CONVERSATIONAL_OPENING",
+  "LAYOUT_LONG_PARAGRAPH",
+  "LAYOUT_SOURCE_LINE",
   "CNT-01",
   "CNT-03",
   "CNT-06",
@@ -131,6 +134,7 @@ export function recheckEditedDraftClient(
 
   const freshFlags: CheckFlag[] = [
     ...checkConversationalOpening(draft.channel, draft.text),
+    ...checkSocialLayout(draft.channel, draft.text),
     ...(draft.channel === "instagram"
       ? checkInstagramCaption(captionWithTags).map((f) => ({ ...f, detected_by: "code" as const }))
       : []),
