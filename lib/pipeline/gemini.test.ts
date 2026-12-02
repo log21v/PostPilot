@@ -16,6 +16,7 @@ vi.mock("@/lib/env", () => ({
 import {
   ACTION_BUDGET_MS,
   callGeminiJson,
+  callGeminiJsonWithFallback,
   createTimeBudget,
   GeminiError,
   MAX_ATTEMPTS,
@@ -180,7 +181,7 @@ describe("callGeminiJson", () => {
       await vi.advanceTimersByTimeAsync(MAX_CALL_TIMEOUT_MS - 1);
       expect(timer.timings).toHaveLength(0); // chưa tới mốc thì chưa ngắt
       await vi.advanceTimersByTimeAsync(1);
-      expect(timer.timings).toEqual([{ step: "step1", attempt: 1, ms: MAX_CALL_TIMEOUT_MS, timeoutMs: MAX_CALL_TIMEOUT_MS, outcome: "timeout" }]);
+      expect(timer.timings).toEqual([{ step: "step1", attempt: 1, ms: MAX_CALL_TIMEOUT_MS, timeoutMs: MAX_CALL_TIMEOUT_MS, outcome: "timeout", model: "test-model" }]);
       await vi.advanceTimersByTimeAsync(MAX_CALL_TIMEOUT_MS);
       const err = await p;
       expect(generate).toHaveBeenCalledTimes(2);
@@ -214,7 +215,7 @@ describe("callGeminiJson", () => {
       const err = await callGeminiJson(req, { generate, sleep: noSleep, cache: false, budget, onAttempt }).catch((e) => e);
       expect(generate).toHaveBeenCalledTimes(1);
       expect(noSleep).not.toHaveBeenCalled();
-      expect(onAttempt).toHaveBeenCalledWith({ attempt: 1, ms: 90_000, timeoutMs: 90_000, outcome: "http_503" });
+      expect(onAttempt).toHaveBeenCalledWith({ attempt: 1, ms: 90_000, timeoutMs: 90_000, outcome: "http_503", model: "test-model" });
       expect(err).toBeInstanceOf(GeminiError);
       expect(err.message).toContain("hết thời gian cho phép");
       const shown = toStepError(err);
@@ -306,6 +307,30 @@ describe("callGeminiJson", () => {
       const generate: GenerateFn = async () => '{"ok":"sai"}';
       await callGeminiJson(req, { generate, sleep: noSleep, cache: true, cacheDir: dir }).catch(() => {});
       expect(await readdir(dir)).toHaveLength(0);
+    });
+  });
+
+  describe("MT-P2: hàm dùng chung cho đọc ảnh (MT-P3 của Ngân)", () => {
+    const img = { mimeType: "image/png" as const, data: "aGVsbG8=" };
+
+    it("truyền ảnh tới hàm gọi model và dùng model rà soát", async () => {
+      const generate = vi.fn<GenerateFn>(async () => '{"ok":true}');
+      const r = await callGeminiJsonWithFallback({ ...req, images: [img] }, { generate, sleep: noSleep, cache: false });
+      expect(generate.mock.calls[0][0].images).toEqual([img]);
+      expect(r).toEqual({ data: { ok: true }, model: "gemini-4-hydrogen", usedFallback: false });
+    });
+
+    it("ảnh + 503 → chuyển Flash, vẫn gửi ảnh", async () => {
+      const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(apiError(503)).mockResolvedValueOnce('{"ok":true}');
+      const r = await callGeminiJsonWithFallback({ ...req, images: [img] }, { generate, sleep: noSleep, cache: false });
+      expect(generate.mock.calls[1][0]).toMatchObject({ model: "gemini-3.8-flash", images: [img] });
+      expect(r.usedFallback).toBe(true);
+    });
+
+    it("không có ảnh thì không gửi trường images (khóa cache bước chữ không đổi)", async () => {
+      const generate = vi.fn<GenerateFn>(async () => '{"ok":true}');
+      await callGeminiJson(req, { generate, sleep: noSleep, cache: false });
+      expect(generate.mock.calls[0][0]).not.toHaveProperty("images");
     });
   });
 });

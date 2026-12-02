@@ -13,6 +13,8 @@ const ServerEnv = z.object({
   // Tùy chọn khi dựng khung: thiếu khóa không làm app sập. Mọi đường gọi Gemini phải dùng requireGeminiKey().
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
+  // MT-P2 (D47): model rà soát cho bước 4 và đọc ảnh; gặp 503/429 tự về gemini-3.8-flash (lib/pipeline/gemini.ts).
+  GEMINI_REVIEW_MODEL: z.string().min(1).default("gemini-4-hydrogen"),
   META_GRAPH_VERSION: z.string().default("v27.0"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),

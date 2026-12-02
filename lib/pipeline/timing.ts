@@ -15,6 +15,8 @@ export interface GeminiAttempt {
   /** Mốc ngắt của lần gọi này (ms). */
   timeoutMs: number;
   outcome: AttemptOutcome;
+  /** MT-P2: model của lần gọi này (bước 4 có thể chuyển sang model dự phòng). */
+  model?: string;
 }
 
 export interface StepTiming extends GeminiAttempt {
