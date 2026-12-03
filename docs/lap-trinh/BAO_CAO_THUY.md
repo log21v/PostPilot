@@ -897,5 +897,24 @@ feat/mt-p3a-analyze-image
   - `CNT-06` (bài yêu cầu người xem gửi mật khẩu/OTP) vẫn `overridable: false` vì không có trong danh sách 10 mã. Theo D55 thì giao diện vẫn cho bỏ qua, nhưng DB lưu `false`. Long muốn đổi luôn cho khớp, hay giữ?
   - Còn 2 chỗ nói về giảm phân phối nhưng không phải lời "né bộ lọc", Thùy chưa sửa: thẻ gộp từ nhạy cảm ở `sentence.ts` ("dễ bị nền tảng hạn chế phân phối hoặc gỡ bài") và `SENSITIVE_CONTEXT_FRAMING` ở `policyChecks.ts` ("hạn chế bóp tương tác"). Long thấy cần sửa thì Thùy sửa.
 
-- **Mục 6 (chạy lại trên Vercel sau khi gộp #49, #50):** chưa chạy. Trình duyệt mới mở đang ở trang đăng nhập; Thùy tự đăng nhập rồi chạy (ghi số liệu sau).
+- **Mục 6 (chạy lại trên Vercel sau khi gộp #49, #50):** đã chạy 04/12 khoảng 02:37, xem mục kế tiếp.
 - **Mục 8 (đối chiếu từng dòng 4 tài liệu chính sách với trang chính thức, hạn trước 05/12):** chưa làm được. 4 file `CHINH_SACH_FACEBOOK_2026.md`, `CHINH_SACH_INSTAGRAM_2026.md`, `CHINH_SACH_EMAIL_MARKETING.md`, `CHU_DE_TU_NGU_NHAY_CAM.md` không có trong repo và không tìm thấy trên Drive của Thùy (tìm 04/12 02:40). Nhờ Long gửi file hoặc chỉ chỗ để.
+
+## Chạy lại trên Vercel sau khi gộp #49, #50 (giấy 2.12 mục 6) — 04/12/2026 khoảng 02:37 (giờ VN)
+- Bản deploy: `main` 8e607eb (đã có #49, #50, #51; **chưa có** #52). Tài khoản thử Vy (Nắng Sân Trường Studio), Thùy tự đăng nhập. Không bấm Gửi duyệt; DB chỉ có bản nháp (`content_items.status = draft`).
+- Đầu vào: dán 1 thông báo hư cấu ngắn, **không kèm link**: mở lịch kỷ yếu 2027 từ 15/12/2026, đặt cọc trước 31/12/2026 tặng 1 buổi ngoại cảnh, cọc 2.000.000 đồng. Chọn chủ đề "Thông báo mở lịch chụp kỷ yếu mùa 2027" (Tin cập nhật).
+- Thời gian gọi Gemini: bước 1 27,3 giây; bước 2 4,2 giây; bước 3 7,7 giây; bước 4 2,7 giây. Mỗi bước 1 lần, không lỗi.
+- Model viết `gemini-3.8-flash`, model kiểm `gemini-4-hydrogen` (không phải dự phòng).
+- Gọi Gemini thật: **4 lần**, chi phí ước ~0,05 USD (theo số B09).
+- Kết quả:
+  - **Đạt:** tra kho ra đúng 4 tài liệu NST, không còn chữ "dữ liệu mẫu" ở vạch tra kho (PR #50). Facebook "Đạt"; Instagram chỉ có 1 lưu ý giọng văn.
+  - **Còn lỗi, chưa sửa:** cả 2 bài vẫn có dòng "Nguồn: Nắng Sân Trường Studio, 15/12/2026."
+    - Nơi đăng: bước 1 đọc ra "Nắng Sân Trường Studio" từ chính đoạn dán (DB `sources.publisher`), nên `hasCitableSource` coi là có nguồn và đòi dòng "Nguồn:".
+    - Ngày: DB lưu `published_date = null`, nhưng màn hình tự đoán ngày đăng bằng ngày đầu tiên trong đoạn dán (`buildTextSource` → `normalizeDate`, `CreateContentFlow.tsx`). 15/12/2026 là ngày mở lịch, không phải ngày đăng.
+    - PR #50 chỉ chặn trường hợp không có nơi đăng lẫn link, nên chưa bắt được trường hợp này.
+  - **Nhóm khách:** chế độ Cập nhật của NST vẫn hiện 5 nhóm Ecomdy, ra "5 chưa rõ". PR #52 chỉ tắt bước này ở chế độ Chiến dịch (đúng giấy 2.12 mục 4).
+- **Q-AG-34 (Long chọn):**
+  - (a) Bài dán không có link thì không tự đoán ngày đăng từ đoạn dán. Chỉ giữ ngày khi bước 1 đọc ra ngày đăng thật. Thùy đề xuất cách này.
+  - (b) Thêm: bỏ dòng nguồn khi nơi đăng chính là thương hiệu của workspace (bài tự giới thiệu).
+  - (c) Giữ nguyên.
+  - Thêm câu hỏi: chế độ Cập nhật của NST có tắt bước nhóm khách luôn không?
