@@ -358,14 +358,17 @@ async function generateWithRetry(
 }
 
 // ---------------------------------------------------------------------------------------------
-// MT-P2 (D47, sửa D19): model rà soát cho bước 4 và đọc ảnh, gặp 503/429 tự về Flash.
+// MT-P2 (D47, sửa D19): model rà soát cho bước 4 và đọc ảnh, gặp 503/429 (và 404, D50) tự về Flash.
 
 /** Model rà soát mặc định khi không có biến GEMINI_REVIEW_MODEL. */
 export const DEFAULT_REVIEW_MODEL = "gemini-4-hydrogen";
 /** Model dự phòng khi model rà soát quá tải (D47). */
 export const FALLBACK_REVIEW_MODEL = "gemini-3.8-flash";
-/** Mã HTTP làm chuyển sang model dự phòng. Lỗi khác giữ luật cũ (không chuyển). */
-export const FALLBACK_STATUSES: readonly number[] = [429, 503];
+/**
+ * Mã HTTP làm chuyển sang model dự phòng: 429/503 (D47) và 404 (D50: key mất quyền dùng model rà soát,
+ * hoặc tên model sai). Lỗi khác giữ luật cũ (không chuyển).
+ */
+export const FALLBACK_STATUSES: readonly number[] = [404, 429, 503];
 
 export interface ModelUsed {
   /** Model đã cho ra kết quả. */
