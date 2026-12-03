@@ -202,3 +202,19 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy: không có phát sinh mới. Tạo nội dung vẫn dùng `DEMO_KNOWLEDGE` hard-code và cần Long/Thùy nối DB trước khi nói kho seed đã tham gia pipeline.
 - Câu hỏi cho luồng Lập trình: Long kiểm E2E màn Cài đặt và mở/gộp PR; Long/Thùy nhận bàn giao để thay kho mẫu bằng truy xuất DB trong phần họ giữ.
 - Giờ push cuối cùng lên GitHub: chưa push.
+
+## G0.5 + C06 — Đối chiếu IG, seed/migration và trạng thái PR — 03/12/2026 17:16 (giờ VN)
+- Người giao: Ngân · Nhánh chứa báo cáo: `feat/c06-settings-seed` (worktree `C:\Users\ASUS\AppData\Local\Temp\opencode\postpilot-g05-verify`) · PR: chưa mở (đã kiểm danh sách PR).
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản đính kèm).
+- Trạng thái: Làm một phần — xác minh được git/nhánh/PR và `check`/`build`; **chưa xác minh được `publish_records` và seed trên DB** vì khóa service role trả 401.
+- File đã thêm/sửa/xóa: chỉ nối thêm mục báo cáo này; không sửa mã, migration, seed hay DB.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build` trên nhánh `feat/c06-settings-seed` tại `4814f93`: xanh; typecheck/lint đạt, 38 file / 501 test qua; `npm run build` thành công.
+- Cách tự kiểm "Xong khi" (phần xác minh):
+  - Git: `origin/main` mới nhất `e26a07a` (03/12, gộp PR #36). `gh` không có trên máy; đã đọc GitHub API chỉ-đọc bằng credential sẵn có, không in khóa.
+  - PR: #21 `feat/c04-schema-db-media` gộp 30/11 18:54 VN; #22 `feat/c05-auth-workspace` gộp 30/11 20:24 VN; #32 `feat/c15-publish` gộp 02/12 19:40 VN (nhánh này chứa commit C13 `6641da9`, nên C13 lên `main` qua #32, không có PR riêng). Không có PR nào cho `feat/c13-approval-core`, `feat/c06-settings-seed` (`4814f93`), `feat/mt-p3-signed-upload` (`6a18428`); cả ba nhánh đã đẩy lên `origin` nhưng chưa gộp.
+  - C06: `supabase/migrations/0007_c06_workspace_settings.sql` chỉ có trên nhánh c06, **không có trên `origin/main`**; commit `dfc254b` thêm 0007 + `seed-c06.mjs`/`seed-c06-data.mjs` + actions/test, commit `4814f93` chỉ thêm báo cáo. Nhánh C04 có 0001–0004 (đã gộp); `origin/main` hiện có 0001–0006.
+  - IG `publish_records`: **chưa xác minh được**. `.env.local` trỏ project `kyjiehjmhreykfkgdein.supabase.co`; khóa anon trả HTTP 200 nhưng RLS không lộ dòng nào; khóa service role dạng `sb_secret_…` trả 401 với cả `apikey`, `Authorization: Bearer` và cả hai. Không có bằng chứng trực tiếp dòng IG; thông tin "Long xác nhận đăng thật FB + IG" trong báo cáo trước vẫn chỉ là gián tiếp.
+- Lệch so với giấy: không chạy migration/seed, không sửa dữ liệu, không đăng nhập Facebook/Instagram; không kiểm được DB do khóa.
+- Câu hỏi cho luồng Lập trình: Q-AG-22: khóa service role trong `.env.local` bị 401 — nhờ Long cấp khóa mới (hoặc tự chạy SQL chỉ-đọc `select channel, status, platform_post_id, created_at from publish_records order by created_at desc`) để xác nhận dòng IG, và xác nhận 0007 đã chạy trên DB chung.
+- Giờ push cuối cùng lên GitHub: [điền sau khi push].
