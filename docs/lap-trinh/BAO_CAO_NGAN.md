@@ -213,3 +213,39 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: giữ bước xử lý thuần, không tự nối vào pipeline của Thùy hoặc màn tạo bài của Long; chưa làm tiến độ 3 bước.
 - Câu hỏi cho luồng Lập trình: không; cần Long kiểm nối xử lý ảnh và Vercel ở lượt tiếp theo.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 16:32 (giờ VN), nhánh `feat/mt-p3-crop-4x5`; không push `main`.
+
+## MT-P3 phần 3 — Nối kiểm ảnh và lưu bản 4:5 — 03/12/2026 16:51 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` từ `feat/mt-p3-crop-4x5` · PR: chưa mở; nhánh crop phải gộp trước hoặc chọn làm base.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Làm một phần — code/test local đạt; chưa thử Vercel/ảnh thật, chưa nối cờ ảnh vào bước kiểm của bài viết.
+- File đã thêm/sửa/xóa: `lib/image/process.ts`, `process.test.ts`, route `app/(app)/[workspace]/kho-media/process/route.ts`, cập nhật `kho-media/page.tsx`, `_components/ImageUpload.tsx`, thêm báo cáo.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có POST `/{workspace}/kho-media/process` nhận `assetId`, trả tiến độ NDJSON rồi kết quả (cờ, cảnh báo, model, số lượt gọi). Không đổi schema, env, types chung, pipeline Thùy hoặc màn tạo bài Long.
+- Kết quả `npm run check` và `npm run build`: xanh; typecheck/lint đạt, 55 file / 654 test qua, Turbopack build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": upload bản gốc như cũ → server kiểm membership và đọc bytes trong bucket riêng → ảnh không có người được xoay/giảm trước khi gọi `analyzeImage`, dùng regions crop 4:5; ảnh có người bỏ qua Gemini khi chưa xác nhận key trả phí; lỗi AI vẫn crop giữa nhưng hiển thị “chưa kiểm được nội dung ảnh”, không tự coi đạt. Bản JPEG 1080×1350 ≤8 MB được lưu `kind=edited`, `original_asset_id` trỏ ảnh gốc; giao diện liệt kê cả hai và nhận ba mốc tiến độ kiểm/giảm/crop. Test mock không gọi Gemini thật; số lượt Gemini thực tế **0**, chi phí thực tế **0** trong lượt test; một ảnh thật có thể gọi 1–2 lượt tùy fallback, chi phí cần đối chiếu bảng giá/model và log khi nghiệm thu. Chưa kiểm trên Vercel bằng ảnh đã soát.
+- Lệch so với giấy 2.1: chưa truyền cờ ảnh sang `imageFlags` ở bước kiểm bài vì thuộc pipeline Thùy; hiện chỉ hiển thị ở Kho ảnh. Không gửi ảnh có người lên Gemini cho đến khi Long xác nhận key trả phí Vercel; bản crop lúc chưa kiểm **không được tự dùng để đăng**.
+- Câu hỏi cho luồng Lập trình: Q-AG-27: Long/Thùy chốt điểm nối cờ ảnh vào bước kiểm của bài và xác nhận key trả phí trên Vercel trước khi dùng ảnh học sinh; Long kiểm Vercel bằng ảnh không người đã soát. Không tự sửa thư mục Thùy.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 16:51 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## MT-P3 — Đối chiếu ảnh thử local trong DB — 03/12/2026 17:14 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Làm một phần — local đã lưu ảnh gốc và ảnh 4:5; Vercel và Gemini chưa xác minh.
+- File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại (chỉ xem ảnh và SELECT); code trước đó đạt 654/654 test, build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": ảnh chụp Long gửi cho thấy Kho ảnh có JPEG “Ảnh gốc” và “Bản 4:5”. SELECT read-only trên DB chính thức `kyjiehjmhreykfkgdein` cho thấy ảnh gốc mới 736×414, 18.977 bytes, tạo 17:13:10 VN; ảnh đã xử lý `kind=edited`, JPEG 1080×1350, 70.850 bytes (<8 MB), tạo 17:13:25 VN, `original_asset_id` trỏ đúng ảnh gốc còn tồn tại. Không upload lại và không gọi Gemini trong lượt đối chiếu. Chưa có ảnh ba mốc tiến độ/cờ cảnh báo, log số lần gọi Gemini, hoặc test trên Vercel.
+- Lệch so với giấy 2.1: chưa đủ “Xong khi” Vercel và chi phí AI; ảnh test local chưa chứng minh Gemini có chạy/đã trả cờ.
+- Câu hỏi cho luồng Lập trình: Q-AG-28: Long cung cấp ảnh chụp ba trạng thái tiến độ và cảnh báo sau xử lý (nếu có), xác nhận ảnh thử không có người và key Gemini phù hợp; sau đó kiểm Vercel bằng ảnh đã soát.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:14 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## MT-P3 — Xác minh ba bước và cờ ảnh local — 03/12/2026 17:18 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong kiểm giao diện local cho ảnh thử; chưa thử Vercel/chốt chi phí Gemini.
+- File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại; code trước đó đạt 654/654 test, build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": ảnh chụp người giao gửi hiển thị thông báo thành công; ba ô “Kiểm nội dung”, “Giảm dung lượng”, “Cắt tỷ lệ 4:5” đều ✓; cờ “Ảnh có logo hoặc hình mờ của thương hiệu khác.” được hiển thị. Kết quả này cùng DB 2 ảnh xác nhận luồng local chạy hết ba bước và có đầu ra kiểm ảnh, không phải chỉ thông báo thành công giả. Cờ loại `review` cần người xem quyền sử dụng trước khi dùng ảnh cho bài; ảnh thử chưa được nối vào bài. Không tự suy ra model, số lượt gọi hay chi phí từ ảnh chụp; chưa thử Vercel.
+- Lệch so với giấy 2.1: cờ ảnh hiện tại ở Kho ảnh, chưa đi vào `imageFlags` của bài do Thùy giữ.
+- Câu hỏi cho luồng Lập trình: Q-AG-28 vẫn cần xác nhận key trả phí Vercel và số lượt gọi/chi phí bằng log an toàn, rồi thử trên Vercel với ảnh đã soát.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:18 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.

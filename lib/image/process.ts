@@ -1,0 +1,91 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { requireMembership } from "@/lib/auth/membership";
+import { createAdminClient } from "@/lib/supabase/server";
+import { analyzeImage } from "@/lib/pipeline/analyzeImage";
+import type { ImageAnalysis } from "@/lib/types/image";
+import { cropImage4x5 } from "./crop4x5";
+import { MAX_ORIGINAL_BYTES } from "@/lib/media/upload";
+import { MEDIA_BUCKET, MediaValidationError } from "@/lib/media/signed";
+
+type Step = "check" | "resize" | "crop";
+type Progress = (step: Step) => void;
+type Analyzer = typeof analyzeImage;
+
+/**
+ * Xử lý ảnh gốc đã xác nhận trong kho riêng. Không nhận bytes/path từ client.
+ * Ảnh có người được giữ khỏi Gemini cho tới khi có xác nhận key trả phí.
+ */
+export async function processOriginalImage(
+  userId: string,
+  workspaceId: string,
+  originalId: string,
+  onProgress: Progress = () => {},
+  analyzer: Analyzer = analyzeImage,
+) {
+  await requireMembership(userId, workspaceId);
+  const db = createAdminClient();
+  const { data: original, error: originalError } = await db.from("assets")
+    .select("id,storage_path,mime_type,kind,has_identifiable_people,rights_status")
+    .eq("workspace_id", workspaceId).eq("id", originalId).maybeSingle();
+  if (originalError || !original || original.kind !== "original" ||
+      !String(original.storage_path).startsWith(`${workspaceId}/`)) {
+    throw new MediaValidationError("Không tìm thấy ảnh gốc của thương hiệu.");
+  }
+  const storage = db.storage.from(MEDIA_BUCKET);
+  const { data: file, error: downloadError } = await storage.download(original.storage_path);
+  if (downloadError || !file || file.size > MAX_ORIGINAL_BYTES) {
+    throw new MediaValidationError("Không đọc được ảnh gốc trong kho riêng.");
+  }
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_ORIGINAL_BYTES) throw new MediaValidationError("Ảnh gốc quá lớn hoặc rỗng.");
+
+  onProgress("check");
+  let analysis: ImageAnalysis | null = null;
+  let warning: string | null = null;
+  if (original.has_identifiable_people) {
+    warning = "Chưa kiểm được nội dung ảnh có người: cần xác nhận key trả phí trước khi dùng AI.";
+  } else {
+    try {
+      // Ảnh đưa vào AI đã xoay theo EXIF và giảm kích thước, không đưa ảnh học sinh lên key Free.
+      const prepared = await sharp(bytes, { limitInputPixels: 40_000_000 })
+        .rotate().resize({ width: 1080, withoutEnlargement: true })
+        .flatten({ background: "#ffffff" }).jpeg({ quality: 78 }).toBuffer();
+      analysis = await analyzer({ image: prepared, mimeType: "image/jpeg", channel: "instagram" });
+    } catch {
+      warning = "Chưa kiểm được nội dung ảnh; cần người kiểm lại trước khi đăng.";
+    }
+  }
+
+  onProgress("resize");
+  // Crop đọc ảnh gốc sau xoay; vùng chuẩn hóa giữ nguyên dù ảnh AI đã giảm kích thước.
+  const result = await cropImage4x5(bytes, analysis?.regions ?? []);
+  const editedId = randomUUID();
+  const path = `${workspaceId}/${editedId}.jpg`;
+  const { error: uploadError } = await storage.upload(path, result.image, {
+    contentType: "image/jpeg", upsert: false,
+  });
+  if (uploadError) throw new Error("Không lưu được ảnh 4:5 vào kho riêng.");
+  const { error: insertError } = await db.from("assets").insert({
+    id: editedId, workspace_id: workspaceId, original_asset_id: originalId,
+    storage_path: path, kind: "edited", mime_type: "image/jpeg",
+    width: result.width, height: result.height, size_bytes: result.image.length,
+    created_by: userId, rights_status: original.rights_status,
+    has_identifiable_people: original.has_identifiable_people,
+  });
+  if (insertError) {
+    await storage.remove([path]); // chỉ dọn file dẫn xuất vừa tạo, không xóa ảnh gốc
+    throw new Error("Không lưu được thông tin ảnh 4:5.");
+  }
+  onProgress("crop");
+  return {
+    assetId: editedId,
+    padded: result.padded,
+    flags: analysis?.flags ?? [],
+    warning,
+    model: analysis?.model ?? null,
+    usedFallback: analysis?.usedFallback ?? false,
+    calls: analysis ? (analysis.usedFallback ? 2 : 1) : 0,
+  };
+}

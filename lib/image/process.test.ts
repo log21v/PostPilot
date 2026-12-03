@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import sharp from "sharp";
+
+const { membership, admin } = vi.hoisted(() => ({ membership: vi.fn(), admin: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/membership", () => ({ requireMembership: membership }));
+vi.mock("@/lib/supabase/server", () => ({ createAdminClient: admin }));
+import { processOriginalImage } from "./process";
+
+const workspace = "workspace-1";
+const originalId = "ac41ba5d-faa6-4f76-979e-a51d81f94c7a";
+let original: Record<string, unknown>;
+let source: Buffer;
+let inserted: Record<string, unknown> | null;
+let uploaded: { path: string; bytes: Buffer } | null;
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  source = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: "#224466" } })
+    .png().toBuffer();
+  original = {
+    id: originalId, storage_path: `${workspace}/${originalId}.png`,
+    mime_type: "image/png", kind: "original", rights_status: "user_confirmed",
+    has_identifiable_people: false,
+  };
+  inserted = null;
+  uploaded = null;
+  membership.mockResolvedValue({ workspace_id: workspace });
+  admin.mockReturnValue({
+    from(table: string) {
+      expect(table).toBe("assets");
+      const query = {
+        select: () => query,
+        eq: () => query,
+        maybeSingle: async () => ({ data: original, error: null }),
+        insert: async (row: Record<string, unknown>) => {
+          inserted = row;
+          return { error: null };
+        },
+      };
+      return query;
+    },
+    storage: {
+      from: () => ({
+        download: async () => ({ data: new Blob([new Uint8Array(source)]), error: null }),
+        upload: async (path: string, bytes: Buffer) => {
+          uploaded = { path, bytes };
+          return { error: null };
+        },
+        remove: vi.fn(),
+      }),
+    },
+  });
+});
+
+describe("xử lý ảnh sau signed upload", () => {
+  it("mock Gemini, lưu bản 4:5 riêng và giữ ảnh gốc", async () => {
+    const analyze = vi.fn().mockResolvedValue({
+      regions: [{ label: "subject", x: 0.8, y: 0.1, w: 0.2, h: 0.2, must_keep: true }],
+      flags: [{ rule_id: "IMG-LOW-QUALITY", category: "image", severity: "info",
+        explanation: "Ảnh hơi mờ", evidence: "mờ", suggestion: "Đổi ảnh", overridable: true, detected_by: "gemini" }],
+      model: "mock-model", usedFallback: false,
+    });
+    const steps: string[] = [];
+    const result = await processOriginalImage("user-1", workspace, originalId, step => steps.push(step), analyze);
+    expect(steps).toEqual(["check", "resize", "crop"]);
+    expect(analyze).toHaveBeenCalledWith(expect.objectContaining({ channel: "instagram", mimeType: "image/jpeg" }));
+    expect(result).toMatchObject({ calls: 1, warning: null, model: "mock-model" });
+    expect(result.flags).toHaveLength(1);
+    expect(inserted).toMatchObject({
+      kind: "edited", mime_type: "image/jpeg", original_asset_id: originalId,
+      width: 1080, height: 1350, workspace_id: workspace,
+    });
+    expect(uploaded!.path).toBe(`${workspace}/${result.assetId}.jpg`);
+    expect(await sharp(uploaded!.bytes).metadata()).toMatchObject({ format: "jpeg", width: 1080, height: 1350 });
+    expect(original.kind).toBe("original");
+  });
+
+  it("không gửi ảnh có người lên Gemini, cắt giữa và cảnh báo", async () => {
+    original.has_identifiable_people = true;
+    const analyze = vi.fn();
+    const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
+    expect(analyze).not.toHaveBeenCalled();
+    expect(result.calls).toBe(0);
+    expect(result.warning).toContain("key trả phí");
+    expect(inserted).toMatchObject({ has_identifiable_people: true, kind: "edited" });
+  });
+
+  it("Gemini lỗi: không tự cho qua, vẫn cắt giữa và báo chưa kiểm", async () => {
+    const analyze = vi.fn().mockRejectedValue(new Error("mock failure"));
+    const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
+    expect(result.flags).toEqual([]);
+    expect(result.warning).toContain("Chưa kiểm được");
+    expect(result.calls).toBe(0);
+  });
+
+  it("chặn thiếu membership hoặc ảnh ngoài workspace trước khi gửi Gemini", async () => {
+    const analyze = vi.fn();
+    membership.mockRejectedValue(new Error("Forbidden"));
+    await expect(processOriginalImage("bad", workspace, originalId, undefined, analyze)).rejects.toThrow("Forbidden");
+    expect(admin).not.toHaveBeenCalled();
+    membership.mockResolvedValue({});
+    original.storage_path = "other-workspace/file.png";
+    await expect(processOriginalImage("user-1", workspace, originalId, undefined, analyze)).rejects.toThrow();
+    expect(analyze).not.toHaveBeenCalled();
+  });
+});
