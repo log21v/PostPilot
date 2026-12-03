@@ -669,7 +669,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
 ## Test luật mới của Long (opening, layout, so khớp có dấu) — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/test-luat-moi` · PR: (điền sau khi mở)
+- Người giao: Thùy · Nhánh: `feat/test-luat-moi` · PR: #41
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (thêm test nếu thiếu, báo luật nào bắt nhầm)
 - Trạng thái: **Xong test + báo cáo**. **Không sửa luật** (code của Long), chờ Long quyết.
 - Đã có test của Long cho cả 3 file. Thêm `lib/checks/rules-b1.extra.test.ts` (+15) cho phần biên, chỉ ghi hành vi đúng hiện có:
