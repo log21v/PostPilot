@@ -113,7 +113,7 @@ describe("mức cờ và gộp cờ", () => {
       explanation: "",
       suggestion: "",
     });
-    expect(f).toMatchObject({ rule_id: "AI_OVERGENERALIZATION", severity: "block", overridable: false, detected_by: "gemini" });
+    expect(f).toMatchObject({ rule_id: "AI_OVERGENERALIZATION", severity: "block", overridable: true, detected_by: "gemini" });
   });
 
   it("cờ Gemini trỏ tới bản không có (ref bịa) bị bỏ", async () => {
@@ -131,7 +131,7 @@ describe("mức cờ và gộp cờ", () => {
     expect(mergeFlags([...code], ai).map((f) => f.rule_id)).toEqual(["WS_PROHIBITED_TERM", "AI_SENSITIVE_TOPIC"]);
   });
 
-  it("D22 lớp 4, RAG-TEST-09: cờ cấu trúc bước 3 thành block không bỏ qua được", async () => {
+  it("D22 lớp 4, RAG-TEST-09: cờ cấu trúc bước 3 thành block, bỏ qua được (D58)", async () => {
     const { deps } = mock([]);
     const [r] = await reviewDrafts(
       {
@@ -146,8 +146,8 @@ describe("mức cờ và gộp cờ", () => {
       deps,
     );
     expect(r.flags.slice(0, 2)).toEqual([
-      expect.objectContaining({ rule_id: "VAR_NOT_IN_MATRIX", severity: "block", overridable: false }),
-      expect.objectContaining({ rule_id: "RAG_UNKNOWN_CHUNK_ID", severity: "block", overridable: false }),
+      expect.objectContaining({ rule_id: "VAR_NOT_IN_MATRIX", severity: "block", overridable: true }),
+      expect.objectContaining({ rule_id: "RAG_UNKNOWN_CHUNK_ID", severity: "block", overridable: true }),
     ]);
   });
 
@@ -768,7 +768,7 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     const grouped = merged.find((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM")!;
     expect(grouped).toBeDefined();
     expect(grouped.severity).toBe("block");
-    expect(grouped.overridable).toBe(false);
+    expect(grouped.overridable).toBe(true);
     expect(grouped.has_sensitive_terms).toBe(true);
     expect(grouped.evidence).toBe(`${sentence}.`);
     expect(grouped.suggestion).toContain("nghĩ quẩn");
@@ -798,11 +798,11 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     expect(ideaFlag.severity).toBe("review");
     expect(ideaFlag.overridable).toBe(true);
 
-    // Chế độ có nguồn: giữ nguyên block + overridable false + AI_UNSUPPORTED_CLAIM
+    // Chế độ có nguồn: giữ nguyên block + AI_UNSUPPORTED_CLAIM, bỏ qua được (D58)
     const sourceFlag = aiCheckToFlag(rawAiCheck, "source_text");
     expect(sourceFlag.rule_id).toBe("AI_UNSUPPORTED_CLAIM");
     expect(sourceFlag.severity).toBe("block");
-    expect(sourceFlag.overridable).toBe(false);
+    expect(sourceFlag.overridable).toBe(true);
 
     // Chạy reviewDrafts đầy đủ ở chế độ ý tưởng: AI_NEEDS_VERIFICATION là review, nhưng số bịa (87%) vẫn block!
     const reviews = await reviewDrafts(
@@ -836,7 +836,7 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     const verifyFlag = reviews[0].flags.find((f) => f.rule_id === "AI_NEEDS_VERIFICATION");
     expect(numFlag).toBeDefined();
     expect(numFlag?.severity).toBe("block");
-    expect(numFlag?.overridable).toBe(false);
+    expect(numFlag?.overridable).toBe(true);
     expect(verifyFlag).toBeDefined();
     expect(verifyFlag?.severity).toBe("review");
     expect(verifyFlag?.overridable).toBe(true);

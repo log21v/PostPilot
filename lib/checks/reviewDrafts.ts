@@ -142,15 +142,15 @@ const AI_CHECKS_WITH_CANDIDATES_JSON_SCHEMA = {
 
 /**
  * Mức cờ và khả năng bỏ qua do CODE quyết theo loại lỗi, không lấy theo Gemini (D24):
- * claim sai/khái quát hóa so với nguồn → block, không bỏ qua được; mâu thuẫn nguồn → người duyệt quyết (A5);
+ * claim sai/khái quát hóa so với nguồn → block, bỏ qua được có ghi nhận (D58); mâu thuẫn nguồn → người duyệt quyết (A5);
  * nhạy cảm, thiếu thông tin → nhận mức Gemini đề xuất trong khoảng cho phép.
  */
 const AI_POLICY: Record<
   AiCheckType,
   { rule_id: string; category: CheckFlag["category"]; allowed: CheckFlag["severity"][]; overridable: boolean }
 > = {
-  unsupported_claim: { rule_id: "AI_UNSUPPORTED_CLAIM", category: "grounding", allowed: ["block"], overridable: false },
-  overgeneralization: { rule_id: "AI_OVERGENERALIZATION", category: "grounding", allowed: ["block"], overridable: false },
+  unsupported_claim: { rule_id: "AI_UNSUPPORTED_CLAIM", category: "grounding", allowed: ["block"], overridable: true },
+  overgeneralization: { rule_id: "AI_OVERGENERALIZATION", category: "grounding", allowed: ["block"], overridable: true },
   source_inconsistency: { rule_id: "AI_SOURCE_INCONSISTENCY", category: "grounding", allowed: ["review"], overridable: true },
   banned_term: { rule_id: "AI_BANNED_TERM", category: "content", allowed: ["block"], overridable: true },
   sensitive_topic: { rule_id: "AI_SENSITIVE_TOPIC", category: "content", allowed: ["block", "review"], overridable: true },
@@ -160,7 +160,7 @@ const AI_POLICY: Record<
 
 export function aiCheckToFlag(c: AiCheck, inputMode: InputMode = "source_text"): CheckFlag {
   // Chế độ ý tưởng: unsupported_claim đổi thành "Cần kiểm chứng" (review, overridable: true);
-  // bài có nguồn giữ nguyên AI_UNSUPPORTED_CLAIM (block, overridable: false).
+  // bài có nguồn giữ nguyên AI_UNSUPPORTED_CLAIM (block, bỏ qua được theo D58).
   if (inputMode === "idea" && c.type === "unsupported_claim") {
     return {
       rule_id: "AI_NEEDS_VERIFICATION",
@@ -325,7 +325,7 @@ const SENSITIVE_CANDIDATE_RULE_IDS = new Set<string>(["CNT-01", "CNT-07", "CNT-0
 /**
  * REACH_SENSITIVE_WORDING (mức info, bỏ qua được, không vào nhóm cứng):
  * Khi bài đúng ngữ cảnh (AI bước 4 đã bỏ ứng viên nhạy cảm như cảnh báo/giáo dục/tin tức)
- * nhưng vẫn còn từ gốc dễ bị nền tảng bóp tương tác tự động, gợi ý viết lại bằng uyển ngữ Tầng 1.
+ * nhưng vẫn còn từ gốc nhạy cảm, gợi ý thay bằng từ trang trọng (uyển ngữ Tầng 1). D58: không giải thích theo kiểu né bộ lọc.
  * Tính thuần từ kết quả bước 4 + lớp code, KHÔNG tạo thêm lời gọi Gemini.
  */
 export function buildReachSensitiveWordingFlags(
@@ -371,7 +371,7 @@ export function buildReachSensitiveWordingFlags(
       severity: "info",
       evidence: matchedInSentence.map((item) => `"${item.term}"`).join(", "),
       explanation:
-        "Bài đúng ngữ cảnh nhưng vẫn chứa từ gốc nhạy cảm dễ bị bộ lọc tự động bóp tương tác. Nên viết uyển ngữ Tầng 1 để giữ nghĩa, trang trọng và an toàn phân phối.",
+        "Bài đúng ngữ cảnh nhưng vẫn dùng từ gốc nhạy cảm. Nên thay bằng cách nói trang trọng hơn, giữ nguyên nghĩa.",
       suggestion: `Thay bằng uyển ngữ Tầng 1: ${suggestionPairs.join("; ")}.`,
       overridable: true,
       detected_by: "code",

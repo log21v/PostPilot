@@ -147,11 +147,14 @@ export function formatDateVi(ymd: string): string {
 
 /** Dòng nguồn bài công khai phải có (chế độ Cập nhật). Thiếu ngày thì ghi "chưa rõ ngày" (E2). */
 /**
- * Nguồn có ghi được không: phải có nơi đăng hoặc link thật. Nội dung người dùng tự dán (không link, không nơi đăng)
- * thì không có gì để ghi "Nguồn:", tránh dòng vô nghĩa kiểu "Nguồn: nguồn chính thức, <ngày bất kỳ trong bài>".
+ * Nguồn có ghi được không: có link thật, hoặc (nội dung tự dán) có cả nơi đăng lẫn ngày đăng thật.
+ * Nội dung tự dán không link mà thiếu một trong hai thì không ghi "Nguồn:", tránh dòng vô nghĩa kiểu
+ * "Nguồn: nguồn chính thức, <ngày bất kỳ trong bài>" hay "Nguồn: <tên thương hiệu>, chưa rõ ngày" (PR #50, Q-AG-34).
  */
 export function hasCitableSource(source: SourceInfo | undefined): source is SourceInfo {
-  return Boolean(source && (source.publisher?.trim() || source.url?.trim()));
+  if (!source) return false;
+  if (source.url?.trim()) return true;
+  return Boolean(source.publisher?.trim() && source.published_date?.trim());
 }
 
 export function sourceLine(source: SourceInfo): string {

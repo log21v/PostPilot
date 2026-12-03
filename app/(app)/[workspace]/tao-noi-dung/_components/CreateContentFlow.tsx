@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
-import { normalizeDate } from "@/lib/sources/html";
 import { parseUserInput, type ParsedInputKind } from "@/lib/sources/parseInput";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
@@ -15,6 +14,8 @@ import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/ti
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
+import { skipsSegmentStep } from "@/lib/pipeline/segments";
+import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
 import {
@@ -121,7 +122,7 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
     publisher: base?.publisher ?? "",
     url: base?.url ?? "",
     source_urls: base?.source_urls,
-    published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
+    published_date: pastedSourcePublishedDate(cleaned, base),
     text: cleaned,
     footnotes: extractFootnotes(text.trim()),
   };
@@ -194,6 +195,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [isAssessing, setIsAssessing] = useState<boolean>(false);
   const [segmentRows, setSegmentRows] = useState<SegmentRow[] | null>(null);
   const [segmentFlags, setSegmentFlags] = useState<SegmentFlag[]>([]);
+  // D58: workspace + chế độ không có bước nhóm khách (chỉ viết bài công khai chung).
+  const [segmentStepSkipped, setSegmentStepSkipped] = useState<boolean>(false);
   const [assessError, setAssessError] = useState<StepError | null>(null);
   const [expertDraft, setExpertDraft] = useState<string>("");
   const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
@@ -272,6 +275,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSaveWarning(null);
     setSourceId(null);
     setSegmentRows(null);
+    setSegmentStepSkipped(false);
     setSegmentFlags([]);
     setAssessError(null);
     setDrafts(null);
@@ -710,8 +714,21 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
+    const skipSegments = skipsSegmentStep(workspace, chosenMode);
+    setSegmentStepSkipped(skipSegments);
     try {
       setAssessError(null);
+      if (skipSegments) {
+        // D58: chiến dịch của thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
+        setSegmentRows([]);
+        setSegmentFlags([]);
+        setStage("assess_segments", {
+          status: "done",
+          summary: "Bỏ qua: chiến dịch này viết bài chung, không chia nhóm khách.",
+        });
+        await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
+        return;
+      }
       setIsAssessing(true);
       setStage("retrieve_rag", {
         status: "pending",
@@ -1628,7 +1645,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 onShowManual={() => setShowManual(true)}
               />
 
-              {facts && (facts.length > 0 || isIdeaMode) && (
+              {segmentStepSkipped && (
+                <p className="border-t border-border pt-3 text-caption text-muted-foreground">
+                  Chiến dịch này viết bài chung, không chia nhóm khách.
+                </p>
+              )}
+
+              {facts && (facts.length > 0 || isIdeaMode) && !segmentStepSkipped && (
                 <SegmentsReview
                   rows={segmentRows}
                   flags={segmentFlags}

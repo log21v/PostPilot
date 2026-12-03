@@ -425,12 +425,22 @@ describe("Nội dung tự dán, không nơi đăng/link: không đòi dòng Ngu�
   const PASTED = { title: "", publisher: "", url: "", published_date: "2026-12-08" };
   const pastedInput: GenerateVariantsInput = { ...INPUT, source: PASTED };
 
-  it("hasCitableSource: cần nơi đăng hoặc link", () => {
+  it("hasCitableSource: cần link, hoặc cả nơi đăng lẫn ngày đăng", () => {
     expect(hasCitableSource(SOURCE)).toBe(true);
     expect(hasCitableSource(PASTED)).toBe(false);
     expect(hasCitableSource({ ...PASTED, publisher: "  " })).toBe(false);
     expect(hasCitableSource({ ...PASTED, url: "https://example.com/tin" })).toBe(true);
+    expect(hasCitableSource({ ...PASTED, url: "https://example.com/tin", published_date: "" })).toBe(true);
+    expect(hasCitableSource({ ...PASTED, publisher: "Nơi đăng X" })).toBe(true);
     expect(hasCitableSource(undefined)).toBe(false);
+  });
+
+  it("Q-AG-34 (chạy Vercel 04/12): bài tự dán, bước 1 đọc ra nơi đăng nhưng không có ngày, không link → không ghi Nguồn", () => {
+    const selfPasted = { title: "Thông báo mở lịch", publisher: "Nắng Sân Trường Studio", url: "", published_date: "" };
+    expect(hasCitableSource(selfPasted)).toBe(false);
+    const prompt = buildGenerateVariantsPrompt({ ...INPUT, source: selfPasted });
+    expect(prompt).not.toContain("chưa rõ ngày");
+    expect(prompt).not.toContain("<<<NGUỒN CÔNG BỐ");
   });
 
   it("prompt không có dòng nguồn giả và khối NGUỒN CÔNG BỐ, dặn không ghi Nguồn", () => {
