@@ -217,4 +217,4 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
   - IG `publish_records`: **chưa xác minh được**. `.env.local` trỏ project `kyjiehjmhreykfkgdein.supabase.co`; khóa anon trả HTTP 200 nhưng RLS không lộ dòng nào; khóa service role dạng `sb_secret_…` trả 401 với cả `apikey`, `Authorization: Bearer` và cả hai. Không có bằng chứng trực tiếp dòng IG; thông tin "Long xác nhận đăng thật FB + IG" trong báo cáo trước vẫn chỉ là gián tiếp.
 - Lệch so với giấy: không chạy migration/seed, không sửa dữ liệu, không đăng nhập Facebook/Instagram; không kiểm được DB do khóa.
 - Câu hỏi cho luồng Lập trình: Q-AG-22: khóa service role trong `.env.local` bị 401 — nhờ Long cấp khóa mới (hoặc tự chạy SQL chỉ-đọc `select channel, status, platform_post_id, created_at from publish_records order by created_at desc`) để xác nhận dòng IG, và xác nhận 0007 đã chạy trên DB chung.
-- Giờ push cuối cùng lên GitHub: [điền sau khi push].
+- Giờ push cuối cùng lên GitHub: 17:17 (giờ VN), nhánh `feat/c06-settings-seed` tại commit `68be4d7`.
