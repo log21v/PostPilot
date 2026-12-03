@@ -1,5 +1,5 @@
 // Người giữ: Thùy (C12). Kiểu dữ liệu dùng chung cho bộ chính sách nội dung theo kênh.
-// Nguồn: Tài liệu đội tổng hợp (Long cung cấp 03/12/2026, chưa kèm link Meta/Google).
+// Nguồn: Tài liệu đội tổng hợp (Long cung cấp 03/12/2026); link chính thức + ngày xem theo D56 ở `POLICY_OFFICIAL_SOURCES`.
 import type { CheckSeverity } from "@/lib/checks/types";
 
 export type PolicyChannel = "general" | "facebook" | "instagram" | "email";
@@ -15,8 +15,20 @@ export type PolicyFileName =
 export interface PolicySource {
   file: PolicyFileName;
   section: string;
-  /** Ghi chú nguồn tài liệu đội tổng hợp (chưa kèm link Meta/Google). */
+  /** Ghi chú nguồn tài liệu đội tổng hợp (link chính thức nằm ở `POLICY_OFFICIAL_SOURCES`, D56). */
   note: string;
+}
+
+/** D56: một trang chính thức (Meta, Instagram, FTC, Google) mà tài liệu đội tổng hợp dựa theo. */
+export interface PolicyOfficialRef {
+  title: string;
+  url: string;
+}
+
+/** D56: các trang chính thức của một tài liệu chính sách kèm ngày đội mở xem (dd/mm/yyyy, giờ VN). */
+export interface PolicyOfficialSources {
+  refs: readonly PolicyOfficialRef[];
+  viewedOn: string;
 }
 
 export type SensitiveGroupId =

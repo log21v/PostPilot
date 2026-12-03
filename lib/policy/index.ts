@@ -1,11 +1,13 @@
 // Người giữ: Thùy (C12). Điểm vào duy nhất cho dữ liệu chính sách đa kênh (lib/policy/).
-// Nguồn: Tài liệu đội tổng hợp (Long cung cấp 03/12/2026, chưa kèm link Meta/Google).
+// Nguồn: Tài liệu đội tổng hợp (Long cung cấp 03/12/2026); link chính thức + ngày xem (D56) ở POLICY_OFFICIAL_SOURCES.
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import {
   CHANNEL_POLICY_SUMMARIES,
   CIRCUMVENTION_TARGET_TERMS,
   EMAIL_SPAM_TRIGGER_TERMS,
   FAKE_SCARCITY_AND_COMPETITOR_TERMS,
+  POLICY_OFFICIAL_SOURCES,
+  POLICY_OFFICIAL_VIEWED_ON,
   POLICY_SOURCE_NOTE,
   POLICY_SOURCES,
   SENSITIVE_TERM_GROUPS,
@@ -25,6 +27,8 @@ export {
   CIRCUMVENTION_TARGET_TERMS,
   EMAIL_SPAM_TRIGGER_TERMS,
   FAKE_SCARCITY_AND_COMPETITOR_TERMS,
+  POLICY_OFFICIAL_SOURCES,
+  POLICY_OFFICIAL_VIEWED_ON,
   POLICY_SOURCE_NOTE,
   POLICY_SOURCES,
   SENSITIVE_TERM_GROUPS,
@@ -35,6 +39,8 @@ export type {
   EuphemismGroupId,
   PolicyChannel,
   PolicyFileName,
+  PolicyOfficialRef,
+  PolicyOfficialSources,
   PolicySource,
   SensitiveGroupId,
   SensitiveTermGroup,
@@ -49,9 +55,16 @@ export function getSensitiveGroup(id: SensitiveGroupId): SensitiveTermGroup {
   return found;
 }
 
-/** Định dạng chuỗi nguồn ẩn để hiển thị trong tooltip icon "i" (file + mục + ghi chú nguồn 03/12/2026). */
+/**
+ * Định dạng chuỗi nguồn ẩn để hiển thị trong tooltip icon "i": file + mục + ghi chú nguồn,
+ * kèm link chính thức và ngày xem (D56) nếu tài liệu có.
+ */
 export function formatPolicySource(source: PolicySource): string {
-  return `docs/chinh-sach/${source.file} — ${source.section} (${source.note})`;
+  const base = `docs/chinh-sach/${source.file} — ${source.section} (${source.note})`;
+  const official = POLICY_OFFICIAL_SOURCES[source.file];
+  if (!official) return base;
+  const links = official.refs.map((r) => `${r.title}: ${r.url}`).join("; ");
+  return `${base}. Nguồn chính thức, xem ngày ${official.viewedOn}: ${links}`;
 }
 
 /** Từ điển mở rộng cho CNT-07 (claim tuyệt đối từ y tế/làm đẹp, tài chính, BĐS, giáo dục). */
@@ -149,7 +162,7 @@ export function buildChannelPolicyPromptBlock(channels: readonly Channel[]): str
   );
 
   const lines: string[] = [
-    "<<<QUY TẮC NỀN TẢNG — DỮ LIỆU THAM CHIẾU (tổng hợp đội 03/12/2026, chưa kèm link Meta/Google)",
+    "<<<QUY TẮC NỀN TẢNG — DỮ LIỆU THAM CHIẾU (tổng hợp đội 03/12/2026, nguồn chính thức Meta/FTC/Google xem ngày 04/12/2026)",
   ];
   for (const ch of ordered) {
     const summary = CHANNEL_POLICY_SUMMARIES[ch];
