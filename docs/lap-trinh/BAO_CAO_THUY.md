@@ -778,10 +778,6 @@ feat/mt-p3a-analyze-image
 - Đã làm: `lib/pipeline/gemini.ts` `FALLBACK_STATUSES` = [404, 429, 503]. Model rà soát trả 404 (key mất quyền dùng model / tên model sai) thì chuyển ngay sang `gemini-3.8-flash`, đánh dấu `usedFallback`, `fallbackStatus: 404`. Flash cũng 404 thì báo lỗi như cũ (không thử lại thêm). Áp cho cả bước 4 và hàm đọc ảnh (dùng chung `callGeminiJsonWithFallback`).
 - Test: 404 → chuyển Flash (thêm vào vòng test 503/429); Flash cũng 404 → lỗi sau 2 lần gọi; 400 vẫn không chuyển.
 - `npm run check` xanh, `npm run build` xanh. Gọi Gemini thật: 0 lần.
-main
-main
-main
-main
 
 ## D52 — Sửa luật mở đầu và bố cục theo đề xuất PR #41 — 03/12/2026 (giờ VN)
 - Người giao: Long (tin nhắn 03/12, D52) · Nhánh: `feat/d52-sua-luat` · PR: #42
@@ -799,3 +795,54 @@ main
 - Mức cờ, lời giải thích, chỗ gọi (`draftChecks.ts`, kiểm lại khi sửa tay) không đổi.
 - Test (+6 nhóm ca trong `lib/checks/rules-b1.extra.test.ts`): mọi ca bắt nhầm trong bảng PR #41 nay không bị báo; ca đúng vẫn bị báo; chữ NFD bị bắt ở cả hai luật. Test cũ của Long giữ nguyên, vẫn qua.
 - `npm run check`: xanh (**629 test**). Gọi Gemini: 0 lần.
+
+## D56 — Link chính thức và ngày xem cho 4 tài liệu chính sách — 04/12/2026 (giờ VN)
+- Người giao: Long (giấy GIAO_VIEC_THUY 2.8, "Việc còn của bạn") · Nhánh: `feat/d56-link-chinh-sach` · PR: (điền sau khi mở)
+- Trạng thái: **Xong phần code**, chờ Long gộp. Hạn D56: trước 05/12.
+- Trước khi làm: kéo `main` ad0b90b (đã có #43–#48).
+- 4 tài liệu và trang chính thức (Thùy mở từng trang ngày **04/12/2026**, đều mở được):
+
+  | Tài liệu đội (`docs/chinh-sach/`) | Trang chính thức |
+  |---|---|
+  | `CHINH_SACH_FACEBOOK_2026.md` | Meta Community Standards; Meta Advertising Standards; Meta Community Standards: Spam |
+  | `CHINH_SACH_INSTAGRAM_2026.md` | Meta Community Standards (áp cho Instagram; link Instagram Community Guidelines cũ nay chuyển về trang này); Instagram Help Center: Recommendations on Instagram; Instagram Platform: Content Publishing |
+  | `CHINH_SACH_EMAIL_MARKETING.md` | FTC: CAN-SPAM Act, A Compliance Guide for Business; Gmail Help: Email sender guidelines |
+  | `CHU_DE_TU_NGU_NHAY_CAM.md` | Meta Advertising Standards; Meta Community Standards |
+
+  Link đầy đủ nằm trong `POLICY_OFFICIAL_SOURCES` (`lib/policy/data.ts`). `HUONG_DAN_VIET_LACH_ALGOSPEAK.md` là tài liệu nội bộ của đội, không có trang chính thức tương ứng, để `null`.
+- **Giới hạn:** đây là trang gốc mà tài liệu đội dựa theo. Thùy **chưa đối chiếu từng dòng** của tài liệu đội với trang chính thức. Trang "Circumventing systems" cũ của Meta nay chuyển hướng sang "Account Integrity", nên Thùy dùng trang Spam cho mục "Chống lách chính sách".
+- File đã sửa: `lib/policy/types.ts` (kiểu `PolicyOfficialRef`, `PolicyOfficialSources`), `lib/policy/data.ts` (`POLICY_OFFICIAL_SOURCES`, `POLICY_OFFICIAL_VIEWED_ON`; ghi chú nguồn bỏ chữ "chưa kèm link"), `lib/policy/index.ts` (`formatPolicySource` thêm "Nguồn chính thức, xem ngày 04/12/2026: …" vào chuỗi nguồn ở icon "i" của thẻ cảnh báo; dòng đầu khối quy tắc trong prompt bước 4 ghi nguồn chính thức thay "chưa kèm link").
+- Không đổi luật, mức cờ hay danh sách từ.
+- Test mới `lib/policy/officialSources.test.ts` (+4): đủ 4 tài liệu có link https chính thức và ngày xem trước 05/12; algospeak không có link; chuỗi nguồn kèm link + ngày, vẫn giữ file + mục.
+- `npm run check`: xanh (**770 test**). `npm run build`: xanh. Gọi Gemini: 0 lần.
+- Không kiểm trên giao diện: chuỗi nguồn chỉ hiện khi chạy trọn luồng có đăng nhập; test đã kiểm đúng chuỗi.
+- Dọn 4 dòng "main" thừa trong file báo cáo này (lỗi dán cũ).
+
+## D54–D57 — Rà code theo quyết định mới — 04/12/2026 (giờ VN)
+- Người giao: Long (giấy 2.8: "đọc kỹ, cần đổi luật nào thì nhắn Long trước"). Thùy **chưa sửa luật nào**, chỉ rà.
+- Bản GIC_01 trên Drive Thùy đọc được còn là bản 30/11, chưa có lời đầy đủ của D54–D57. Thùy rà theo câu tóm tắt trong giấy 2.8.
+- **D54 (hashtag IG 5, FB 3–7):** code đã khớp (Long làm ở #45). Instagram: chỉ dẫn bước 3 "đúng 5 hashtag"; trên 5 → cảnh báo "Cần người duyệt"; dưới 5 → thông tin. Facebook: chỉ dẫn "3–7"; ngoài khoảng → thông tin. Không cần sửa.
+- **D55 (thu hẹp chặn cứng):** về hành vi đã khớp. Chỉ 6 mã quy cách API Instagram trong `HARD_PLATFORM_SPEC_RULE_IDS` là không bỏ qua được, ở cả giao diện (`canDismissFlag`) lẫn server (`persist.ts`).
+  - **Q-AG-29:** còn 10 luật đặt `overridable: false` nhưng thực tế vẫn bỏ qua được, vì code chỉ xét nhóm cứng: `RAG_UNKNOWN_FACT_ID`, `RAG_UNKNOWN_CHUNK_ID`, `RAG_SAMPLE_AS_EVIDENCE`, `SOURCE_DATE_MISSING`, `NUMBER_NOT_IN_SOURCES`, `VAR_NOT_IN_MATRIX`, `AI_UNSUPPORTED_CLAIM`, `AI_OVERGENERALIZATION`, `CNT-03` (số giống CCCD), `IMG-SENSITIVE`.
+    - Riêng `persist.ts` chỉ ép `false` cho nhóm cứng. Các cờ trên vẫn lưu `overridable=false` vào bảng `checks`, dù người viết đã bỏ qua được.
+    - Đề xuất: đổi các luật trên thành `overridable: true` cho khớp D55; mức cờ (Chặn) giữ nguyên. Long chọn: (a) đổi; (b) giữ như hiện tại.
+- **D56 (link chính thức + ngày xem trước 05/12):** đã làm, xem mục D56 ở trên.
+- **D57 (không sinh chữ lách kiểm duyệt):** luật bắt chữ lách (`POL_CIRCUMVENTION`: tách chữ, chèn số, font lạ) đã có, cần người viết tự nhận trách nhiệm khi bỏ qua.
+  - **Q-AG-30:** cờ `REACH_SENSITIVE_WORDING` (mức thông tin) và gợi ý gộp ở `sentence.ts` khuyên "viết uyển ngữ Tầng 1… để an toàn phân phối", kèm cặp thay từ.
+    - Các cặp thay từ lấy từ `TIER1_EUPHEMISM_GROUPS` (`HUONG_DAN_VIET_LACH_ALGOSPEAK.md`).
+    - Đa số cặp là đổi sang từ trang trọng (ví dụ "chết" → "qua đời"). Nhưng lý do ghi cho người dùng là né bộ lọc của nền tảng.
+    - Đề xuất: (a) giữ cặp thay từ, đổi lời giải thích thành "dùng từ trang trọng, đúng ngữ cảnh", bỏ chữ "né bộ lọc / an toàn phân phối"; (b) bỏ hẳn cờ `REACH_SENSITIVE_WORDING`; (c) giữ nguyên. Thùy chờ Long chọn rồi mới sửa.
+- Gọi Gemini: 0 lần.
+
+## Nối `imageFlags` vào bước kiểm — đề xuất cho Ngân (trả lời Q-AG-27) — 04/12/2026 (giờ VN)
+- Trạng thái: **Chưa sửa code**, chờ thống nhất với Ngân (giấy 2.8: thống nhất trước khi sửa `actions.ts`).
+- Hiện trạng trên `main` ad0b90b:
+  - `processOriginalImage` (`lib/image/process.ts`) gọi `analyzeImage`, trả `flags` và `warning` về màn Kho media, nhưng **không lưu** cờ.
+  - `reviewDrafts` đã nhận `imageFlags` theo `ref` của bản nháp, nhưng `reviewDraftsAction` chưa truyền vào.
+  - Màn Tạo nội dung chưa chọn được ảnh (nút "Thêm ảnh" là việc của Long).
+- Đề xuất (**Q-AG-31**):
+  1. Ngân lưu cờ ảnh theo ảnh đã cắt, ví dụ cột `image_flags jsonb` ở `assets` (migration của Ngân).
+  2. Khi màn Tạo nội dung gửi bước kiểm, chỉ gửi **mã ảnh đã chọn** của từng bản nháp, không gửi cờ từ trình duyệt (tránh bị bỏ cờ phía client).
+  3. `reviewDraftsAction` (Thùy sửa) đọc cờ ảnh ở server theo `workspace_id` của Membership, rồi truyền `imageFlags`.
+  4. Ảnh chưa kiểm được (ảnh có người, hoặc AI lỗi) thì thêm 1 cờ "Cần người duyệt": "Chưa kiểm được nội dung ảnh". Như vậy không tự cho qua (D51).
+- Cần Ngân và Long xác nhận (1) cột lưu và (2) thứ tự làm với nút "Thêm ảnh" của Long.
