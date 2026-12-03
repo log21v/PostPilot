@@ -620,6 +620,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     expect(requiresSelfResponsibility({ rule_id: "CNT-08", evidence: '"vay nóng"' })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "REACH_SENSITIVE_WORDING", evidence: '"lừa đảo"' })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "POL_PERSONAL_ATTRIBUTE", evidence: '"bạn đang bị béo phì"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "IMG-SENSITIVE", evidence: "" })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "tăng 52% ROAS" })).toBe(false);
 
     // Chưa xác nhận -> từ chối
@@ -1015,7 +1016,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     expect(calls.some((c) => c.op === "update")).toBe(false);
   });
 
-  it("MT-P3: từ chối bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server", async () => {
+  it("D58: từ chối bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server khi thiếu xác nhận tự chịu trách nhiệm", async () => {
     const assetId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
     const { db } = fakeSubmitDb({
       item: { id: ITEM_ID, status: "draft" },
@@ -1028,7 +1029,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
           severity: "block",
           evidence: "",
           explanation: "Ảnh có nội dung nhạy cảm.",
-          overridable: false,
+          overridable: true,
           overridden_at: null,
         },
       ],
@@ -1048,6 +1049,55 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
           },
         ],
       }),
-    ).rejects.toThrow(/nhạy cảm không thể bỏ qua/);
+    ).rejects.toThrow(/tự chịu trách nhiệm/);
+  });
+
+  it("D58: cho phép bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server khi có xác nhận tự chịu trách nhiệm và ghi override_reason", async () => {
+    const assetId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [assetId] }],
+      checks: [
+        {
+          id: "chk-img-sens",
+          variant_id: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          severity: "block",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+      assets: [{ id: assetId }],
+    });
+
+    const result = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [assetId] }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          selfResponsibilityAcknowledged: true,
+        },
+      ],
+    });
+
+    expect(result.dismissedCount).toBe(1);
+    const checkUpdate = calls.find((c) => c.table === "checks" && c.op === "update");
+    expect(checkUpdate?.payload).toMatchObject({
+      overridden_by: MEMBER.user_id,
+      override_reason: SENSITIVE_DISMISS_REASON,
+    });
+    const eventInsert = calls.find((c) => c.table === "approval_events" && c.op === "insert");
+    const insertedEvents = Array.isArray(eventInsert?.payload)
+      ? (eventInsert.payload as Record<string, unknown>[])
+      : [];
+    expect(
+      insertedEvents.some((e) => e.action === "override_check" && e.comment === SENSITIVE_DISMISS_REASON),
+    ).toBe(true);
   });
 });

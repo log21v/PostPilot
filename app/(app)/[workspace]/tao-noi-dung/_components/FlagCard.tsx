@@ -223,7 +223,7 @@ export function FlagCard({
         </div>
         {!dismissible && (
           <span className="font-semibold text-state-action">
-            {flag.rule_id === "IMG-SENSITIVE" ? "Cần đổi ảnh mới gửi được" : "Cần sửa mới gửi được"}
+            Cần sửa mới gửi được
           </span>
         )}
       </div>

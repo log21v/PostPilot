@@ -124,7 +124,7 @@ describe("MT-P3a analyzeImage (D51)", () => {
       evidence: "góc phải dưới, hình mờ chữ; áo có logo lạ",
     });
     expect(byId["IMG-MINOR-FACE"]).toMatchObject({ severity: "review", overridable: true });
-    expect(byId["IMG-SENSITIVE"]).toMatchObject({ severity: "block", overridable: false });
+    expect(byId["IMG-SENSITIVE"]).toMatchObject({ severity: "block", overridable: true });
     expect(byId["IMG-LOW-QUALITY"]).toMatchObject({ severity: "info" });
     // Lời giải thích hiện cho người dùng không lộ mã kỹ thuật.
     for (const f of r.flags) expect(`${f.explanation} ${f.suggestion}`).not.toMatch(/IMG-|rule_id|\d{3}/);

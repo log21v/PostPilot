@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
-import { canDismissFlag } from "./flagActionsLogic";
+import { canDismissFlag, requiresSelfResponsibility } from "./flagActionsLogic";
 import {
   MAX_IMAGE_BYTES,
   MISSING_SOCIAL_IMAGE_ERROR,
@@ -19,7 +19,7 @@ const IMG_SENSITIVE: CheckFlag = {
   rule_id: "IMG-SENSITIVE",
   category: "image",
   severity: "block",
-  overridable: false,
+  overridable: true,
   evidence: "",
   explanation: "Ảnh có nội dung nhạy cảm.",
   suggestion: "Đổi ảnh khác.",
@@ -120,9 +120,11 @@ describe("attachImageLogic", () => {
     expect(cleared![1].blocking).toBe(false);
   });
 
-  it("canDismissFlag chặn bỏ qua IMG-SENSITIVE nhưng cho phép bỏ qua IMG-MINOR-FACE", () => {
-    expect(canDismissFlag(IMG_SENSITIVE)).toBe(false);
+  it("D58: canDismissFlag cho phép bỏ qua cả IMG-SENSITIVE và IMG-MINOR-FACE, riêng IMG-SENSITIVE cần xác nhận tự chịu trách nhiệm", () => {
+    expect(canDismissFlag(IMG_SENSITIVE)).toBe(true);
+    expect(requiresSelfResponsibility(IMG_SENSITIVE)).toBe(true);
     expect(canDismissFlag(IMG_MINOR)).toBe(true);
+    expect(requiresSelfResponsibility(IMG_MINOR)).toBe(false);
   });
 
   it("parseProcessNdjsonLine đọc đúng step, success, error và bỏ qua dòng trống", () => {

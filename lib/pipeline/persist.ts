@@ -140,18 +140,8 @@ export interface DraftItemInput {
 export const MISSING_SOCIAL_IMAGE_ERROR =
   "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
 
-const SENSITIVE_IMAGE_DISMISS_ERROR =
-  "Ảnh có nội dung nhạy cảm không thể bỏ qua. Hãy đổi ảnh khác trước khi gửi duyệt.";
-
 function isSocialChannel(channel?: string): boolean {
   return channel === "facebook" || channel === "instagram";
-}
-
-function isNonOverridableImageFlag(
-  flag: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "merged_sources">>,
-): boolean {
-  if (flag.rule_id === "IMG-SENSITIVE") return true;
-  return Boolean(flag.merged_sources?.some((s) => s.rule_id === "IMG-SENSITIVE"));
 }
 
 type VariantInsert = Pick<
@@ -279,7 +269,7 @@ export function toCheckRows(membership: Membership, variantId: string, flags: re
     evidence: f.evidence,
     explanation: f.explanation,
     suggestion: f.suggestion,
-    overridable: isHardPlatformSpecFlag(f) || isNonOverridableImageFlag(f) ? false : f.overridable,
+    overridable: isHardPlatformSpecFlag(f) ? false : f.overridable,
   }));
 }
 
@@ -454,9 +444,6 @@ async function persistDismissedChecks(
   if (dismissedChecks.some((c) => isHardPlatformSpecFlag(c))) {
     throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
   }
-  if (dismissedChecks.some((c) => isNonOverridableImageFlag(c))) {
-    throw new SubmitValidationError(SENSITIVE_IMAGE_DISMISS_ERROR);
-  }
   for (const c of dismissedChecks) {
     if (requiresSelfResponsibility(c)) {
       const reason = reasonByCheckId.get(c.id);
@@ -561,9 +548,6 @@ export async function submitDraftForApproval(
     if (isHardPlatformSpecRuleId(d.rule_id)) {
       throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
     }
-    if (d.rule_id === "IMG-SENSITIVE") {
-      throw new SubmitValidationError(SENSITIVE_IMAGE_DISMISS_ERROR);
-    }
     const needsSelfResp = requiresSelfResponsibility(d);
     const acknowledged =
       d.selfResponsibilityAcknowledged === true || d.circumventionAcknowledged === true;
@@ -593,9 +577,6 @@ export async function submitDraftForApproval(
     if (dismissEntry !== undefined) {
       if (isHardPlatformSpecFlag(check)) {
         throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
-      }
-      if (isNonOverridableImageFlag(check)) {
-        throw new SubmitValidationError(SENSITIVE_IMAGE_DISMISS_ERROR);
       }
       if (requiresSelfResponsibility(check) && !dismissEntry.selfResponsibilityAcknowledged) {
         throw new SubmitValidationError(

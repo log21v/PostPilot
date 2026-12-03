@@ -45,7 +45,7 @@ export const IMAGE_ISSUE_POLICY: Record<
   sensitive_content: {
     rule_id: "IMG-SENSITIVE",
     severity: "block",
-    overridable: false,
+    overridable: true,
     explanation: "Ảnh có nội dung nhạy cảm hoặc không phù hợp để đăng.",
     suggestion: "Đổi ảnh khác.",
   },

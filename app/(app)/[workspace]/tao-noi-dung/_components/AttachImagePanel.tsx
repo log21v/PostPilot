@@ -225,7 +225,7 @@ export function AttachImagePanel({
   const paddedNotice = attached ? formatProcessPaddedNotice(attached.padded) : null;
   const warningNotice = attached ? formatProcessWarningNotice(attached.warning) : null;
   const hasBlockingImageFlag = Boolean(
-    attached?.flags.some((f) => f.severity === "block" || f.overridable === false),
+    attached?.flags.some((f) => f.severity === "block"),
   );
 
   return (
@@ -302,7 +302,7 @@ export function AttachImagePanel({
               }`}
             >
               {hasBlockingImageFlag
-                ? "Ảnh có nội dung nhạy cảm, cần đổi ảnh khác mới gửi duyệt được."
+                ? "Ảnh có nội dung nhạy cảm — xem cảnh báo ở bài Facebook/Instagram để đổi ảnh hoặc xác nhận bỏ qua."
                 : `Kiểm ảnh phát hiện ${attached.flags.length} lưu ý — sẽ hiện cùng cảnh báo của bài Facebook/Instagram.`}
             </p>
           )}
