@@ -11,12 +11,19 @@
 // Membership. Lưu lỗi thì vẫn trả kết quả Gemini, kèm cảnh báo. Chưa lưu SegmentAssessment (T5).
 // T20: mỗi action có ngân sách thời gian tính từ lúc bắt đầu (ACTION_BUDGET_MS trong gemini.ts, dưới maxDuration 300 giây)
 // và trả `timings` (thời gian từng lần gọi Gemini) về màn hình, kể cả khi lỗi.
+import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { serverEnv } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
-import type { Membership } from "@/lib/types/db";
-import { saveChecks, saveDraftItem, saveSourceAndFacts } from "@/lib/pipeline/persist";
+import type { Membership, MembershipRole } from "@/lib/types/db";
+import {
+  saveChecks,
+  saveDraftItem,
+  saveSourceAndFacts,
+  submitDraftForApproval,
+  SubmitValidationError,
+} from "@/lib/pipeline/persist";
 import { reviewDraftsDetailed, type DraftReview } from "@/lib/checks/reviewDrafts";
 import { loadKnowledge, type LoadedKnowledge } from "@/lib/knowledge/fromDb";
 import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
@@ -86,10 +93,10 @@ export interface TopicOptionItem {
  * tiếp để Next.js chuyển trang. Trả Membership nếu được phép (T3/T4 dùng `workspace_id`, `user_id` để lưu),
  * trả chuỗi lỗi nếu bị từ chối.
  */
-async function guard(workspace: unknown): Promise<Membership | string> {
+async function guard(workspace: unknown, roles?: MembershipRole[]): Promise<Membership | string> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) return FORBIDDEN_MESSAGE;
   try {
-    return await requireWorkspace(workspace);
+    return roles ? await requireWorkspace(workspace, roles) : await requireWorkspace(workspace);
   } catch (err) {
     if (err instanceof ForbiddenError) return FORBIDDEN_MESSAGE;
     throw err;
@@ -605,5 +612,87 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
   } catch (err) {
     console.error("[gemini] edit lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// C13 bổ sung: Gửi duyệt thật — lưu nội dung đã sửa, cờ bỏ qua (kiểm D24 ở server), chuyển pending_review.
+
+const SubmitVariantSchema = z.object({
+  variantId: z.string().uuid(),
+  ref: z.string().max(60).optional(),
+  body: z.string().trim().min(1).max(MAX_DRAFT_TEXT_LENGTH),
+  hashtags: z.array(z.string().max(100)).max(60),
+  subject: z.string().max(500).optional(),
+  cta: z.string().max(1000).optional(),
+});
+
+const SubmitDismissedFlagSchema = z.object({
+  variantId: z.string().uuid(),
+  rule_id: z.string().min(1).max(100),
+  evidence: z.string().max(1000),
+  explanation: z.string().max(1000),
+  reason: z.string().trim().max(500).optional(),
+});
+
+const SubmitForApprovalInputSchema = z.object({
+  workspace: z.string().max(100),
+  contentItemId: z.string().uuid(),
+  variants: z.array(SubmitVariantSchema).min(1).max(20),
+  dismissedFlags: z.array(SubmitDismissedFlagSchema).max(200),
+});
+
+export type SubmitForApprovalActionResult =
+  | {
+      ok: true;
+      contentItemId: string;
+      status: "pending_review";
+      alreadySubmitted?: boolean;
+      updatedVariants: number;
+      dismissedCount: number;
+    }
+  | { ok: false; error: string };
+
+/**
+ * C13 bổ sung: Gửi duyệt thật cho một bài đã lưu ở bước 3.
+ * Chỉ cho phép vai trò `editor` hoặc `admin` trong workspace.
+ */
+export async function submitForApprovalAction(input: unknown): Promise<SubmitForApprovalActionResult> {
+  const member = await guard((input as { workspace?: unknown } | null)?.workspace, ["editor", "admin"]);
+  if (typeof member === "string") return { ok: false, error: member };
+
+  const parsed = SubmitForApprovalInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: "Dữ liệu gửi duyệt không hợp lệ. Hãy kiểm tra lại bản nháp rồi thử lại." };
+  }
+
+  const { workspace, contentItemId, variants, dismissedFlags } = parsed.data;
+  try {
+    const result = await submitDraftForApproval(createAdminClient(), member, {
+      contentItemId,
+      variants: variants.map((v) => ({
+        variantId: v.variantId,
+        body: v.body,
+        hashtags: v.hashtags,
+        subject: v.subject,
+        cta: v.cta,
+      })),
+      dismissedFlags,
+    });
+    revalidatePath(`/${workspace}/duyet`);
+    return {
+      ok: true,
+      contentItemId: result.contentItemId,
+      status: result.status,
+      ...(result.alreadySubmitted ? { alreadySubmitted: true } : {}),
+      updatedVariants: result.updatedVariants,
+      dismissedCount: result.dismissedCount,
+    };
+  } catch (err) {
+    if (err instanceof SubmitValidationError) {
+      return { ok: false, error: err.message };
+    }
+    console.error("[db] gửi duyệt lỗi", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Chưa gửi duyệt được. Vui lòng thử lại sau." };
   }
 }
