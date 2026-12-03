@@ -181,6 +181,11 @@ describe("generateVariants (mock Gemini)", () => {
 
     expect(sys).toContain("đoạn ngắn 1–3 câu");
     expect(sys).toContain("dòng riêng");
+    expect(sys).toContain("Instagram luôn đúng 5 hashtag");
+    expect(sys).toContain("Facebook từ 3 đến 7 hashtag");
+    expect(sys).toContain("Email và tin nhắn KHÔNG dùng hashtag");
+    expect(sys).toContain("tối đa 1–2 hashtag thương hiệu");
+    expect(sys).toContain("KHÔNG dùng hashtag chứa từ nhạy cảm");
 
     const fbLine = userPrompt.split("\n").find((l) => l.startsWith("- facebook,")) ?? "";
     const igLine = userPrompt.split("\n").find((l) => l.startsWith("- instagram,")) ?? "";
@@ -191,7 +196,10 @@ describe("generateVariants (mock Gemini)", () => {
       expect(line).toContain("dòng trống");
       expect(line).toContain("✅");
     }
+    expect(fbLine).toContain("3–7 hashtag");
+    expect(igLine).toContain("đúng 5 hashtag");
     expect(emailLine).not.toContain("90 ký tự");
+    expect(emailLine).toContain("không dùng hashtag");
     expect(userPrompt).toContain("đứng RIÊNG một dòng");
   });
 
@@ -351,6 +359,56 @@ describe("buildGenerateVariantsPrompt", () => {
     expect(sanitizeTopic("  abc\u0000\u0007\n\tdef  ")).toBe("abc def");
     expect(sanitizeTopic("a".repeat(1200)).length).toBe(1000);
     expect(sanitizeTopic(null)).toBe("");
+  });
+
+  it("userBrief xuất hiện thành khối YÊU CẦU CỦA NGƯỜI DÙNG riêng ở bước 3", () => {
+    const withBrief = buildGenerateVariantsPrompt({
+      ...INPUT,
+      userBrief: "Kèm lời khuyên bảo vệ sức khỏe tinh thần.",
+    });
+    expect(withBrief).toContain("<<<YÊU CẦU CỦA NGƯỜI DÙNG — chỉ dẫn về nội dung bài");
+    expect(withBrief).toContain("Kèm lời khuyên bảo vệ sức khỏe tinh thần.");
+  });
+
+  it("chế độ ý tưởng (inputMode idea): không yêu cầu dòng Nguồn và không gắn cờ missing_source_date hay evidence_missing", () => {
+    const ideaPrompt = buildGenerateVariantsPrompt({
+      ...INPUT,
+      inputMode: "idea",
+      userBrief: "Viết lời khuyên giữ cân bằng công việc và nghỉ ngơi.",
+    });
+    expect(ideaPrompt).toContain('KHÔNG ghi dòng "Nguồn:"');
+    expect(ideaPrompt).not.toContain('"Nguồn: TikTok Newsroom, 07/10/2024."');
+    expect(ideaPrompt).not.toContain("<<<NGUỒN CÔNG BỐ");
+
+    const ideaDraft = {
+      ...GOOD[0],
+      text: "Nghỉ ngơi đúng lúc giúp tinh thần vững hơn mỗi ngày.",
+      evidence: [],
+    };
+    const ideaRes = verifyVariants([ideaDraft], {
+      facts: FACTS,
+      knowledge: KNOWLEDGE,
+      source: SOURCE,
+      matrix: buildVariantMatrix([], ["facebook"]),
+      inputMode: "idea",
+      userBrief: "Viết lời khuyên giữ cân bằng công việc và nghỉ ngơi.",
+    });
+    expect(ideaRes.flags).toEqual([]);
+
+    // Vẫn chặn số tự bịa trong chế độ ý tưởng
+    const inventedNumDraft = {
+      ...ideaDraft,
+      text: "Nghỉ ngơi đúng lúc giúp giảm 45% căng thẳng.",
+    };
+    const numRes = verifyVariants([inventedNumDraft], {
+      facts: FACTS,
+      knowledge: KNOWLEDGE,
+      source: SOURCE,
+      matrix: buildVariantMatrix([], ["facebook"]),
+      inputMode: "idea",
+      userBrief: "Viết lời khuyên giữ cân bằng công việc và nghỉ ngơi.",
+    });
+    expect(numRes.flags.map((f) => f.code)).toEqual(["number_not_in_sources"]);
   });
 });
 

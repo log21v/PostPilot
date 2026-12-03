@@ -3,8 +3,11 @@
 // Đợt B2: nút ✓ (Đồng ý, nhờ AI sửa) và ✕ (Không đồng ý).
 // Đợt B3: ẩn mã kỹ thuật (rule_id) khỏi dòng chữ hiển thị, chỉ đặt trong tooltip icon i.
 import type { CheckFlag, CheckSeverity } from "@/lib/checks/types";
-import { SEVERITY_LABELS, flagTitle } from "./flagHighlightLogic";
+import type { FlagQueueStatus } from "./aiFixQueue";
+import { canDismissFlag } from "./flagActionsLogic";
+import { SEVERITY_LABELS, flagTitle, ruleTitle } from "./flagHighlightLogic";
 import { InfoTooltip } from "./InfoTooltip";
+import { WritingPenAnimation } from "./WritingPenAnimation";
 
 export { SEVERITY_LABELS, flagTitle };
 
@@ -17,10 +20,12 @@ export interface FlagCardProps {
   onSelect?: () => void;
   /** Đợt B2: bấm ✓ để nhờ AI sửa theo cảnh báo này. */
   onAcceptFix?: () => void;
-  /** Đợt B2: bấm ✕ để bỏ qua cảnh báo này (mọi cảnh báo đều cho phép người dùng quyết định). */
+  /** Đợt B2 + D53: bấm ✕ để bỏ qua cảnh báo (ẩn với lỗi quy cách API nền tảng bắt buộc phải sửa). */
   onDismiss?: () => void;
-  /** Khóa nút thao tác khi AI đang sửa bài. */
+  /** Khóa nút thao tác khi AI đang sửa bài (không khóa khi đang dùng hàng đợi nền). */
   actionBusy?: boolean;
+  /** Trạng thái trong hàng đợi AI sửa bài (chờ/đang sửa/đã sửa/lỗi). */
+  queueStatus?: FlagQueueStatus | null;
 }
 
 function getCardClasses(severity: CheckSeverity): string {
@@ -51,6 +56,24 @@ function sourceLabelOf(detectedBy?: CheckFlag["detected_by"]): string {
   return "Máy kiểm";
 }
 
+function policySourcesOf(flag: CheckFlag): string[] {
+  const sources: string[] = [];
+  if (flag.policy_source) sources.push(flag.policy_source);
+  if (flag.merged_sources) {
+    for (const s of flag.merged_sources) {
+      if (s.policy_source) sources.push(s.policy_source);
+    }
+  }
+  return [...new Set(sources)];
+}
+
+function getQueueStatusBadgeClass(kind: FlagQueueStatus["kind"]): string {
+  if (kind === "running") return "bg-primary-soft text-primary";
+  if (kind === "pending") return "bg-state-waiting-bg text-state-waiting border border-state-waiting-border";
+  if (kind === "done") return "bg-state-ok-bg text-state-ok";
+  return "bg-state-action-bg text-state-action border border-state-action-border";
+}
+
 export function FlagCard({
   flag,
   number,
@@ -60,9 +83,17 @@ export function FlagCard({
   onAcceptFix,
   onDismiss,
   actionBusy = false,
+  queueStatus = null,
 }: FlagCardProps) {
   const title = `${SEVERITY_LABELS[flag.severity]}: ${flagTitle(flag)}`;
   const interactive = typeof onSelect === "function";
+  const dismissible = canDismissFlag(flag);
+  const policySources = policySourcesOf(flag);
+  const acceptDisabled =
+    actionBusy ||
+    queueStatus?.kind === "pending" ||
+    queueStatus?.kind === "running" ||
+    queueStatus?.kind === "done";
 
   const baseClass = [
     "rounded-control border-l-4 p-2.5 text-caption transition-shadow",
@@ -92,9 +123,9 @@ export function FlagCard({
           {onAcceptFix && (
             <button
               type="button"
-              disabled={actionBusy}
-              aria-label="Đồng ý, nhờ AI sửa"
-              title="Đồng ý, nhờ AI sửa"
+              disabled={acceptDisabled}
+              aria-label={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý, nhờ AI sửa"}
+              title={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý, nhờ AI sửa"}
               onClick={(event) => {
                 event.stopPropagation();
                 onAcceptFix();
@@ -104,7 +135,7 @@ export function FlagCard({
               ✓
             </button>
           )}
-          {onDismiss && (
+          {onDismiss && dismissible && (
             <button
               type="button"
               disabled={actionBusy}
@@ -130,12 +161,29 @@ export function FlagCard({
                 ? [...new Set(flag.merged_sources.map((s) => s.rule_id))].join(", ")
                 : flag.rule_id}
             </span>
+            {policySources.length > 0 && (
+              <span className="mt-1 block text-caption text-muted-foreground">
+                <span className="font-semibold text-foreground">Tài liệu chính sách: </span>
+                {policySources.join(" · ")}
+              </span>
+            )}
           </InfoTooltip>
         </div>
       </div>
 
-      {flag.explanation && (
-        <p className="text-muted-foreground leading-snug">{flag.explanation}</p>
+      {flag.merged_sources && flag.merged_sources.length > 1 ? (
+        <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground leading-snug">
+          {flag.merged_sources.map((src, i) => (
+            <li key={`${src.rule_id}-${i}`}>
+              <span className="font-medium text-foreground">{ruleTitle(src.rule_id, src.explanation)}: </span>
+              <span>{src.explanation}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        flag.explanation && (
+          <p className="text-muted-foreground leading-snug">{flag.explanation}</p>
+        )
       )}
 
       {flag.evidence && (
@@ -158,9 +206,25 @@ export function FlagCard({
         </p>
       )}
 
-      <p className="pt-0.5 text-[11px] text-muted-foreground">
-        {sourceLabelOf(flag.detected_by)}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>{sourceLabelOf(flag.detected_by)}</span>
+          {queueStatus && (
+            <span
+              role="status"
+              aria-label={queueStatus.kind === "running" ? "AI đang sửa bài" : undefined}
+              title={queueStatus.kind === "error" ? queueStatus.error : undefined}
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-none ${getQueueStatusBadgeClass(queueStatus.kind)}`}
+            >
+              {queueStatus.kind === "running" && <WritingPenAnimation size="xs" />}
+              <span>{queueStatus.label}</span>
+            </span>
+          )}
+        </div>
+        {!dismissible && (
+          <span className="font-semibold text-state-action">Cần sửa mới gửi được</span>
+        )}
+      </div>
     </div>
   );
 

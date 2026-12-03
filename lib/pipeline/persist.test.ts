@@ -10,7 +10,13 @@ import type { Membership } from "@/lib/types/db";
 import type { Fact } from "./extractFacts";
 import type { VariantDraft } from "./generateVariants";
 import {
+  CIRCUMVENTION_DISMISS_REASON,
+  SENSITIVE_DISMISS_REASON,
+  requiresSelfResponsibility,
+} from "@/lib/checks/circumvention";
+import {
   DEFAULT_DISMISS_REASON,
+  SubmitValidationError,
   saveChecks,
   saveDraftItem,
   saveSourceAndFacts,
@@ -481,6 +487,227 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     );
   });
 
+  it("D53: từ chối bỏ qua lỗi quy cách API nền tảng (IG_CAPTION_LENGTH) và không ghi DB", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-ig-len",
+          variant_id: VAR_ID,
+          rule_id: "IG_CAPTION_LENGTH",
+          severity: "block",
+          evidence: "2350 ký tự",
+          explanation: "Caption Instagram tối đa 2200 ký tự.",
+          overridable: false,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "IG_CAPTION_LENGTH",
+            evidence: "2350 ký tự",
+            explanation: "Caption Instagram tối đa 2200 ký tự.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(/quy cách nền tảng.*không thể bỏ qua/);
+
+    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+  });
+
+  it("D53 + C: cờ nội dung nhạy cảm (AI_SENSITIVE_TOPIC) yêu cầu xác nhận tự chịu trách nhiệm ở server và ghi lý do riêng", async () => {
+    const sensitiveCheck = {
+      id: "chk-sensitive",
+      variant_id: VAR_ID,
+      rule_id: "AI_SENSITIVE_TOPIC",
+      severity: "block" as const,
+      evidence: "nội dung nhạy cảm",
+      explanation: "Cần cân nhắc ngữ cảnh.",
+      overridable: true,
+      overridden_at: null,
+    };
+
+    // Chưa tích xác nhận -> server từ chối
+    const { db: dbReject, calls: rejectCalls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [sensitiveCheck],
+    });
+    await expect(
+      submitDraftForApproval(dbReject, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "AI_SENSITIVE_TOPIC",
+            evidence: "nội dung nhạy cảm",
+            explanation: "Cần cân nhắc ngữ cảnh.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(/tự chịu trách nhiệm/);
+    expect(rejectCalls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+
+    // Đã tích xác nhận -> server chấp nhận và ghi SENSITIVE_DISMISS_REASON
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [sensitiveCheck],
+    });
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: "AI_SENSITIVE_TOPIC",
+          evidence: "nội dung nhạy cảm",
+          explanation: "Cần cân nhắc ngữ cảnh.",
+          selfResponsibilityAcknowledged: true,
+        },
+      ],
+    });
+
+    expect(res).toEqual({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: false,
+      updatedVariants: 1,
+      dismissedCount: 1,
+    });
+    expect(calls.find((c) => c.op === "update" && c.table === "checks")?.payload).toMatchObject({
+      overridden_by: "u-mai",
+      override_reason: SENSITIVE_DISMISS_REASON,
+    });
+    expect(calls.find((c) => c.op === "insert" && c.table === "approval_events")?.payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          variant_id: VAR_ID,
+          action: "override_check",
+          comment: SENSITIVE_DISMISS_REASON,
+        }),
+      ]),
+    );
+  });
+
+  it("C: server kiểm requiresSelfResponsibility cho CNT-01, POL_PERSONAL_ATTRIBUTE và cờ khác có chứa từ nhạy cảm trong evidence (B)", async () => {
+    const hostWithSensitiveCheck = {
+      id: "chk-host-sensitive",
+      variant_id: VAR_ID,
+      rule_id: "AI_UNSUPPORTED_CLAIM",
+      severity: "block" as const,
+      evidence: "nợ nần hoặc bị lừa đảo cho vay lãi suất cao",
+      explanation: "Không có trong nguồn. Đoạn này còn có từ dễ bị nền tảng hạn chế: lừa đảo.",
+      overridable: true,
+      overridden_at: null,
+    };
+
+    expect(requiresSelfResponsibility(hostWithSensitiveCheck)).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "CNT-01", evidence: '"tự tử"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "CNT-08", evidence: '"vay nóng"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "REACH_SENSITIVE_WORDING", evidence: '"lừa đảo"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "POL_PERSONAL_ATTRIBUTE", evidence: '"bạn đang bị béo phì"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "tăng 52% ROAS" })).toBe(false);
+
+    // Chưa xác nhận -> từ chối
+    const { db: dbReject } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [hostWithSensitiveCheck],
+    });
+    await expect(
+      submitDraftForApproval(dbReject, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: hostWithSensitiveCheck.rule_id,
+            evidence: hostWithSensitiveCheck.evidence,
+            explanation: hostWithSensitiveCheck.explanation,
+          },
+        ],
+      }),
+    ).rejects.toThrow(/tự chịu trách nhiệm/);
+
+    // Có xác nhận -> cho qua và lưu SENSITIVE_DISMISS_REASON
+    const { db: dbOk, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [hostWithSensitiveCheck],
+    });
+    const res = await submitDraftForApproval(dbOk, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: hostWithSensitiveCheck.rule_id,
+          evidence: hostWithSensitiveCheck.evidence,
+          explanation: hostWithSensitiveCheck.explanation,
+          selfResponsibilityAcknowledged: true,
+        },
+      ],
+    });
+    expect(res.dismissedCount).toBe(1);
+    expect(calls.find((c) => c.op === "update" && c.table === "checks")?.payload).toMatchObject({
+      override_reason: SENSITIVE_DISMISS_REASON,
+    });
+  });
+
+  it("03/12/2026: cho phép bỏ qua cờ IG_HASHTAG_COUNT (>5 hashtag, mức review) và ghi override", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-ig-tag",
+          variant_id: VAR_ID,
+          rule_id: "IG_HASHTAG_COUNT",
+          severity: "review",
+          evidence: "6 hashtag",
+          explanation:
+            "Instagram chỉ tính tối đa 5 hashtag mỗi bài. Hashtag từ thứ 6 vẫn đăng được nhưng không có tác dụng, chỉ hiện như chữ thường.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: "IG_HASHTAG_COUNT",
+          evidence: "6 hashtag",
+          explanation:
+            "Instagram chỉ tính tối đa 5 hashtag mỗi bài. Hashtag từ thứ 6 vẫn đăng được nhưng không có tác dụng, chỉ hiện như chữ thường.",
+        },
+      ],
+    });
+
+    expect(res).toMatchObject({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      dismissedCount: 1,
+    });
+    expect(calls.find((c) => c.op === "update" && c.table === "checks")?.payload).toMatchObject({
+      overridden_by: "u-mai",
+      override_reason: DEFAULT_DISMISS_REASON,
+    });
+  });
+
   it("từ chối khi còn cờ severity=block chưa được xử lý", async () => {
     const { db, calls } = fakeSubmitDb({
       item: { id: ITEM_ID, status: "draft" },
@@ -555,5 +782,94 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       dismissedCount: 1,
     });
     expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+  });
+
+  it("POL_CIRCUMVENTION: server từ chối bằng SubmitValidationError khi thiếu cờ xác nhận tự chịu trách nhiệm", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-circ",
+          variant_id: VAR_ID,
+          rule_id: "POL_CIRCUMVENTION",
+          severity: "review",
+          evidence: '"g.i.ả.m c.â.n"',
+          explanation: "Kiểu viết lách hệ thống.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "POL_CIRCUMVENTION",
+            evidence: '"g.i.ả.m c.â.n"',
+            explanation: "Kiểu viết lách hệ thống.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(SubmitValidationError);
+
+    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+  });
+
+  it("POL_CIRCUMVENTION: server chấp nhận khi có circumventionAcknowledged=true và ghi lý do tự chịu trách nhiệm", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-circ",
+          variant_id: VAR_ID,
+          rule_id: "POL_CIRCUMVENTION",
+          severity: "review",
+          evidence: '"g.i.ả.m c.â.n"',
+          explanation: "Kiểu viết lách hệ thống.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: "POL_CIRCUMVENTION",
+          evidence: '"g.i.ả.m c.â.n"',
+          explanation: "Kiểu viết lách hệ thống.",
+          circumventionAcknowledged: true,
+        },
+      ],
+    });
+
+    expect(res).toMatchObject({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      dismissedCount: 1,
+    });
+    expect(calls.find((c) => c.op === "update" && c.table === "checks")?.payload).toMatchObject({
+      overridden_by: "u-mai",
+      override_reason: CIRCUMVENTION_DISMISS_REASON,
+    });
+    expect(calls.find((c) => c.op === "insert" && c.table === "approval_events")?.payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          variant_id: VAR_ID,
+          actor_id: "u-mai",
+          action: "override_check",
+          comment: CIRCUMVENTION_DISMISS_REASON,
+        }),
+      ]),
+    );
   });
 });

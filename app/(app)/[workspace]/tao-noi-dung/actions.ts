@@ -40,8 +40,13 @@ import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib
 import {
   extractFacts,
   FactListSchema,
+  INPUT_MODES,
+  MAX_USER_BRIEF_LENGTH,
+  normalizeInputMode,
   normalizeTopicOptions,
+  sanitizeUserBrief,
   type ExtractFactsResult,
+  type InputMode,
   type SuggestedMode,
 } from "@/lib/pipeline/extractFacts";
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
@@ -49,7 +54,8 @@ import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
-import { fetchSource, type FetchSourceResult } from "@/lib/sources/fetchSource";
+import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
+import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
 import { z } from "zod";
 
 /** Giới hạn độ dài nguồn gửi Gemini (ký tự), tránh tốn token vì dán nhầm cả trang dài. */
@@ -112,6 +118,22 @@ export async function fetchSourceAction(workspace: string, url: string): Promise
   return fetchSource(url);
 }
 
+/** Tải tối đa 3 link công khai từ ô nhập, giữ danh sách URL cho dòng "Nguồn:". */
+export async function fetchSourcesAction(workspace: string, urls: string[]): Promise<FetchSourceResult> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  if (!Array.isArray(urls) || urls.length === 0) {
+    return { ok: false, error: "Chưa có link hợp lệ để tải. Hãy dán nội dung bài vào ô bên dưới." };
+  }
+  const safeUrls = urls
+    .filter((u): u is string => typeof u === "string" && u.trim().length > 0 && u.length <= 2048)
+    .slice(0, MAX_INPUT_URLS);
+  if (safeUrls.length === 0) {
+    return { ok: false, error: "Link không hợp lệ. Hãy dán nội dung bài vào ô bên dưới." };
+  }
+  return fetchSources(safeUrls);
+}
+
 export type ExtractFactsActionResult =
   | ({
       ok: true;
@@ -136,6 +158,8 @@ export async function extractFactsAction(input: {
   text: string;
   url?: string;
   footnotes?: unknown;
+  userBrief?: string;
+  hasExternalSource?: boolean;
 }): Promise<ExtractFactsActionResult> {
   const timer = startStepTimer("step1");
   const member = await guard(input?.workspace);
@@ -152,10 +176,12 @@ export async function extractFactsAction(input: {
   const url = typeof input.url === "string" ? input.url.slice(0, 2048) : "";
   const notes = FootnotesSchema.safeParse(input.footnotes ?? []);
   const footnotes = notes.success ? notes.data : [];
+  const userBrief = sanitizeUserBrief(input.userBrief) || undefined;
+  const hasExternalSource = Boolean(input.hasExternalSource);
   try {
     const result = await extractFacts(
       text,
-      { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes },
+      { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes, userBrief, hasExternalSource },
       { onUsage: (u) => logUsage("step1", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
@@ -208,13 +234,17 @@ export async function assessSegmentsAction(input: {
   workspace: string;
   facts: unknown;
   source?: { title?: unknown; url?: unknown };
+  inputMode?: unknown;
+  userBrief?: unknown;
 }): Promise<AssessSegmentsActionResult> {
   const timer = startStepTimer("step2");
   const member = await guard(input?.workspace);
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = FactListSchema.safeParse(input?.facts);
   if (!parsed.success) return { ok: false, retryable: false, error: "Danh sách dữ kiện không hợp lệ. Hãy rút ý chính lại." };
-  if (parsed.data.length === 0) {
+  const inputMode: InputMode = normalizeInputMode(input?.inputMode);
+  const userBrief = sanitizeUserBrief(input?.userBrief) || undefined;
+  if (parsed.data.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi đánh giá nhóm khách." };
   }
   try {
@@ -227,6 +257,8 @@ export async function assessSegmentsAction(input: {
         source: {
           title: typeof input.source?.title === "string" ? input.source.title.slice(0, 500) : undefined,
           url: typeof input.source?.url === "string" ? input.source.url.slice(0, 2048) : undefined,
+          userBrief,
+          inputMode,
         },
       },
       { onUsage: (u) => logUsage("step2", u), budget: timer.budget, onAttempt: timer.onAttempt },
@@ -272,6 +304,12 @@ const WriteInputSchema = z.object({
   expertNote: z.string().max(2000).optional(),
   /** MT-P1: chủ đề người dùng chọn/nhập ở điểm dừng 1 (làm sạch & cắt 1.000 ký tự bằng sanitizeTopic). */
   topic: z.string().max(1000).optional(),
+  /** Yêu cầu người dùng tách từ ô nhập (khối chỉ dẫn riêng). */
+  userBrief: z.string().max(MAX_USER_BRIEF_LENGTH).optional(),
+  /** Chế độ đầu vào ("source_text" | "idea"). */
+  inputMode: z.enum(INPUT_MODES).optional(),
+  /** Danh sách URL nguồn đã tải (tối đa 3). */
+  sourceUrls: z.array(z.string().max(2048)).max(MAX_INPUT_URLS).optional(),
   /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
   sourceId: z.string().uuid().nullable().optional(),
 });
@@ -323,6 +361,13 @@ const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true
   userEdited: z.boolean().optional(),
 });
 
+const AiEditFlagIssueSchema = z.object({
+  ruleId: z.string().max(100).optional(),
+  evidence: z.string().max(500).optional(),
+  explanation: z.string().max(500).optional(),
+  suggestion: z.string().max(500).optional(),
+});
+
 const AiEditInputSchema = z
   .object({
     workspace: z.string().max(100),
@@ -336,6 +381,7 @@ const AiEditInputSchema = z
     selectionStart: z.number().int().min(0).max(MAX_DRAFT_TEXT_LENGTH).optional(),
     selectionEnd: z.number().int().min(0).max(MAX_DRAFT_TEXT_LENGTH).optional(),
     instruction: z.string().max(MAX_EDIT_INSTRUCTION_LENGTH).optional(),
+    flagIssues: z.array(AiEditFlagIssueSchema).max(30).optional(),
     facts: FactListSchema,
     source: SourceInfoSchema.optional(),
     topic: z.string().max(1000).optional(),
@@ -386,11 +432,24 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = WriteInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, mode = "update", facts, segments, channels, source, sourceText, expertNote, topic, sourceId } =
-    parsed.data;
+  const {
+    workspace,
+    mode = "update",
+    facts,
+    segments,
+    channels,
+    source,
+    sourceText,
+    expertNote,
+    topic,
+    userBrief,
+    inputMode = "source_text",
+    sourceUrls,
+    sourceId,
+  } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
-  if (facts.length === 0) {
+  if (facts.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
   const publicChannels = channels.filter(
@@ -420,6 +479,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
         segments,
         expertNote: expertNote?.trim() || undefined,
         topic: sanitizeTopic(topic) || undefined,
+        userBrief: sanitizeUserBrief(userBrief) || undefined,
+        inputMode,
+        sourceUrls,
         matrix,
         knowledge,
       },
@@ -468,7 +530,19 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
   if (typeof member === "string") return { ok: false, retryable: false, error: member };
   const parsed = ReviewInputSchema.safeParse(input);
   if (!parsed.success) return BAD_INPUT;
-  const { workspace, mode = "update", facts, source, sourceText, variants, variantFlags, variantIds, userEdited } = parsed.data;
+  const {
+    workspace,
+    mode = "update",
+    facts,
+    source,
+    sourceText,
+    variants,
+    variantFlags,
+    variantIds,
+    userEdited,
+    inputMode = "source_text",
+    userBrief,
+  } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
   try {
@@ -490,6 +564,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         chunks: (await knowledgeFor(member, workspace, source.title)).result.chunks,
         variantFlags,
         ...(userEdited ? { userEdited: true } : {}),
+        inputMode,
+        userBrief: sanitizeUserBrief(userBrief) || undefined,
       },
       // Bước 4 chưa có quyết định riêng về mức suy nghĩ: dùng như bước 3 (LOW), đo ở T14.
       { thinkingLevel: STEP3_THINKING_LEVEL },
@@ -563,6 +639,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     currentHashtags = [],
     selection,
     instruction,
+    flagIssues,
     facts,
     source,
     topic,
@@ -584,6 +661,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
         currentHashtags,
         selection,
         instruction: sanitizeEditInstruction(instruction) || undefined,
+        ...(flagIssues && flagIssues.length > 0 ? { flagIssues } : {}),
         facts,
         source,
         topic: sanitizeTopic(topic) || undefined,
@@ -633,6 +711,8 @@ const SubmitDismissedFlagSchema = z.object({
   evidence: z.string().max(1000),
   explanation: z.string().max(1000),
   reason: z.string().trim().max(500).optional(),
+  circumventionAcknowledged: z.boolean().optional(),
+  selfResponsibilityAcknowledged: z.boolean().optional(),
 });
 
 const SubmitForApprovalInputSchema = z.object({

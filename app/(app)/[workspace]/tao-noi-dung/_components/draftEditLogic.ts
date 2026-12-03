@@ -2,10 +2,12 @@
 import { checkContent } from "@/lib/checks/content";
 import { checkSocialLayout } from "@/lib/checks/layout";
 import { checkConversationalOpening } from "@/lib/checks/opening";
-import { checkInstagramCaption } from "@/lib/checks/platform";
+import { checkChannelHashtags, checkInstagramCaption } from "@/lib/checks/platform";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import { groupFlagsBySentence, locateFlagSentence } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
+import { locateFlags } from "./flagHighlightLogic";
 
 /** Bản chỉnh sửa tay theo ref bản nháp (ví dụ "facebook:public", "email:S1"). */
 export type DraftEditsMap = Readonly<Record<string, string>>;
@@ -13,6 +15,8 @@ export type DraftEditsMap = Readonly<Record<string, string>>;
 const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "IG_CAPTION_LENGTH",
   "IG_HASHTAG_COUNT",
+  "IG_HASHTAG_MIN",
+  "FB_HASHTAG_COUNT",
   "IG_MENTION_COUNT",
   "VOICE_CONVERSATIONAL_OPENING",
   "LAYOUT_LONG_PARAGRAPH",
@@ -120,13 +124,44 @@ export function applyDraftEdits(
   });
 }
 
+const TEXT_EXCERPT_RULE_IDS = new Set<string>([
+  "AI_UNSUPPORTED_CLAIM",
+  "AI_OVERGENERALIZATION",
+  "AI_SENSITIVE_TOPIC",
+  "AI_BANNED_TERM",
+  "AI_SOURCE_INCONSISTENCY",
+  "WS_PROHIBITED_TERM",
+  "NUMBER_NOT_IN_SOURCES",
+  "REACH_SENSITIVE_WORDING",
+  "POL_PERSONAL_ATTRIBUTE",
+  "POL_CIRCUMVENTION",
+  "POL_ENGAGEMENT_BAIT",
+  "POL_FAKE_SCARCITY",
+  "EMAIL_SPAM_TRIGGER",
+]);
+
+function isFlagLocatedInText(text: string, flag: CheckFlag): boolean {
+  if (locateFlagSentence(text, flag).sentence !== null) return true;
+  return locateFlags(text, [flag]).items[0]?.ranges.length > 0;
+}
+
+function isPureClientRecheckFlag(flag: CheckFlag): boolean {
+  if (flag.merged_sources && flag.merged_sources.length > 0) {
+    return flag.merged_sources.every((s) => CLIENT_RECHECK_RULE_IDS.has(s.rule_id));
+  }
+  return CLIENT_RECHECK_RULE_IDS.has(flag.rule_id);
+}
+
 /**
  * Chạy lại các kiểm tra xác định phía client (độ dài/hashtag IG, luật mở đầu kiểu trò chuyện, luật nội dung CNT)
  * cho 1 bản nháp đã sửa tay, không gọi lại Gemini.
+ * - Tự đóng các thẻ bảo lưu mà evidence đã biến mất khỏi bản hiện tại.
+ * - Gom lại các cảnh báo cùng câu bằng `groupFlagsBySentence`.
  */
 export function recheckEditedDraftClient(
   draft: VariantDraft,
   baseReview?: DraftReview,
+  previousCombinedText?: string,
 ): DraftReview {
   const ref = draftRefOf(draft);
   const combined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
@@ -138,11 +173,26 @@ export function recheckEditedDraftClient(
     ...(draft.channel === "instagram"
       ? checkInstagramCaption(captionWithTags).map((f) => ({ ...f, detected_by: "code" as const }))
       : []),
+    ...(draft.channel === "facebook" || draft.channel === "instagram"
+      ? checkChannelHashtags(draft.channel, captionWithTags)
+      : []),
     ...checkContent(combined).map((f) => ({ ...f, detected_by: "code" as const })),
   ];
 
-  const preserved = (baseReview?.flags ?? []).filter((f) => !CLIENT_RECHECK_RULE_IDS.has(f.rule_id));
-  const flags = [...preserved, ...freshFlags];
+  const preserved = (baseReview?.flags ?? []).filter((f) => {
+    if (isPureClientRecheckFlag(f)) return false;
+    // Nếu evidence từng định vị được ở bản trước (hoặc thuộc nhóm cờ bám đoạn văn) mà nay biến mất → tự đóng.
+    const wasTextBased =
+      (previousCombinedText ? isFlagLocatedInText(previousCombinedText, f) : false) ||
+      TEXT_EXCERPT_RULE_IDS.has(f.rule_id) ||
+      Boolean(f.merged_sources?.some((s) => TEXT_EXCERPT_RULE_IDS.has(s.rule_id)));
+    if (wasTextBased && f.evidence.trim() && !isFlagLocatedInText(combined, f)) {
+      return false;
+    }
+    return true;
+  });
+
+  const flags = groupFlagsBySentence(combined, [...preserved, ...freshFlags]);
 
   return {
     ref,
@@ -177,7 +227,8 @@ export function applyClientRechecks(
         }
       );
     }
-    return recheckEditedDraftClient(draft, base);
+    const prevCombined = [original.subject, original.text, original.hashtags.join(" ")].filter(Boolean).join("\n");
+    return recheckEditedDraftClient(draft, base, prevCombined);
   });
 }
 

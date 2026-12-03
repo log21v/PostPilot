@@ -63,6 +63,55 @@ export interface PopoverPositionResult {
   placement: "below" | "above";
 }
 
+export type TextareaKeyAction = "hide" | "sync" | "ignore";
+
+/** Chỉ theo dõi cử chỉ kéo bôi đen bằng chuột trái để không cản menu ngữ cảnh chuột phải. */
+export function isPrimaryMouseButton(event: { button: number }): boolean {
+  return event.button === 0;
+}
+
+const SELECTION_NAV_KEYS = new Set([
+  "Shift",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+const EDIT_HIDE_KEYS = new Set(["Escape", "Backspace", "Delete", "Enter", "Tab"]);
+
+/**
+ * Phân loại phím bấm trong textarea khi hộp AI nổi có thể đang mở:
+ * - "hide": phím chỉnh sửa/xóa/cắt/dán/Esc → ẩn hộp ngay để không cản thao tác tay.
+ * - "sync": phím thay đổi vùng chọn (Ctrl/Cmd+A, Shift, phím điều hướng) → đồng bộ lại vị trí hộp.
+ * - "ignore": phím không đổi vùng chọn/nội dung (như Ctrl/Cmd+C sao chép) → giữ nguyên, không can thiệp.
+ */
+export function classifyTextareaKeyAction(event: {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  altKey?: boolean;
+}): TextareaKeyAction {
+  const key = event.key;
+  const mod = Boolean(event.ctrlKey || event.metaKey);
+  const lower = key.toLowerCase();
+
+  if (EDIT_HIDE_KEYS.has(key)) return "hide";
+  if (mod) {
+    if (lower === "a") return "sync";
+    if (lower === "x" || lower === "v" || lower === "z" || lower === "y") return "hide";
+    return "ignore";
+  }
+  if (SELECTION_NAV_KEYS.has(key)) return "sync";
+  if (key.length === 1 && !event.altKey) return "hide";
+  return "ignore";
+}
+
 /**
  * Kiểm tra đoạn bôi đen có hợp lệ để hiện hộp sửa nổi hay không:
  * không rỗng và có ít nhất 2 ký tự không phải khoảng trắng.
@@ -378,6 +427,7 @@ export function useTextareaSelectionRect({
     }
 
     function handlePointerDown(event: MouseEvent) {
+      if (!isPrimaryMouseButton(event)) return;
       const target = event.target as Node | null;
       if (target && textareaRef.current?.contains(target)) {
         isPointerSelectingRef.current = true;
@@ -387,7 +437,7 @@ export function useTextareaSelectionRect({
     function handleWindowMouseUp() {
       if (!isPointerSelectingRef.current) return;
       isPointerSelectingRef.current = false;
-      scheduleSync({ focusTrigger: true, notifyTrigger: true });
+      scheduleSync({ focusTrigger: false, notifyTrigger: true });
     }
 
     function handleSelectionChange() {

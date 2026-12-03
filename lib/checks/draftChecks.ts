@@ -1,6 +1,7 @@
 // Người giữ: Thùy (C12). Lớp kiểm bằng CODE cho bản nháp bước 3 (chạy trước Gemini bước 4, D22/D24).
 // Thuần code, không gọi Gemini, không cần DB. Dùng lại luật TC-2 (checkContent, checkInstagramCaption), không sửa chúng.
 import type { BrandProfileDraft } from "@/lib/pipeline/brand";
+import type { InputMode } from "@/lib/pipeline/extractFacts";
 import type { SourceInfo, VariantFlag, VariantFlagCode } from "@/lib/pipeline/generateVariants";
 import { formatDateVi } from "@/lib/pipeline/generateVariants";
 import { findUnknownNumbers } from "@/lib/pipeline/numbers";
@@ -8,7 +9,8 @@ import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
 import { checkSocialLayout } from "./layout";
 import { checkConversationalOpening } from "./opening";
-import { checkInstagramCaption } from "./platform";
+import { checkChannelHashtags, checkInstagramCaption } from "./platform";
+import { checkChannelPolicies } from "./policyChecks";
 import { findTerms, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
 
@@ -28,6 +30,8 @@ export interface DraftCheckContext {
   source?: SourceInfo;
   /** Tập số được phép (dữ kiện, đoạn bằng chứng như brief, văn bản nguồn, ngày công bố). */
   allowedNumbers: ReadonlySet<string>;
+  /** Chế độ đầu vào: "idea" không bắt buộc ngày công bố nguồn, nhưng vẫn chặn NUMBER_NOT_IN_SOURCES. */
+  inputMode?: InputMode;
 }
 
 /** Toàn bộ chữ người đọc thấy: tiêu đề, nội dung, hashtag. */
@@ -85,11 +89,18 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     flags.push({ ...f, detected_by: "code" });
   }
 
+  const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
   if (draft.channel === "instagram") {
-    for (const f of checkInstagramCaption([draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n"))) {
+    for (const f of checkInstagramCaption(captionWithTags)) {
       flags.push({ ...f, detected_by: "code" });
     }
   }
+  if (draft.channel === "facebook" || draft.channel === "instagram") {
+    flags.push(...checkChannelHashtags(draft.channel, captionWithTags, ctx.brand.hashtags));
+  }
+
+  // Luật chính sách đa kênh (chung, Facebook/Instagram, Email; tin nhắn chỉ chạy luật chung).
+  flags.push(...checkChannelPolicies(draft));
 
   const unknown = findUnknownNumbers(text, ctx.allowedNumbers);
   if (unknown.length) {
@@ -105,7 +116,7 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     });
   }
 
-  if (ctx.mode === "update" && draft.segment_id && ctx.source?.published_date) {
+  if (ctx.inputMode !== "idea" && ctx.mode === "update" && draft.segment_id && ctx.source?.published_date) {
     const date = formatDateVi(ctx.source.published_date);
     if (!text.includes(date)) {
       flags.push({

@@ -130,6 +130,37 @@ describe("MT-P3a analyzeImage (D51)", () => {
     for (const f of r.flags) expect(`${f.explanation} ${f.suggestion}`).not.toMatch(/IMG-|rule_id|\d{3}/);
   });
 
+  it("vấn đề ảnh chính sách mới (before/after, cận cảnh/hở hang, y khoa, UI giả, watermark nền tảng khác) → mức review, overridable, có nguồn, 1 lời gọi", async () => {
+    const generate = vi.fn<GenerateFn>(async () =>
+      okJson({
+        issues: [
+          { type: "before_after", evidence: "chia đôi khung hình so sánh vóc dáng" },
+          { type: "body_closeup_or_revealing", evidence: "cận cảnh vùng bụng" },
+          { type: "medical_shock", evidence: "kim tiêm gần mặt" },
+          { type: "fake_ui", evidence: "nút Play giả ở giữa ảnh" },
+          { type: "other_platform_watermark", evidence: "logo TikTok góc dưới phải" },
+        ],
+      }),
+    );
+    const r = await analyzeImage(BASE, { ...fast, generate });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].systemInstruction).toContain("before_after");
+    expect(generate.mock.calls[0][0].systemInstruction).toContain("other_platform_watermark");
+    expect(ImageAnalysisSchema.safeParse(r).success).toBe(true);
+    expect(r.flags.map((f) => f.rule_id)).toEqual([
+      "IMG-BEFORE-AFTER",
+      "IMG-BODY-REVEALING",
+      "IMG-MEDICAL-SHOCK",
+      "IMG-FAKE-UI",
+      "IMG-PLATFORM-WATERMARK",
+    ]);
+    for (const f of r.flags) {
+      expect(f).toMatchObject({ category: "image", severity: "review", overridable: true, detected_by: "gemini" });
+      expect(f.policy_source).toContain("docs/chinh-sach/");
+      expect(`${f.explanation} ${f.suggestion}`).not.toMatch(/IMG-|rule_id|\d{3}/);
+    }
+  });
+
   it("Gemini trả JSON sai schema → ném lỗi", async () => {
     const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ regions: [{ label: "face" }], issues: [] }));
     await expect(analyzeImage(BASE, { ...fast, generate })).rejects.toBeInstanceOf(GeminiError);

@@ -224,8 +224,8 @@ export function FactsReview({
       {!isLoading && facts && facts.length === 0 && (
         <Notice
           tone="waiting"
-          title="Không rút được ý nào"
-          description="Bài gốc có thể quá ngắn. Hãy kiểm tra lại nội dung hoặc tự soạn tay."
+          title="Chưa rút được ý chính nào"
+          description="Hãy thêm link bài viết, dán thêm nội dung, hoặc mô tả ý tưởng chi tiết hơn để công cụ dễ nắm đúng ý."
         />
       )}
 

@@ -3,20 +3,48 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
+import type { SelfResponsibilityKind } from "@/lib/checks/circumvention";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
+import type { AiEditFlagIssue } from "@/lib/pipeline/aiEditDraft";
 import type { StepError } from "@/lib/pipeline/errors";
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { AiEditDraftActionResult, KnowledgeReference } from "../actions";
+import {
+  cancelFixQueue,
+  clearFixQueue,
+  completeRunningJob,
+  createEmptyFixQueue,
+  enqueueBatchFlagFix,
+  enqueueLocalFlagFix,
+  enqueueSingleFlagFix,
+  executeFixQueueJob,
+  failRunningJob,
+  getCompletedQueueFlags,
+  getFixQueueProgress,
+  getFlagQueueStatus,
+  hasFixQueuePreview,
+  removeFlagFromQueue,
+  startNextPendingJob,
+  type AiFixQueueState,
+} from "./aiFixQueue";
+import { SensitiveFixModal, type SensitiveFixChoice } from "./SensitiveFixModal";
+import { SensitiveKeepConfirmModal } from "./SensitiveKeepConfirmModal";
+import {
+  applyLocalSensitiveFix,
+  buildTier1AiFixInstruction,
+  shouldShowSensitiveFixChoice,
+} from "./sensitiveFixLogic";
 import { DraftReport } from "./DraftReport";
 import {
   createVersionHistory,
   formatDraftForEditing,
   parseEditedDraftContent,
   pushDraftVersion,
+  recheckEditedDraftClient,
   stepDraftVersion,
   type DraftVersionHistory,
 } from "./draftEditLogic";
@@ -28,8 +56,9 @@ import {
   type DraftPlatformTab,
 } from "./draftTabsLogic";
 import {
-  buildFlagFixInstruction,
-  locateSingleFlagRange,
+  flagKeyOf,
+  requiresSelfResponsibilityConfirmation,
+  type MarkFlagDismissedOptions,
 } from "./flagActionsLogic";
 import { FlagCard } from "./FlagCard";
 import { HighlightedText } from "./HighlightedText";
@@ -50,11 +79,13 @@ import {
 } from "./inlineDiffLogic";
 import {
   DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  classifyTextareaKeyAction,
   copyTextareaMirrorStyles,
   formatSelectionExcerpt,
   splitTextForHighlight,
   useTextareaSelectionRect,
 } from "./useTextareaSelectionRect";
+import { WritingPenAnimation } from "./WritingPenAnimation";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -105,6 +136,8 @@ export interface AiEditRequestPayload {
   selectionStart?: number;
   selectionEnd?: number;
   instruction?: string;
+  /** Danh sách cảnh báo cần xử lý trong 1 lượt gọi AI ("Đồng ý sửa tất cả theo đề xuất"). */
+  flagIssues?: readonly AiEditFlagIssue[];
 }
 
 export interface DraftsReviewProps {
@@ -140,8 +173,8 @@ export interface DraftsReviewProps {
   /** Đợt B1: gọi AI sửa đoạn đã chọn hoặc viết lại toàn bài. */
   onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
   /** Đợt B2: đồng ý sửa theo cờ, bỏ qua cờ, khôi phục cờ và kiểm tra lại 1 bài. */
-  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
-  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag | readonly CheckFlag[]) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag, options?: MarkFlagDismissedOptions) => void;
   onRestoreDismissed?: (ref: string) => void;
   dismissedCountByRef?: Readonly<Record<string, number>>;
   dirtyRecheckRefs?: ReadonlySet<string>;
@@ -183,6 +216,7 @@ function AutoGrowTextarea({
   ariaLabel,
   disabled = false,
   onSelectionGesture,
+  onHideSelectionPopover,
   highlight = null,
 }: {
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -191,6 +225,7 @@ function AutoGrowTextarea({
   ariaLabel: string;
   disabled?: boolean;
   onSelectionGesture?: (options?: { focusTrigger?: boolean }) => void;
+  onHideSelectionPopover?: () => void;
   highlight?: TextareaHighlightRange | null;
 }) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -281,14 +316,16 @@ function AutoGrowTextarea({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         onScroll={handleScroll}
-        onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
+        onCut={() => onHideSelectionPopover?.()}
+        onPaste={() => onHideSelectionPopover?.()}
+        onKeyDown={(event) => {
+          if (classifyTextareaKeyAction(event) === "hide") {
+            onHideSelectionPopover?.();
+          }
+        }}
+        onDoubleClick={() => onSelectionGesture?.({ focusTrigger: false })}
         onKeyUp={(event) => {
-          if (event.key === "Escape") return;
-          const isSelectAll = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
-          const releasedShift = event.key === "Shift";
-          if (isSelectAll || releasedShift) {
-            onSelectionGesture?.({ focusTrigger: true });
-          } else {
+          if (classifyTextareaKeyAction(event) === "sync") {
             onSelectionGesture?.({ focusTrigger: false });
           }
         }}
@@ -320,12 +357,14 @@ function InlineDiffCaptionBox({
   onDiscard,
   onApply,
   hashtags,
+  applyDisabled = false,
 }: {
   segments: readonly DiffSegment[];
   label: string;
   onDiscard: () => void;
   onApply: (finalText: string) => void;
   hashtags?: readonly string[];
+  applyDisabled?: boolean;
 }) {
   const items = groupDiffHunks(segments);
   const [decisions, setDecisions] = useState<Record<string, HunkDecision>>({});
@@ -435,9 +474,16 @@ function InlineDiffCaptionBox({
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/25 bg-surface px-3 py-1.5">
-        <span className="text-caption font-medium text-muted-foreground">
-          {label}
-          {total > 1 ? ` · chọn ${accepted}/${total}` : ""}
+        <span
+          role={applyDisabled ? "status" : undefined}
+          aria-label={applyDisabled ? "AI đang sửa bài" : undefined}
+          className="inline-flex items-center gap-1.5 text-caption font-medium text-muted-foreground"
+        >
+          {applyDisabled && <WritingPenAnimation size="xs" />}
+          <span>
+            {label}
+            {total > 1 ? ` · chọn ${accepted}/${total}` : ""}
+          </span>
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {total > 0 && (
@@ -467,34 +513,17 @@ function InlineDiffCaptionBox({
           </button>
           <button
             type="button"
+            disabled={applyDisabled}
             onClick={() => onApply(assembleDiffWithDecisions(items, decisions))}
-            className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
-            Dùng
+            {applyDisabled ? "Đang sửa…" : "Dùng"}
           </button>
         </div>
       </div>
     </div>
   );
 }
-
-type FlagFixPreviewState =
-  | {
-      flag: CheckFlag;
-      mode: "selection";
-      start: number;
-      end: number;
-      oldText: string;
-      replacement: string;
-      baseNfcText: string;
-    }
-  | {
-      flag: CheckFlag;
-      mode: "full";
-      oldText: string;
-      nextText: string;
-      nextHashtags: string[];
-    };
 
 function DraftCard({
   draft,
@@ -543,8 +572,8 @@ function DraftCard({
   onSaveEdit?: (ref: string, rawText: string) => void;
   onRevertEdit?: (ref: string) => void;
   onAiEdit?: (req: AiEditRequestPayload) => Promise<AiEditDraftActionResult>;
-  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag) => void;
-  onDismissFlag?: (ref: string, flag: CheckFlag) => void;
+  onApplyFlagFix?: (ref: string, nextRawText: string, flag: CheckFlag | readonly CheckFlag[]) => void;
+  onDismissFlag?: (ref: string, flag: CheckFlag, options?: MarkFlagDismissedOptions) => void;
   onRestoreDismissed?: (ref: string) => void;
   onRecheckDraft?: (ref: string) => void;
   onEditingStateChange?: (ref: string, active: boolean) => void;
@@ -555,11 +584,20 @@ function DraftCard({
   const [editValue, setEditValue] = useState("");
   const [aiInstruction, setAiInstruction] = useState("");
   const [popoverInstruction, setPopoverInstruction] = useState("");
-  const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full" | "flag">(null);
+  const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full">(null);
   const [aiError, setAiError] = useState("");
   const [aiNotice, setAiNotice] = useState("");
   const [editPreview, setEditPreview] = useState<EditPreviewState | null>(null);
-  const [flagFixPreview, setFlagFixPreview] = useState<FlagFixPreviewState | null>(null);
+  const [pendingConfirmDismiss, setPendingConfirmDismiss] = useState<{
+    flag: CheckFlag;
+    kind: SelfResponsibilityKind;
+  } | null>(null);
+  const [pendingSensitiveFixFlag, setPendingSensitiveFixFlag] = useState<CheckFlag | null>(null);
+  const [fixQueue, setFixQueue] = useState<AiFixQueueState>(() => createEmptyFixQueue());
+  const fixQueueRef = useRef<AiFixQueueState>(fixQueue);
+  const isProcessingQueueRef = useRef(false);
+  const onAiEditRef = useRef(onAiEdit);
+  const draftRef = useRef(draft);
   const [versionHistory, setVersionHistory] = useState<DraftVersionHistory>(() =>
     createVersionHistory(formatDraftForEditing(draft)),
   );
@@ -576,8 +614,22 @@ function DraftCard({
   const idPrefix = rawId.replace(/:/g, "");
   const warningsListId = `${idPrefix}-warnings`;
   const aiBusy = aiBusyMode !== null;
+  const queueProgress = getFixQueueProgress(fixQueue);
+  const hasQueuePreview = hasFixQueuePreview(fixQueue);
   const isEditingOrPreviewing =
-    editing || editPreview !== null || flagFixPreview !== null || aiBusy;
+    editing || editPreview !== null || hasQueuePreview || queueProgress.active || aiBusy;
+
+  useEffect(() => {
+    fixQueueRef.current = fixQueue;
+  }, [fixQueue]);
+
+  useEffect(() => {
+    onAiEditRef.current = onAiEdit;
+  }, [onAiEdit]);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
     onEditingStateChange?.(ref, isEditingOrPreviewing);
@@ -598,14 +650,83 @@ function DraftCard({
     },
   });
 
-  // Autofocus ô nhập trong hộp nổi ngay sau khi selectionStart/End đã được lưu vào state.
+  // Hàng đợi sửa cảnh báo chạy nền tuần tự (AI và thay thế cục bộ theo đúng thứ tự bấm):
+  // tuyệt đối không có 2 lời gọi AI chạy cùng lúc trên 1 bản.
   useEffect(() => {
-    if (selectionPopover.openVersion === 0 || !selectionPopover.isOpen) return;
-    const frame = requestAnimationFrame(() => {
-      popoverInputRef.current?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [selectionPopover.openVersion, selectionPopover.isOpen]);
+    if (isProcessingQueueRef.current) return;
+    if (fixQueue.jobs.some((j) => j.status === "running")) return;
+    const nextPending = fixQueue.jobs.find((j) => j.status === "pending");
+    if (!nextPending) return;
+    const aiEditFn = onAiEditRef.current;
+    if (nextPending.kind !== "local" && !aiEditFn) return;
+
+    const { state: startedState, job } = startNextPendingJob(fixQueueRef.current);
+    if (!job) return;
+
+    const jobGeneration = startedState.generation;
+    const baseRawForJob = startedState.latestRawText ?? formatDraftForEditing(draftRef.current);
+    fixQueueRef.current = startedState;
+    isProcessingQueueRef.current = true;
+    setFixQueue(startedState);
+    setAiError("");
+    setAiNotice("");
+
+    if (job.kind === "local" && job.localTransform) {
+      const localRes = job.localTransform(baseRawForJob);
+      const alreadyResolved =
+        !localRes.applied || !hasMeaningfulTextChange(baseRawForJob, localRes.nextText);
+      setFixQueue((prev) =>
+        completeRunningJob(
+          prev,
+          job.id,
+          alreadyResolved ? baseRawForJob : localRes.nextText,
+          { alreadyResolved },
+        ),
+      );
+      if (alreadyResolved) {
+        setAiNotice("Đã xử lý ở lần sửa trước.");
+      }
+      isProcessingQueueRef.current = false;
+      return;
+    }
+
+    if (!aiEditFn) {
+      isProcessingQueueRef.current = false;
+      return;
+    }
+
+    void (async () => {
+      try {
+        const result = await executeFixQueueJob({
+          job,
+          baseRawForJob,
+          ref,
+          draft: draftRef.current,
+          aiEditFn,
+        });
+        if (fixQueueRef.current.generation !== jobGeneration) return;
+        if (!result.ok) {
+          setFixQueue((prev) => failRunningJob(prev, job.id, result.error));
+          return;
+        }
+        setFixQueue((prev) =>
+          completeRunningJob(prev, job.id, result.nextRawText, {
+            alreadyResolved: result.alreadyResolved,
+          }),
+        );
+        if (result.notice) {
+          setAiNotice(result.notice);
+        }
+      } catch {
+        if (fixQueueRef.current.generation !== jobGeneration) return;
+        setFixQueue((prev) =>
+          failRunningJob(prev, job.id, "Không thể nhờ AI sửa lúc này. Bạn hãy thử lại hoặc tự sửa tay."),
+        );
+      } finally {
+        isProcessingQueueRef.current = false;
+      }
+    })();
+  }, [fixQueue, ref]);
 
   useEffect(() => {
     return () => {
@@ -622,9 +743,25 @@ function DraftCard({
     setAppliedFlashRange(null);
   }
 
-  const hasFlags = (review?.flags.length ?? 0) > 0;
-  const showWarnings = warningsOpen && !editing && hasFlags && !!review;
-  const sortedFlags = showWarnings ? sortFlagsBySeverity(review.flags) : [];
+  // Kiểm lại phía client trên bản xem trước mới nhất của hàng đợi: thẻ nào evidence đã biến mất sẽ tự ẩn/đóng.
+  const previewRecheckedReview: DraftReview | undefined =
+    review && hasQueuePreview && fixQueue.latestRawText
+      ? (() => {
+          const parsedPreview = parseEditedDraftContent(fixQueue.latestRawText);
+          const previewDraft: VariantDraft = {
+            ...draft,
+            text: parsedPreview.text || fixQueue.latestRawText.trim(),
+            hashtags: parsedPreview.hashtags,
+          };
+          const prevCombined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+          return recheckEditedDraftClient(previewDraft, review, prevCombined);
+        })()
+      : review;
+
+  const activeReview = previewRecheckedReview;
+  const hasFlags = (activeReview?.flags.length ?? 0) > 0;
+  const showWarnings = warningsOpen && !editing && hasFlags && !!activeReview;
+  const sortedFlags = showWarnings ? sortFlagsBySeverity(activeReview.flags) : [];
   const textLocated = showWarnings ? locateFlags(draft.text, sortedFlags) : null;
   const hashtagLine = draft.hashtags.join(" ");
   const hashtagLocated =
@@ -676,7 +813,7 @@ function DraftCard({
     selectionPopover.close();
     clearAppliedFlash();
     setEditPreview(null);
-    setFlagFixPreview(null);
+    setFixQueue(clearFixQueue);
     setAiError("");
     setAiNotice("");
     setVersionHistory((prev) =>
@@ -701,7 +838,7 @@ function DraftCard({
     selectionPopover.close();
     clearAppliedFlash();
     setEditPreview(null);
-    setFlagFixPreview(null);
+    setFixQueue(clearFixQueue);
     setAiError("");
     setAiNotice("");
     setAiInstruction("");
@@ -845,94 +982,93 @@ function DraftCard({
     });
   }
 
-  async function handleAcceptFlagFix(flag: CheckFlag) {
-    if (!onAiEdit || aiBusy || !canEdit) return;
+  function handleAcceptFlagFix(flag: CheckFlag) {
+    if (!canEdit || editing) return;
+    if (shouldShowSensitiveFixChoice(flag)) {
+      setAiError("");
+      setAiNotice("");
+      setPendingSensitiveFixFlag(flag);
+      return;
+    }
+    if (!onAiEdit) return;
     setAiError("");
     setAiNotice("");
-    setFlagFixPreview(null);
-    setAiBusyMode("flag");
-    try {
-      const instruction = buildFlagFixInstruction(flag);
-      const { text: nfcText, range } = locateSingleFlagRange(draft.text, flag);
-      if (range) {
-        const oldSlice = nfcText.slice(range.start, range.end);
-        const res = await onAiEdit({
-          ref,
-          draft,
-          mode: "selection",
-          currentText: nfcText,
-          currentHashtags: draft.hashtags,
-          selection: oldSlice,
-          selectionStart: range.start,
-          selectionEnd: range.end,
-          instruction,
-        });
-        if (!res.ok) {
-          setAiError(res.error);
-          return;
-        }
-        if (res.mode === "selection") {
-          if (!hasMeaningfulTextChange(oldSlice, res.replacement)) {
-            setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
-            return;
-          }
-          setFlagFixPreview({
-            flag,
-            mode: "selection",
-            start: range.start,
-            end: range.end,
-            oldText: oldSlice,
-            replacement: res.replacement,
-            baseNfcText: nfcText,
-          });
-        }
-      } else {
-        const res = await onAiEdit({
-          ref,
-          draft,
-          mode: "full",
-          currentText: draft.text,
-          currentHashtags: draft.hashtags,
-          instruction,
-        });
-        if (!res.ok) {
-          setAiError(res.error);
-          return;
-        }
-        if (res.mode === "full") {
-          const prevFormatted = formatDraftForEditing(draft);
-          const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
-          if (!hasMeaningfulTextChange(prevFormatted, nextFormatted)) {
-            setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
-            return;
-          }
-          setFlagFixPreview({
-            flag,
-            mode: "full",
-            oldText: draft.text,
-            nextText: res.text,
-            nextHashtags: res.hashtags,
-          });
-        }
-      }
-    } catch {
-      setAiError("Không thể nhờ AI sửa lúc này. Bạn hãy thử lại hoặc tự sửa tay.");
-    } finally {
-      setAiBusyMode(null);
+    const currentRaw = formatDraftForEditing(draft);
+    setFixQueue((prev) => enqueueSingleFlagFix(prev, flag, currentRaw));
+  }
+
+  function handleApplySensitiveFix(choice: SensitiveFixChoice) {
+    if (!pendingSensitiveFixFlag) return;
+    const targetFlag = pendingSensitiveFixFlag;
+    setPendingSensitiveFixFlag(null);
+    setAiError("");
+    setAiNotice("");
+    const currentRaw = formatDraftForEditing(draft);
+
+    if (choice.mode === "ai_euphemism") {
+      if (!onAiEdit) return;
+      const instruction = buildTier1AiFixInstruction(targetFlag);
+      setFixQueue((prev) => enqueueSingleFlagFix(prev, targetFlag, currentRaw, instruction));
+      return;
     }
+
+    setFixQueue((prev) =>
+      enqueueLocalFlagFix(prev, targetFlag, currentRaw, (rawText) =>
+        applyLocalSensitiveFix(rawText, targetFlag, choice.action),
+      ),
+    );
+  }
+
+  function handleAcceptAllFlagFixes() {
+    if (!onAiEdit || !canEdit || editing || sortedFlags.length === 0) return;
+    setAiError("");
+    setAiNotice("");
+    const currentRaw = formatDraftForEditing(draft);
+    setFixQueue((prev) => enqueueBatchFlagFix(prev, sortedFlags, currentRaw));
+  }
+
+  function handleDismissFlagCard(flag: CheckFlag) {
+    if (!onDismissFlag) return;
+    const selfRespKind = requiresSelfResponsibilityConfirmation(flag);
+    if (selfRespKind !== null) {
+      setPendingConfirmDismiss({ flag, kind: selfRespKind });
+      return;
+    }
+    setFixQueue((prev) => removeFlagFromQueue(prev, flagKeyOf(flag)));
+    onDismissFlag(ref, flag);
+  }
+
+  function handleConfirmSelfResponsibilityDismiss() {
+    if (!onDismissFlag || !pendingConfirmDismiss) return;
+    const target = pendingConfirmDismiss;
+    setPendingConfirmDismiss(null);
+    setFixQueue((prev) => removeFlagFromQueue(prev, flagKeyOf(target.flag)));
+    onDismissFlag(ref, target.flag, {
+      selfResponsibilityAcknowledged: true,
+      ...(target.kind === "circumvention" ? { circumventionAcknowledged: true } : {}),
+    });
   }
 
   function handleApplyFlagFixPreview(finalText: string) {
-    if (!flagFixPreview || !onApplyFlagFix) return;
-    const nextRaw =
-      flagFixPreview.mode === "selection"
-        ? formatDraftForEditing({ text: finalText, hashtags: draft.hashtags })
-        : finalText;
-    onApplyFlagFix(ref, nextRaw, flagFixPreview.flag);
-    setFlagFixPreview(null);
+    if (!hasQueuePreview || !onApplyFlagFix || queueProgress.active) return;
+    const resolvedFlags = getCompletedQueueFlags(fixQueue);
+    onApplyFlagFix(ref, finalText, resolvedFlags);
+    setFixQueue(clearFixQueue);
+    setAiNotice("");
+    setAiError("");
+  }
+
+  function handleDiscardFlagFixPreview() {
+    setFixQueue(clearFixQueue);
+    setAiNotice("");
+    setAiError("");
   }
 
   const canUseFlagActions = canEdit && !editing;
+  const remainingBatchFlagsCount = sortedFlags.filter((f) => {
+    const st = getFlagQueueStatus(fixQueue, flagKeyOf(f));
+    return st === null || st.kind === "error";
+  }).length;
   const activeTextareaHighlight: TextareaHighlightRange | null =
     selectionPopover.isOpen && selectionPopover.selection
       ? {
@@ -955,22 +1091,10 @@ function DraftCard({
       : computeInlineDiff(editPreview.oldText, editPreview.newText)
     : null;
 
-  const flagFixPreviewSegments: DiffSegment[] | null = flagFixPreview
-    ? flagFixPreview.mode === "selection"
-      ? buildSelectionDiffSegments(
-          flagFixPreview.baseNfcText,
-          flagFixPreview.start,
-          flagFixPreview.end,
-          flagFixPreview.replacement,
-        )
-      : computeInlineDiff(
-          formatDraftForEditing(draft),
-          formatDraftForEditing({
-            text: flagFixPreview.nextText,
-            hashtags: flagFixPreview.nextHashtags,
-          }),
-        )
-    : null;
+  const flagFixPreviewSegments: DiffSegment[] | null =
+    hasQueuePreview && fixQueue.baseRawText !== null && fixQueue.latestRawText !== null
+      ? computeInlineDiff(fixQueue.baseRawText, fixQueue.latestRawText)
+      : null;
 
   return (
     <article
@@ -1024,7 +1148,7 @@ function DraftCard({
             {needsRecheck && onRecheckDraft && !editing && (
               <button
                 type="button"
-                disabled={isChecking || aiBusy}
+                disabled={isChecking || aiBusy || queueProgress.active}
                 onClick={() => onRecheckDraft(ref)}
                 className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-2.5 py-0.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
@@ -1034,7 +1158,7 @@ function DraftCard({
             {canEdit && onSaveEdit && !editing && (
               <button
                 type="button"
-                disabled={aiBusy}
+                disabled={aiBusy || queueProgress.active}
                 onClick={startEditing}
                 className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
@@ -1079,6 +1203,7 @@ function DraftCard({
                   if (opts?.focusTrigger) setPopoverInstruction("");
                   selectionPopover.syncFromTextarea(opts);
                 }}
+                onHideSelectionPopover={selectionPopover.close}
                 ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
               />
             )}
@@ -1138,9 +1263,14 @@ function DraftCard({
                   </div>
 
                   {aiBusyMode === "selection" && (
-                    <p role="status" className="text-caption font-medium text-primary">
-                      AI đang sửa…
-                    </p>
+                    <div
+                      role="status"
+                      aria-label="AI đang sửa bài"
+                      className="flex items-center gap-1.5 text-caption font-medium text-primary"
+                    >
+                      <WritingPenAnimation size="xs" />
+                      <span>AI đang sửa…</span>
+                    </div>
                   )}
                 </div>
               )}
@@ -1205,6 +1335,17 @@ function DraftCard({
                   )}
                 </div>
 
+                {aiBusyMode === "full" && (
+                  <div
+                    role="status"
+                    aria-label="AI đang sửa bài"
+                    className="flex items-center gap-2 rounded-control border border-primary/30 bg-primary-soft/60 px-2.5 py-1.5 text-caption font-semibold text-primary"
+                  >
+                    <WritingPenAnimation size="sm" />
+                    <span>AI đang sửa bài…</span>
+                  </div>
+                )}
+
                 {aiNotice && (
                   <p role="status" className="text-caption text-muted-foreground">
                     {aiNotice}
@@ -1240,16 +1381,17 @@ function DraftCard({
               </button>
             </div>
           </div>
-        ) : flagFixPreview && flagFixPreviewSegments ? (
+        ) : hasQueuePreview && flagFixPreviewSegments ? (
           <InlineDiffCaptionBox
+            key={fixQueue.latestRawText ?? "queue-diff"}
             segments={flagFixPreviewSegments}
             label={
-              flagFixPreview.mode === "selection"
-                ? "So sánh đoạn AI sửa theo cảnh báo"
-                : "So sánh bài AI viết lại theo cảnh báo"
+              queueProgress.active && queueProgress.bannerText
+                ? `So sánh bài AI sửa theo cảnh báo (${queueProgress.bannerText})`
+                : "So sánh bài AI sửa theo cảnh báo"
             }
-            hashtags={flagFixPreview.mode === "selection" ? draft.hashtags : undefined}
-            onDiscard={() => setFlagFixPreview(null)}
+            applyDisabled={queueProgress.active}
+            onDiscard={handleDiscardFlagFixPreview}
             onApply={handleApplyFlagFixPreview}
           />
         ) : showWarnings && textLocated ? (
@@ -1282,10 +1424,24 @@ function DraftCard({
           </>
         )}
 
-        {!editing && aiBusyMode === "flag" && (
-          <p role="status" className="mt-2 text-caption font-medium text-primary">
-            AI đang sửa theo cảnh báo…
-          </p>
+        {!editing && queueProgress.active && queueProgress.bannerText && !showWarnings && (
+          <div
+            role="status"
+            aria-label="AI đang sửa bài"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary/30 bg-primary-soft/60 px-2.5 py-1.5 text-caption text-primary"
+          >
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <WritingPenAnimation size="sm" />
+              <span>{queueProgress.bannerText}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setFixQueue(cancelFixQueue)}
+              className="inline-flex cursor-pointer items-center rounded-control border border-primary/40 bg-surface px-2 py-0.5 text-[12px] font-medium text-foreground hover:border-state-action hover:text-state-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Hủy hàng đợi
+            </button>
+          </div>
         )}
 
         {!editing && aiNotice && (
@@ -1305,13 +1461,46 @@ function DraftCard({
             id={warningsListId}
             className="mt-3 flex flex-col gap-2 border-t border-border pt-2.5"
           >
-            <p className="text-caption font-semibold text-foreground">
-              Cảnh báo của bài này ({sortedFlags.length})
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-caption font-semibold text-foreground">
+                Cảnh báo của bài này ({sortedFlags.length})
+              </p>
+              {canUseFlagActions && onAiEdit && remainingBatchFlagsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleAcceptAllFlagFixes}
+                  className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-primary/40 bg-primary-soft px-2.5 py-0.5 text-caption font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Đồng ý sửa tất cả theo đề xuất
+                </button>
+              )}
+            </div>
+
+            {queueProgress.active && queueProgress.bannerText && (
+              <div
+                role="status"
+                aria-label="AI đang sửa bài"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-primary/30 bg-primary-soft/60 px-2.5 py-1.5 text-caption text-primary"
+              >
+                <span className="inline-flex items-center gap-2 font-semibold">
+                  <WritingPenAnimation size="sm" />
+                  <span>{queueProgress.bannerText}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFixQueue(cancelFixQueue)}
+                  className="inline-flex cursor-pointer items-center rounded-control border border-primary/40 bg-surface px-2 py-0.5 text-[12px] font-medium text-foreground hover:border-state-action hover:text-state-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Hủy hàng đợi
+                </button>
+              </div>
+            )}
+
             <ol className="flex flex-col gap-2">
               {textLocated.items.map((item, idx) => {
                 const tagRanges = hashtagLocated?.items[idx]?.ranges ?? [];
                 const isLocated = item.ranges.length > 0 || tagRanges.length > 0;
+                const flagStatus = getFlagQueueStatus(fixQueue, flagKeyOf(item.flag));
                 return (
                   <li key={`${item.flag.rule_id}-${idx}`}>
                     <FlagCard
@@ -1327,10 +1516,11 @@ function DraftCard({
                       }
                       onDismiss={
                         canUseFlagActions && onDismissFlag
-                          ? () => onDismissFlag(ref, item.flag)
+                          ? () => handleDismissFlagCard(item.flag)
                           : undefined
                       }
-                      actionBusy={aiBusy}
+                      actionBusy={false}
+                      queueStatus={flagStatus}
                     />
                   </li>
                 );
@@ -1364,12 +1554,29 @@ function DraftCard({
         topic={topic}
         onAcceptFlag={canUseFlagActions && onAiEdit ? handleAcceptFlagFix : undefined}
         onDismissFlag={
-          canUseFlagActions && onDismissFlag ? (flag) => onDismissFlag(ref, flag) : undefined
+          canUseFlagActions && onDismissFlag ? handleDismissFlagCard : undefined
         }
-        flagActionBusy={aiBusy}
+        flagActionBusy={false}
+        getFlagQueueStatus={(flag) => getFlagQueueStatus(fixQueue, flagKeyOf(flag))}
         dismissedCount={dismissedCount}
         onRestoreDismissed={onRestoreDismissed ? () => onRestoreDismissed(ref) : undefined}
       />
+
+      {pendingConfirmDismiss && (
+        <SensitiveKeepConfirmModal
+          kind={pendingConfirmDismiss.kind}
+          onCancel={() => setPendingConfirmDismiss(null)}
+          onConfirm={handleConfirmSelfResponsibilityDismiss}
+        />
+      )}
+
+      {pendingSensitiveFixFlag && (
+        <SensitiveFixModal
+          flag={pendingSensitiveFixFlag}
+          onCancel={() => setPendingSensitiveFixFlag(null)}
+          onApply={handleApplySensitiveFix}
+        />
+      )}
     </article>
   );
 }
