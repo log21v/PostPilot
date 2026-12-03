@@ -590,7 +590,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
         knowledge,
       },
       { thinkingLevel: STEP3_THINKING_LEVEL },
-      { onUsage: (u) => logUsage("edit", u), budget: timer.budget, onAttempt: timer.onAttempt },
+      { cache: false, onUsage: (u) => logUsage("edit", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     if (result.mode === "selection") {
       return {

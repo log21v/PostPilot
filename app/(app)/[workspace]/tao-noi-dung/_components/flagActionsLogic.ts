@@ -32,9 +32,10 @@ export function flagKeyOf(flag: Pick<CheckFlag, "rule_id" | "severity" | "eviden
   return `${flag.rule_id}::${flag.severity}::${(flag.evidence ?? "").trim()}::${(flag.explanation ?? "").trim()}`;
 }
 
-/** Chỉ cờ có `overridable !== false` (tức `overridable === true`) mới được bỏ qua. */
-export function canDismissFlag(flag: Pick<CheckFlag, "overridable">): boolean {
-  return flag.overridable === true;
+/** Mọi cảnh báo đều cho phép người dùng quyết định bỏ qua (có ghi nhận khi gửi duyệt). */
+export function canDismissFlag(_flag?: Pick<CheckFlag, "overridable">): boolean {
+  void _flag;
+  return true;
 }
 
 /** Lọc ra các cờ còn hiệu lực (ẩn cờ đã xử lý và cờ đã bỏ qua). */
@@ -81,29 +82,49 @@ export function markFlagResolved(state: DraftFlagState | undefined, flag: CheckF
 }
 
 /**
- * Bỏ qua một cờ (bấm ✕). Không tác dụng nếu `flag.overridable === false`.
+ * Bỏ qua một cờ (bấm ✕). Áp dụng cho mọi cảnh báo; vẫn ghi nhận vào `dismissedRecords` để lưu khi gửi duyệt.
+ * Nếu là thẻ đã gộp từ nhiều cờ nguồn (`merged_sources`), ghi nhận bỏ qua cho tất cả cờ nguồn.
  */
 export function markFlagDismissed(
   state: DraftFlagState | undefined,
   ref: string,
   flag: CheckFlag,
 ): DraftFlagState {
-  if (!canDismissFlag(flag)) return state ?? EMPTY_FLAG_STATE;
   const base = state ?? EMPTY_FLAG_STATE;
   const key = flagKeyOf(flag);
   if (base.dismissedKeys.includes(key)) return base;
+
+  const sources =
+    flag.merged_sources && flag.merged_sources.length > 0
+      ? flag.merged_sources
+      : [{ rule_id: flag.rule_id, evidence: flag.evidence, explanation: flag.explanation }];
+
+  const existingRecordKeys = new Set(
+    base.dismissedRecords.map((r) => `${r.ref}::${r.rule_id}::${r.evidence}::${r.explanation}`),
+  );
+  const nextRecords = [...base.dismissedRecords];
+
+  // Đảm bảo ghi nhận cả bản thân thẻ hiển thị và mọi cờ nguồn đã gộp (tránh trùng).
+  const toRecord = [
+    { rule_id: flag.rule_id, evidence: flag.evidence, explanation: flag.explanation },
+    ...sources,
+  ];
+  for (const s of toRecord) {
+    const recKey = `${ref}::${s.rule_id}::${s.evidence}::${s.explanation}`;
+    if (existingRecordKeys.has(recKey)) continue;
+    existingRecordKeys.add(recKey);
+    nextRecords.push({
+      ref,
+      rule_id: s.rule_id,
+      evidence: s.evidence,
+      explanation: s.explanation,
+    });
+  }
+
   return {
     resolvedKeys: base.resolvedKeys,
     dismissedKeys: [...base.dismissedKeys, key],
-    dismissedRecords: [
-      ...base.dismissedRecords,
-      {
-        ref,
-        rule_id: flag.rule_id,
-        evidence: flag.evidence,
-        explanation: flag.explanation,
-      },
-    ],
+    dismissedRecords: nextRecords,
   };
 }
 

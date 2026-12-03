@@ -15,7 +15,6 @@ import {
   saveDraftItem,
   saveSourceAndFacts,
   submitDraftForApproval,
-  SubmitValidationError,
   toCheckRows,
   toDateOrNull,
   toFactRows,
@@ -429,7 +428,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     ]);
   });
 
-  it("chặn bypass D24: từ chối khi người viết cố bỏ qua cờ overridable=false", async () => {
+  it("cho phép bỏ qua cả cờ block/overridable=false và vẫn ghi nhận override trên checks + approval_events", async () => {
     const { db, calls } = fakeSubmitDb({
       item: { id: ITEM_ID, status: "draft" },
       variants: [baseVariant],
@@ -447,17 +446,39 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       ],
     });
 
-    await expect(
-      submitDraftForApproval(db, MEMBER, {
-        contentItemId: ITEM_ID,
-        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
-        dismissedFlags: [
-          { variantId: VAR_ID, rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "cam kết 100%", explanation: "Nguồn không nói" },
-        ],
-      }),
-    ).rejects.toThrow(SubmitValidationError);
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        { variantId: VAR_ID, rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "cam kết 100%", explanation: "Nguồn không nói" },
+      ],
+    });
 
-    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+    expect(res).toEqual({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: false,
+      updatedVariants: 1,
+      dismissedCount: 1,
+    });
+
+    const checkUpd = calls.find((c) => c.op === "update" && c.table === "checks");
+    expect(checkUpd?.payload).toMatchObject({
+      overridden_by: "u-mai",
+      override_reason: DEFAULT_DISMISS_REASON,
+    });
+
+    const evIns = calls.find((c) => c.op === "insert" && c.table === "approval_events");
+    expect(evIns?.payload).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          variant_id: VAR_ID,
+          actor_id: "u-mai",
+          action: "override_check",
+          comment: DEFAULT_DISMISS_REASON,
+        }),
+      ]),
+    );
   });
 
   it("từ chối khi còn cờ severity=block chưa được xử lý", async () => {

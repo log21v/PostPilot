@@ -3,7 +3,6 @@
 // Đợt B2: nút ✓ (Đồng ý, nhờ AI sửa) và ✕ (Không đồng ý).
 // Đợt B3: ẩn mã kỹ thuật (rule_id) khỏi dòng chữ hiển thị, chỉ đặt trong tooltip icon i.
 import type { CheckFlag, CheckSeverity } from "@/lib/checks/types";
-import { canDismissFlag } from "./flagActionsLogic";
 import { SEVERITY_LABELS, flagTitle } from "./flagHighlightLogic";
 import { InfoTooltip } from "./InfoTooltip";
 
@@ -18,7 +17,7 @@ export interface FlagCardProps {
   onSelect?: () => void;
   /** Đợt B2: bấm ✓ để nhờ AI sửa theo cảnh báo này. */
   onAcceptFix?: () => void;
-  /** Đợt B2: bấm ✕ để bỏ qua cảnh báo này (chỉ bật khi flag.overridable === true). */
+  /** Đợt B2: bấm ✕ để bỏ qua cảnh báo này (mọi cảnh báo đều cho phép người dùng quyết định). */
   onDismiss?: () => void;
   /** Khóa nút thao tác khi AI đang sửa bài. */
   actionBusy?: boolean;
@@ -64,7 +63,6 @@ export function FlagCard({
 }: FlagCardProps) {
   const title = `${SEVERITY_LABELS[flag.severity]}: ${flagTitle(flag)}`;
   const interactive = typeof onSelect === "function";
-  const dismissible = canDismissFlag(flag);
 
   const baseClass = [
     "rounded-control border-l-4 p-2.5 text-caption transition-shadow",
@@ -109,12 +107,12 @@ export function FlagCard({
           {onDismiss && (
             <button
               type="button"
-              disabled={actionBusy || !dismissible}
-              aria-label={dismissible ? "Không đồng ý" : "Lỗi bắt buộc sửa, không bỏ qua được"}
-              title={dismissible ? "Không đồng ý" : "Lỗi bắt buộc sửa, không bỏ qua được"}
+              disabled={actionBusy}
+              aria-label="Không đồng ý"
+              title="Không đồng ý"
               onClick={(event) => {
                 event.stopPropagation();
-                if (dismissible) onDismiss();
+                onDismiss();
               }}
               className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-caption font-semibold text-muted-foreground transition-colors hover:border-state-action hover:bg-state-action-bg hover:text-state-action disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
@@ -128,7 +126,9 @@ export function FlagCard({
             </span>
             <span className="mt-1 block text-caption text-muted-foreground">
               <span className="font-semibold text-foreground">Mã kiểm tra: </span>
-              {flag.rule_id}
+              {flag.merged_sources && flag.merged_sources.length > 1
+                ? [...new Set(flag.merged_sources.map((s) => s.rule_id))].join(", ")
+                : flag.rule_id}
             </span>
           </InfoTooltip>
         </div>
@@ -160,7 +160,6 @@ export function FlagCard({
 
       <p className="pt-0.5 text-[11px] text-muted-foreground">
         {sourceLabelOf(flag.detected_by)}
-        {flag.severity === "block" && !flag.overridable ? " · không bỏ qua được" : ""}
       </p>
     </div>
   );

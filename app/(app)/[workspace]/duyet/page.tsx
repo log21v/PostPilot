@@ -19,21 +19,36 @@ async function ApprovalBody({ params, searchParams }: PageProps<"/[workspace]/du
     if (error instanceof ForbiddenError) return <p>Bạn không có quyền xem bài của thương hiệu này.</p>;
     throw error;
   }
-  const workspaceName = (await myWorkspaces()).find(item => item.slug === workspace)?.name ?? "thương hiệu này";
+  const workspaceName = (await myWorkspaces()).find((item) => item.slug === workspace)?.name ?? "thương hiệu này";
   const review = await readReview(membership, itemId);
-  return <section className="flex flex-col gap-6">
-    <header>
-      <h1 className="text-page font-semibold">Chờ duyệt</h1>
-      <p className="mt-2 text-body text-muted-foreground">
-        Xem lại bản nháp của {workspaceName} trước khi duyệt.
-      </p>
-    </header>
-    {review ? <ApprovalView key={review.id} workspace={workspace} review={review}
-      canApprove={canApprove(membership.role)} />
-      : <p>Thương hiệu này chưa có bài để duyệt.</p>}
-  </section>;
+
+  if (!review) {
+    return (
+      <section className="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
+          <h1 className="text-page font-semibold text-foreground">Chờ duyệt</h1>
+          <span className="text-caption text-muted-foreground">{workspaceName}</span>
+        </header>
+        <p className="text-body text-muted-foreground">Thương hiệu này chưa có bài để duyệt.</p>
+      </section>
+    );
+  }
+
+  return (
+    <ApprovalView
+      key={review.id}
+      workspace={workspace}
+      workspaceName={workspaceName}
+      review={review}
+      canApprove={canApprove(membership.role)}
+    />
+  );
 }
 
 export default function ApprovalPage(props: PageProps<"/[workspace]/duyet">) {
-  return <Suspense fallback={<p>Đang tải bài…</p>}><ApprovalBody {...props} /></Suspense>;
+  return (
+    <Suspense fallback={<p className="p-4 text-body text-muted-foreground">Đang tải bài…</p>}>
+      <ApprovalBody {...props} />
+    </Suspense>
+  );
 }

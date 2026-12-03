@@ -10,6 +10,13 @@ export type CheckSeverity = "block" | "review" | "info";
  */
 export type CheckCategory = "platform_spec" | "content" | "grounding" | "structure" | "voice" | "image";
 
+export interface MergedFlagSource {
+  rule_id: string;
+  evidence: string;
+  explanation: string;
+  detected_by?: "code" | "gemini" | "image";
+}
+
 /** Một cờ kiểm tra, theo hợp đồng máy kiểm ở FIX_RULE_META_CONTENT.md §5. */
 export interface CheckFlag {
   rule_id: string;
@@ -23,4 +30,6 @@ export interface CheckFlag {
   overridable: boolean;
   /** Ai phát hiện: luật code, Gemini bước 4, hay hàm kiểm ảnh. Không có = code (TC-2). */
   detected_by?: "code" | "gemini" | "image";
+  /** Khi nhiều cờ cùng 1 vấn đề được gộp thành 1 thẻ, lưu đủ cờ nguồn để ghi nhận/bỏ qua đồng thời. */
+  merged_sources?: readonly MergedFlagSource[];
 }
