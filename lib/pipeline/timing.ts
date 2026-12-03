@@ -2,7 +2,7 @@
 // File thuần (không "server-only"): màn Tạo nội dung dùng `formatTimings` để in một dòng nhỏ cho người chạy chụp lại,
 // vì Vercel Hobby chỉ giữ log 1 giờ. Chỉ chứa số đo, không chứa nội dung nguồn hay phản hồi của Gemini.
 
-export type StepName = "step1" | "step2" | "step3" | "step4" | "edit";
+export type StepName = "step1" | "step2" | "step3" | "step4" | "edit" | "image";
 
 /** Kết quả một lần gọi: xong, Google trả 504, máy tự ngắt vì hết giờ, 429/503, hoặc lỗi khác. */
 export type AttemptOutcome = "ok" | "http_504" | "timeout" | "http_429" | "http_503" | "error";
@@ -29,6 +29,7 @@ const STEP_LABEL: Record<StepName, string> = {
   step3: "Bước 3",
   step4: "Bước 4",
   edit: "AI sửa bài",
+  image: "Đọc ảnh",
 };
 
 const OUTCOME_LABEL: Record<AttemptOutcome, string> = {

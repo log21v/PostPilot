@@ -668,6 +668,39 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Bước 4 lần 1 chỉ 1,6 giây cho 10 bản là nhanh bất thường so với lần 2; không thấy lỗi, có 9 cờ lưu DB. Chưa rõ nguyên nhân (không có log nội dung). Theo dõi ở lần chạy sau khi MT-P2 lên (bước 4 sang Hydrogen).
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
+feat/mt-p3a-analyze-image
+## MT-P3a — AI đọc ảnh `analyzeImage` theo hợp đồng D51 — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/mt-p3a-analyze-image` · PR: #38
+- Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc MT-P3a)
+- Trạng thái: **Xong phần code + gọi thử**, chờ Long gộp. Chưa nối vào màn hình (phần cắt ảnh 4:5 và đưa `imageFlags` vào bước kiểm là của Ngân).
+- Đã làm:
+  1. `lib/types/image.ts` (**file dùng chung với Ngân**, đẩy trước, commit a60ff6a): schema zod `ImageRegionSchema`, `ImageFlagSchema`, `ImageAnalysisSchema`, kiểu `AnalyzeImageInput`, `MAX_IMAGE_REGIONS = 6`. Chép đúng hợp đồng D51, không thêm trường. Thêm 2 ràng buộc an toàn: `w`, `h` > 0 và `x + w ≤ 1`, `y + h ≤ 1`. Có kiểm lúc biên dịch: cờ ảnh luôn gán được cho `CheckFlag`.
+  2. `lib/pipeline/analyzeImage.ts`: `analyzeImage(input, deps?)` đúng chữ ký D51. `deps` là tham số thứ 2 tùy chọn, ngoài hợp đồng, để truyền ngân sách T20 (`budget`), ghi thời gian (`onAttempt`), số token (`onUsage`) và mock khi test.
+     - Gọi model rà soát qua `callGeminiJsonWithFallback`: mặc định `gemini-4-hydrogen`; 429/503 thì chuyển `gemini-3.8-flash`. 404 sẽ chuyển khi PR #37 (D50) vào `main`, không cần sửa file này.
+     - `signal` đã hủy thì ném lỗi ngay, không gọi Gemini. Hủy giữa chừng thì dừng ngay, không chờ Gemini trả.
+     - Vùng ảnh: code kẹp tọa độ vào 0..1, cắt phần tràn mép, bỏ vùng rỗng, giữ tối đa 6 vùng (ưu tiên `must_keep`). Ảnh không có gì cần giữ thì `regions: []` (Ngân cắt giữa).
+     - Cờ ảnh: Gemini chỉ báo **loại** vấn đề + vị trí. **Mức cờ do code quyết**, không để model chọn:
+
+       | Mã (chỉ trong log/báo cáo) | Khi nào | Mức | Cho bỏ qua |
+       |---|---|---|---|
+       | `IMG-SENSITIVE` | Nội dung nhạy cảm, phản cảm | Chặn | Không |
+       | `IMG-MINOR-FACE` | Trẻ em/học sinh nhìn rõ mặt | Cần người duyệt | Có |
+       | `IMG-OTHER-BRAND` | Logo/hình mờ thương hiệu khác | Cần người duyệt | Có |
+       | `IMG-LOW-QUALITY` | Ảnh mờ, tối, vỡ hạt | Thông tin | Có |
+
+       Cùng loại thì gộp một cờ. `category: "image"`, `detected_by: "gemini"`. Lời giải thích/gợi ý hiện cho người dùng không chứa mã.
+     - D26: không OCR kiểm chữ trong ảnh. Prompt cấm ghi tên người, nhận dạng ai, chép chữ trong ảnh.
+     - Kênh Instagram: prompt nhắc ảnh có thể bị cắt 4:5 để đánh dấu đúng vùng phải giữ.
+     - Lỗi (hết ngân sách, cả 2 model lỗi, JSON sai): ném `GeminiError` như các bước khác.
+  3. `lib/pipeline/timing.ts`: thêm bước `"image"` (hiện "Đọc ảnh") để dòng thời gian T20 ghi được lần gọi đọc ảnh.
+- Test mock (+14, `lib/pipeline/analyzeImage.test.ts`): mặc định gọi Hydrogen, gửi ảnh base64 đúng mimeType, kết quả qua `ImageAnalysisSchema`; Facebook không nhắc 4:5; 503 và 429 → Flash, `usedFallback: true`, thời gian ghi đúng model; cả 2 model lỗi → ném lỗi; signal hủy trước/giữa chừng → ném lỗi; ảnh rỗng → ném lỗi; 4 loại vấn đề → đúng mức, gộp cùng loại, không lộ mã; JSON sai schema → ném lỗi; kẹp tọa độ, cắt vùng tràn, bỏ vùng rỗng; giữ tối đa 6 vùng ưu tiên `must_keep`. "Ảnh" trong test là vài byte giả, không có ảnh người (D36).
+- `npm run check`: xanh (**595 test**).
+- **Gọi thử Hydrogen thật: 1 lần** (máy, key trong `.env.local`), 03/12 sáng. Ảnh **tự vẽ bằng code, không có người** (D36): nền kem, chữ "SALE 30%", 1 dòng chữ phụ, 1 hình tròn cam, ô "LOGO" góc phải dưới; 1200×800, JPEG 31 KB.
+  - Model: `gemini-4-hydrogen`, **không phải dự phòng**. Cả hàm 7,3 giây.
+  - Trả 4 vùng, đều `must_keep`: 2 vùng chữ, 1 chủ thể (hình tròn), 1 logo. **Tọa độ khớp hình vẽ**, sai lệch < 0,01 (ví dụ hình tròn: thật x=0,525 w=0,367; AI x=0,525 w=0,368). Không cờ (đúng: ảnh không có vấn đề).
+  - Token: vào 1.961, ra 181, suy nghĩ 652. Chi phí ước ($1,50 / $7,50 mỗi 1M, suy nghĩ tính như ra): **~0,009 USD**.
+- Chưa làm: thử với ảnh thật có học sinh (D36: chỉ bằng key trả phí trên Vercel, sau khi Ngân nối màn hình).
+
 ## D50 — Lỗi 404 của Hydrogen cũng tự về Flash — 03/12/2026 (giờ VN)
 - Người giao: Thùy · Nhánh: `feat/d50-404-ve-flash` · PR: #37
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc tiếp theo mục 2, D50)
@@ -676,3 +709,4 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Đã làm: `lib/pipeline/gemini.ts` `FALLBACK_STATUSES` = [404, 429, 503]. Model rà soát trả 404 (key mất quyền dùng model / tên model sai) thì chuyển ngay sang `gemini-3.8-flash`, đánh dấu `usedFallback`, `fallbackStatus: 404`. Flash cũng 404 thì báo lỗi như cũ (không thử lại thêm). Áp cho cả bước 4 và hàm đọc ảnh (dùng chung `callGeminiJsonWithFallback`).
 - Test: 404 → chuyển Flash (thêm vào vòng test 503/429); Flash cũng 404 → lỗi sau 2 lần gọi; 400 vẫn không chuyển.
 - `npm run check` xanh, `npm run build` xanh. Gọi Gemini thật: 0 lần.
+main
