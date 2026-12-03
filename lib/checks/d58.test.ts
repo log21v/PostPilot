@@ -100,15 +100,11 @@ describe("D58: lời giải thích REACH_SENSITIVE_WORDING không theo kiểu n�
   });
 });
 
-describe("D58: kịch bản B Nắng Sân Trường Studio, chế độ Chiến dịch tắt bước nhóm khách", () => {
-  it("Nắng Sân Trường Studio + Chiến dịch → bỏ bước nhóm khách", () => {
-    expect(skipsSegmentStep("nang-san-truong-studio", "campaign")).toBe(true);
+describe("D58, D59: kịch bản B Nắng Sân Trường Studio tắt bước nhóm khách ở cả 2 chế độ", () => {
+  it("Nắng Sân Trường Studio → bỏ bước nhóm khách", () => {
+    expect(skipsSegmentStep("nang-san-truong-studio")).toBe(true);
   });
-  it("Nắng Sân Trường Studio + Cập nhật → vẫn chạy", () => {
-    expect(skipsSegmentStep("nang-san-truong-studio", "update")).toBe(false);
-  });
-  it("Ecomdy giữ nguyên ở cả 2 chế độ", () => {
-    expect(skipsSegmentStep("ecomdy-demo", "campaign")).toBe(false);
-    expect(skipsSegmentStep("ecomdy-demo", "update")).toBe(false);
+  it("Ecomdy giữ nguyên bước nhóm khách", () => {
+    expect(skipsSegmentStep("ecomdy-demo")).toBe(false);
   });
 });
