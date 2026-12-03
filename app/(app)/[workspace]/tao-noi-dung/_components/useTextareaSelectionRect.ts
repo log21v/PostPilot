@@ -1,7 +1,7 @@
 "use client";
 // MT-P1: Đo tọa độ vùng chữ đang bôi đen trong textarea bằng kỹ thuật mirror div
 // và tính vị trí hộp sửa nổi (đặt dưới hoặc lật lên trên nếu không đủ chỗ).
-import { useCallback, useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 /** Yêu cầu mặc định khi người dùng để trống ô mô tả trong hộp sửa nổi rồi bấm gửi. */
 export const DEFAULT_SELECTION_REWRITE_INSTRUCTION =
@@ -249,6 +249,8 @@ export interface UseTextareaSelectionRectOptions {
   value: string;
   enabled: boolean;
   popoverSize?: { width: number; height: number };
+  /** Gọi khi người dùng vừa hoàn tất cử chỉ bôi đen mới (nhả chuột). */
+  onSelectionTriggered?: () => void;
 }
 
 export interface UseTextareaSelectionRectResult {
@@ -268,12 +270,20 @@ export function useTextareaSelectionRect({
   value,
   enabled,
   popoverSize = DEFAULT_POPOVER_SIZE,
+  onSelectionTriggered,
 }: UseTextareaSelectionRectOptions): UseTextareaSelectionRectResult {
   const [rawSelection, setRawSelection] = useState<(TextareaSelectionInfo & { forValue: string }) | null>(
     null,
   );
   const [position, setPosition] = useState<PopoverPositionResult | null>(null);
   const [openVersion, setOpenVersion] = useState(0);
+  const isPointerSelectingRef = useRef(false);
+  const rafIdRef = useRef<number | null>(null);
+  const onSelectionTriggeredRef = useRef(onSelectionTriggered);
+
+  useEffect(() => {
+    onSelectionTriggeredRef.current = onSelectionTriggered;
+  }, [onSelectionTriggered]);
 
   const selection: TextareaSelectionInfo | null =
     enabled && rawSelection && rawSelection.forValue === value ? rawSelection : null;
@@ -343,6 +353,61 @@ export function useTextareaSelectionRect({
     },
     [close, computeForRange, enabled, textareaRef],
   );
+
+  // Tự mở hộp AI ngay khi kết thúc kéo bôi đen (window mouseup + rAF, kể cả khi nhả chuột ngoài textarea)
+  // và đồng bộ theo selectionchange khi không đang kéo chuột (tránh cướp focus giữa lúc kéo).
+  useEffect(() => {
+    if (!enabled) return;
+
+    function cancelScheduledSync() {
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+    }
+
+    function scheduleSync(options?: { focusTrigger?: boolean; notifyTrigger?: boolean }) {
+      cancelScheduledSync();
+      rafIdRef.current = requestAnimationFrame(() => {
+        rafIdRef.current = null;
+        if (options?.notifyTrigger) {
+          onSelectionTriggeredRef.current?.();
+        }
+        syncFromTextarea(options);
+      });
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as Node | null;
+      if (target && textareaRef.current?.contains(target)) {
+        isPointerSelectingRef.current = true;
+      }
+    }
+
+    function handleWindowMouseUp() {
+      if (!isPointerSelectingRef.current) return;
+      isPointerSelectingRef.current = false;
+      scheduleSync({ focusTrigger: true, notifyTrigger: true });
+    }
+
+    function handleSelectionChange() {
+      if (isPointerSelectingRef.current) return;
+      const el = textareaRef.current;
+      if (!el || document.activeElement !== el) return;
+      scheduleSync({ focusTrigger: false });
+    }
+
+    document.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    document.addEventListener("selectionchange", handleSelectionChange);
+    return () => {
+      isPointerSelectingRef.current = false;
+      cancelScheduledSync();
+      document.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+      document.removeEventListener("selectionchange", handleSelectionChange);
+    };
+  }, [enabled, syncFromTextarea, textareaRef]);
 
   // Đóng khi bấm ra ngoài hoặc cuộn ra khỏi vùng nhìn thấy; cập nhật tọa độ khi cuộn trong vùng.
   useEffect(() => {

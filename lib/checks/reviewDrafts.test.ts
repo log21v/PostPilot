@@ -19,11 +19,14 @@ import { A5_CASES } from "./fixtures/a5_smart_plus";
 import { B2_CASES, NST_BRIEF } from "./fixtures/b2_nst";
 import {
   aiCheckToFlag,
+  applyCandidateVerdicts,
   buildReviewPrompt,
+  extractCandidateContext,
   mergeFlags,
   reviewDrafts,
   reviewDraftsDetailed,
   type AiCheck,
+  type CandidateVerdict,
   type ReviewInput,
 } from "./reviewDrafts";
 
@@ -319,5 +322,209 @@ describe("MT-P2 (D47): bước 4 dùng model rà soát, 503/429 tự về Flash"
     expect(promptEdited).toContain("đã được người dùng chỉnh sửa");
     expect(promptEdited).toContain("KHÔNG đề nghị viết lại toàn bộ");
     expect(promptEdited).toContain('giữ nguyên mức "block"');
+  });
+});
+
+describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo bằng chính lời gọi Gemini bước 4", () => {
+  const mockWithVerdicts = (checks: AiCheck[], candidate_verdicts?: CandidateVerdict[] | unknown) => {
+    const generate = vi.fn<GenerateFn>(async () =>
+      JSON.stringify(candidate_verdicts === undefined ? { checks } : { checks, candidate_verdicts }),
+    );
+    return { generate, deps: { generate, sleep: async () => {}, cache: false } };
+  };
+
+  it("ca Bước 1/2: ứng viên NUMBER_NOT_IN_SOURCES bị Gemini bỏ theo ngữ cảnh, chỉ gọi Gemini 1 lần", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { generate, deps } = mockWithVerdicts([], [
+      { id: "C1", keep: false, reason: "1/2 chỉ thứ tự bước hướng dẫn, không phải số liệu." },
+    ]);
+    const [r] = await reviewDrafts(
+      {
+        ...SMART_PLUS,
+        drafts: [
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "Bước 1/2: Mở trình quản lý quảng cáo để thiết lập Smart+.\nNguồn: TikTok Newsroom, 07/10/2024.",
+            hashtags: ["#Ecomdy"],
+          },
+        ],
+      },
+      {},
+      deps,
+    );
+    infoSpy.mockRestore();
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].prompt).toContain("<<<ỨNG VIÊN CẢNH BÁO");
+    expect(generate.mock.calls[0][0].prompt).toContain("NUMBER_NOT_IN_SOURCES");
+    expect(r.flags.map((f) => f.rule_id)).not.toContain("NUMBER_NOT_IN_SOURCES");
+    expect(r.blocking).toBe(false);
+  });
+
+  it("ca 'giết thời gian' (CNT-01) và 'cách tốt nhất' (CNT-07): Gemini bỏ theo ngữ cảnh", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const { generate, deps } = mockWithVerdicts([], [
+      { id: "C1", keep: false, reason: '"tốt nhất" là cách diễn đạt hướng dẫn bình thường, không hứa kết quả.' },
+      { id: "C2", keep: false, reason: '"giết thời gian" là thành ngữ, không mang nội dung bạo lực.' },
+    ]);
+    const [r] = await reviewDrafts(
+      {
+        ...SMART_PLUS,
+        drafts: [
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "Smart+ là cách tốt nhất để bắt đầu gọn hơn thay vì giết thời gian chỉnh tay từng mục.\nNguồn: TikTok Newsroom, 07/10/2024.",
+            hashtags: ["#Ecomdy"],
+          },
+        ],
+      },
+      {},
+      deps,
+    );
+    infoSpy.mockRestore();
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    const ruleIds = r.flags.map((f) => f.rule_id);
+    expect(ruleIds).not.toContain("CNT-01");
+    expect(ruleIds).not.toContain("CNT-07");
+  });
+
+  it("ca số liệu bịa: Gemini giữ lại (keep: true) và cờ chặn thật như WS_PROHIBITED_TERM không bị lọc", async () => {
+    const { generate, deps } = mockWithVerdicts([], [
+      { id: "C1", keep: true, reason: "Con số 88% doanh thu không có trong nguồn." },
+    ]);
+    const [r] = await reviewDrafts(
+      {
+        ...NST,
+        drafts: [
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "Gói chụp cam kết tăng 88% lượt tương tác cho lớp.",
+            hashtags: ["#NangSanTruong"],
+          },
+        ],
+      },
+      {},
+      deps,
+    );
+
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate.mock.calls[0][0].prompt).not.toContain("WS_PROHIBITED_TERM");
+    expect(r.flags.map((f) => f.rule_id)).toEqual(
+      expect.arrayContaining(["WS_PROHIBITED_TERM", "NUMBER_NOT_IN_SOURCES"]),
+    );
+    expect(r.blocking).toBe(true);
+  });
+
+  it("ca Gemini không trả phán đoán hoặc trả sai định dạng: giữ nguyên toàn bộ ứng viên (an toàn)", async () => {
+    const draft = {
+      ref: "facebook:public",
+      channel: "facebook" as const,
+      segment_id: null,
+      text: "Đây là cách tốt nhất để giết thời gian và tăng 88% hiệu quả.\nNguồn: TikTok Newsroom, 07/10/2024.",
+      hashtags: ["#Ecomdy"],
+    };
+
+    // Không có candidate_verdicts
+    const { deps: depsMissing } = mockWithVerdicts([]);
+    const [rMissing] = await reviewDrafts({ ...SMART_PLUS, drafts: [draft] }, {}, depsMissing);
+    expect(rMissing.flags.map((f) => f.rule_id)).toEqual(
+      expect.arrayContaining(["CNT-07", "CNT-01", "NUMBER_NOT_IN_SOURCES"]),
+    );
+
+    // candidate_verdicts sai định dạng → zod .catch(undefined) không làm sập bước 4 và giữ hết ứng viên
+    const { deps: depsMalformed } = mockWithVerdicts([], "sai-dinh-dang");
+    const [rMalformed] = await reviewDrafts({ ...SMART_PLUS, drafts: [draft] }, {}, depsMalformed);
+    expect(rMalformed.flags.map((f) => f.rule_id)).toEqual(
+      expect.arrayContaining(["CNT-07", "CNT-01", "NUMBER_NOT_IN_SOURCES"]),
+    );
+
+    // Khi lỗi gọi Gemini (không có verdicts), applyCandidateVerdicts giữ nguyên toàn bộ cờ
+    expect(
+      applyCandidateVerdicts(
+        rMissing.flags,
+        new Map([[0, { id: "C1", variant_ref: "facebook:public", rule_id: "CNT-01", evidence: '"giết"', context: "..." }]]),
+        undefined,
+      ),
+    ).toHaveLength(rMissing.flags.length);
+  });
+
+  it("extractCandidateContext chỉ trích câu chứa ứng viên + câu lân cận, không lặp lại cả bài dài", () => {
+    const longText = [
+      "Đoạn mở đầu rất dài nói về bối cảnh thị trường quảng cáo số.",
+      "Đoạn thứ hai mô tả các thay đổi chung của nền tảng.",
+      "Nhiều đội vận hành hay giết thời gian chỉnh tay từng chiến dịch nhỏ.",
+      "Tính năng mới giúp giảm thao tác lặp lại hàng ngày.",
+      "Đoạn kết kêu gọi đọc thêm tài liệu hướng dẫn chi tiết.",
+    ].join(" ");
+
+    const snippet = extractCandidateContext(longText, '"giết"', 260);
+    expect(snippet).toContain("giết thời gian");
+    expect(snippet.length).toBeLessThanOrEqual(260);
+    expect(snippet).not.toContain("Đoạn mở đầu");
+  });
+
+  it("gộp cảnh báo trùng (CNT-01 + AI_SENSITIVE_TOPIC cùng chữ 'tự tử') thành 1 thẻ, giữ mức cao nhất, ưu tiên lời giải thích AI và lưu đủ merged_sources", () => {
+    const codeFlag = {
+      rule_id: "CNT-01",
+      category: "content" as const,
+      severity: "review" as const,
+      evidence: '"tự tử"',
+      explanation: "Có từ thuộc nhóm nhạy cảm.",
+      suggestion: "Bỏ từ này.",
+      overridable: true,
+      detected_by: "code" as const,
+    };
+    const aiFlag = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      type: "sensitive_topic",
+      severity: "block",
+      overridable: true,
+      rule_id: "AI_SENSITIVE_TOPIC",
+      excerpt: "tự tử",
+      explanation: "Nội dung nhắc tới hành vi tự tử gây rủi ro chính sách nghiêm trọng.",
+      suggestion: "Loại bỏ hoàn toàn nội dung liên quan đến tự hại.",
+    });
+
+    const merged = mergeFlags([codeFlag], [aiFlag]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].severity).toBe("block");
+    expect(merged[0].explanation).toBe("Nội dung nhắc tới hành vi tự tử gây rủi ro chính sách nghiêm trọng.");
+    expect(merged[0].merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["CNT-01", "AI_SENSITIVE_TOPIC"]),
+    );
+  });
+
+  it("không gộp 2 cờ chặn thật khác nhau (không chồng lấp đoạn, không cùng nhóm nhạy cảm)", () => {
+    const numFlag = {
+      rule_id: "NUMBER_NOT_IN_SOURCES",
+      category: "grounding" as const,
+      severity: "block" as const,
+      evidence: "88",
+      explanation: "Số 88 không có trong nguồn.",
+      suggestion: "Bỏ số 88.",
+      overridable: false,
+      detected_by: "code" as const,
+    };
+    const igFlag = {
+      rule_id: "IG_CAPTION_LENGTH",
+      category: "platform_spec" as const,
+      severity: "block" as const,
+      evidence: "2300 ký tự",
+      explanation: "Vượt quá 2200 ký tự.",
+      suggestion: "Rút gọn.",
+      overridable: false,
+      detected_by: "code" as const,
+    };
+
+    const merged = mergeFlags([numFlag, igFlag], []);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((f) => f.rule_id)).toEqual(["NUMBER_NOT_IN_SOURCES", "IG_CAPTION_LENGTH"]);
   });
 });

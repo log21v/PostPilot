@@ -41,15 +41,39 @@ const OUTCOME_LABEL: Record<AttemptOutcome, string> = {
   error: "lỗi khác",
 };
 
-/** Ví dụ: "Bước 1 lần 1: 23,5 giây (xong) · Bước 2 lần 1: 8,1 giây (xong)". */
+function formatSecondsVi(ms: number): string {
+  return (ms / 1000).toLocaleString("vi-VN", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+}
+
+/**
+ * Ví dụ: "Bước 1 lần 1: 23,5 giây (xong) · Bước 2 lần 1: 8,1 giây (xong) · AI sửa bài (3 lần, tổng 8,4 giây; gần nhất 2,1 giây)".
+ * Riêng các lần gọi "edit" được cộng dồn gọn theo tổng số lần, tổng thời gian và lần gần nhất.
+ */
 export function formatTimings(list: readonly StepTiming[]): string {
-  return list
-    .map(
-      (t) =>
-        `${STEP_LABEL[t.step]} lần ${t.attempt}: ${(t.ms / 1000).toLocaleString("vi-VN", {
-          minimumFractionDigits: 1,
-          maximumFractionDigits: 1,
-        })} giây (${OUTCOME_LABEL[t.outcome]})`,
-    )
-    .join(" · ");
+  const editTimings = list.filter((t) => t.step === "edit");
+  const parts: string[] = [];
+  let editInserted = false;
+
+  for (const t of list) {
+    if (t.step === "edit") {
+      if (!editInserted) {
+        editInserted = true;
+        const totalMs = editTimings.reduce((sum, item) => sum + item.ms, 0);
+        const latest = editTimings[editTimings.length - 1];
+        const suffix = latest.outcome === "ok" ? "" : `, ${OUTCOME_LABEL[latest.outcome]}`;
+        parts.push(
+          `${STEP_LABEL.edit} (${editTimings.length} lần, tổng ${formatSecondsVi(totalMs)} giây; gần nhất ${formatSecondsVi(latest.ms)} giây${suffix})`,
+        );
+      }
+      continue;
+    }
+    parts.push(
+      `${STEP_LABEL[t.step]} lần ${t.attempt}: ${formatSecondsVi(t.ms)} giây (${OUTCOME_LABEL[t.outcome]})`,
+    );
+  }
+
+  return parts.join(" · ");
 }

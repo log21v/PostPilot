@@ -392,7 +392,7 @@ async function persistDismissedChecks(
 }
 
 /**
- * C13 bổ sung: lưu nội dung bản nháp đã chỉnh sửa, lưu danh sách cờ người viết bỏ qua (chặn bypass D24),
+ * C13 bổ sung: lưu nội dung bản nháp đã chỉnh sửa, lưu danh sách cờ người viết bỏ qua (mọi cảnh báo đều cho phép bỏ qua và đều được ghi nhận override),
  * chuyển `content_items` và `variants` sang `pending_review`, ghi `approval_events`.
  * Idempotent khi gọi lặp với cùng nội dung và cờ đã gửi duyệt.
  */
@@ -465,9 +465,6 @@ export async function submitDraftForApproval(
     const key = checkMatchKey(check.variant_id, check.rule_id, check.evidence, check.explanation);
     const dismissReason = dismissedByKey.get(key);
     if (dismissReason !== undefined) {
-      if (!check.overridable) {
-        throw new SubmitValidationError("Không thể bỏ qua cảnh báo bắt buộc.");
-      }
       dismissedCheckIds.push(check.id);
       dismissedCheckRows.push(check);
       reasonByCheckId.set(check.id, dismissReason);

@@ -266,10 +266,10 @@ describe("C13 bổ sung: submitForApprovalAction", () => {
   it("trả thẳng thông báo thân thiện với SubmitValidationError và che chi tiết DB với lỗi hệ thống", async () => {
     mocks.requireWorkspace.mockResolvedValue(MEMBER);
     mocks.submitDraftForApproval.mockRejectedValueOnce(
-      new SubmitValidationError("Không thể bỏ qua cảnh báo bắt buộc."),
+      new SubmitValidationError("Vẫn còn cảnh báo chặn chưa được xử lý."),
     );
     const r1 = await submitForApprovalAction(VALID_SUBMIT);
-    expect(r1).toEqual({ ok: false, error: "Không thể bỏ qua cảnh báo bắt buộc." });
+    expect(r1).toEqual({ ok: false, error: "Vẫn còn cảnh báo chặn chưa được xử lý." });
 
     mocks.submitDraftForApproval.mockRejectedValueOnce(new Error("relation checks violates constraint"));
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

@@ -1,6 +1,6 @@
 "use client";
 // MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
@@ -210,6 +210,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>({});
   const [dirtyRecheckRefs, setDirtyRecheckRefs] = useState<Set<string>>(() => new Set());
+  const [editingDraftRefs, setEditingDraftRefs] = useState<Set<string>>(() => new Set());
   const [factsDirtyAfterDrafts, setFactsDirtyAfterDrafts] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
   const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
@@ -224,9 +225,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const pipelineRun = useRef<number>(0);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
 
-  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước. */
+  /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước; riêng bước "edit" cộng dồn mọi lần sửa. */
   const [timings, setTimings] = useState<StepTiming[]>([]);
   function recordTimings(step: StepName, list: StepTiming[] | undefined) {
+    if (step === "edit") {
+      if (!list || list.length === 0) return;
+      setTimings((prev) => [...prev, ...list]);
+      return;
+    }
     setTimings((prev) => [...prev.filter((t) => t.step !== step), ...(list ?? [])]);
   }
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
@@ -272,6 +278,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftEdits({});
     setFlagStatesByRef({});
     setDirtyRecheckRefs(new Set());
+    setEditingDraftRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
@@ -381,6 +388,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftEdits({});
     setFlagStatesByRef({});
     setDirtyRecheckRefs(new Set());
+    setEditingDraftRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
@@ -946,6 +954,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     void runSingleDraftRecheck(ref, target);
   }
 
+  const handleEditingStateChange = useCallback((ref: string, active: boolean) => {
+    setEditingDraftRefs((prev) => {
+      const has = prev.has(ref);
+      if (active === has) return prev;
+      const next = new Set(prev);
+      if (active) next.add(ref);
+      else next.delete(ref);
+      return next;
+    });
+  }, []);
+
   async function handleSubmitForApproval() {
     if (!effectiveDrafts || !canSubmit || isSubmitting) return;
     const variantIds = savedVariantIds.current;
@@ -1071,12 +1090,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
   const needsRecheckCount = dirtyRecheckRefs.size;
+  const isEditingAnyDraft = editingDraftRefs.size > 0;
   const draftNotPersisted = Boolean(
     drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
   );
   const canSubmit =
     !isChecking &&
     !isSubmitting &&
+    !isEditingAnyDraft &&
     !draftNotPersisted &&
     !!effectiveReviews &&
     blockingCount === 0 &&
@@ -1422,6 +1443,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               dismissedCountByRef={dismissedCountByRef}
               dirtyRecheckRefs={dirtyRecheckRefs}
               onRecheckDraft={handleRecheckSingleDraft}
+              onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
             />
           )}
@@ -1480,6 +1502,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
                 {isSubmitting ? "Đang gửi duyệt…" : submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
               </Button>
+
+              {isEditingAnyDraft && !submittedForApproval && (
+                <p role="status" className="text-caption text-state-waiting">
+                  Bấm Xong để lưu chỉnh sửa trước khi gửi duyệt.
+                </p>
+              )}
 
               {!isChecking && !isWriting && draftNotPersisted && (
                 <p role="alert" className="text-caption text-state-action">

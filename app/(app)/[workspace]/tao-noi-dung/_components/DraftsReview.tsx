@@ -30,7 +30,6 @@ import {
 import {
   buildFlagFixInstruction,
   locateSingleFlagRange,
-  replaceTextRange,
 } from "./flagActionsLogic";
 import { FlagCard } from "./FlagCard";
 import { HighlightedText } from "./HighlightedText";
@@ -39,6 +38,16 @@ import {
   sortFlagsBySeverity,
   type HighlightMark,
 } from "./flagHighlightLogic";
+import {
+  assembleDiffWithDecisions,
+  buildSelectionDiffSegments,
+  computeInlineDiff,
+  countAcceptedHunks,
+  groupDiffHunks,
+  hasMeaningfulTextChange,
+  type DiffSegment,
+  type HunkDecision,
+} from "./inlineDiffLogic";
 import {
   DEFAULT_SELECTION_REWRITE_INSTRUCTION,
   copyTextareaMirrorStyles,
@@ -137,6 +146,8 @@ export interface DraftsReviewProps {
   dismissedCountByRef?: Readonly<Record<string, number>>;
   dirtyRecheckRefs?: ReadonlySet<string>;
   onRecheckDraft?: (ref: string) => void;
+  /** Báo cho màn cha biết thẻ bản nháp đang ở chế độ Sửa / xem trước diff / AI đang sửa (để khóa nút Gửi duyệt). */
+  onEditingStateChange?: (ref: string, active: boolean) => void;
   /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
   onOpenSummary?: () => void;
 }
@@ -270,7 +281,6 @@ function AutoGrowTextarea({
         disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         onScroll={handleScroll}
-        onMouseUp={() => onSelectionGesture?.({ focusTrigger: true })}
         onDoubleClick={() => onSelectionGesture?.({ focusTrigger: true })}
         onKeyUp={(event) => {
           if (event.key === "Escape") return;
@@ -290,12 +300,183 @@ function AutoGrowTextarea({
   );
 }
 
-type SelectionPreviewState = {
-  start: number;
-  end: number;
-  oldText: string;
-  replacement: string;
-};
+type EditPreviewState =
+  | {
+      mode: "selection";
+      start: number;
+      end: number;
+      oldText: string;
+      replacement: string;
+    }
+  | {
+      mode: "full";
+      oldText: string;
+      newText: string;
+    };
+
+function InlineDiffCaptionBox({
+  segments,
+  label,
+  onDiscard,
+  onApply,
+  hashtags,
+}: {
+  segments: readonly DiffSegment[];
+  label: string;
+  onDiscard: () => void;
+  onApply: (finalText: string) => void;
+  hashtags?: readonly string[];
+}) {
+  const items = groupDiffHunks(segments);
+  const [decisions, setDecisions] = useState<Record<string, HunkDecision>>({});
+  const [activeHunkId, setActiveHunkId] = useState<string | null>(null);
+  const { accepted, total } = countAcceptedHunks(items, decisions);
+
+  function setAllDecisions(decision: HunkDecision) {
+    const next: Record<string, HunkDecision> = {};
+    for (const item of items) {
+      if (item.kind === "change") next[item.id] = decision;
+    }
+    setDecisions(next);
+  }
+
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      className="mt-2 overflow-hidden rounded-control border border-primary bg-background"
+    >
+      <div className="min-h-[7.5rem] whitespace-pre-wrap break-words px-3 py-2 text-body leading-relaxed text-foreground">
+        {items.map((item, idx) => {
+          if (item.kind === "equal") {
+            return <span key={`eq-${idx}`}>{item.text}</span>;
+          }
+          const isAccepted = (decisions[item.id] ?? "accept") === "accept";
+          const isPinned = activeHunkId === item.id;
+          return (
+            <span
+              key={item.id}
+              onClick={() => setActiveHunkId((prev) => (prev === item.id ? null : item.id))}
+              className="group/hunk relative inline cursor-pointer rounded-[3px] align-baseline"
+            >
+              {isAccepted ? (
+                <>
+                  {item.oldText && (
+                    <del className="rounded-[2px] bg-state-action-bg/45 px-0.5 text-muted-foreground line-through decoration-state-action/70">
+                      {item.oldText}
+                    </del>
+                  )}
+                  {item.newText && (
+                    <ins className="rounded-[2px] bg-state-ok-bg px-0.5 text-foreground no-underline">
+                      {item.newText}
+                    </ins>
+                  )}
+                </>
+              ) : (
+                <>
+                  {item.oldText && <span className="text-foreground">{item.oldText}</span>}
+                  {item.newText && (
+                    <span className="ml-0.5 rounded-[2px] bg-state-draft-bg/70 px-0.5 text-muted-foreground/55 line-through">
+                      {item.newText}
+                    </span>
+                  )}
+                </>
+              )}
+              <span
+                className={[
+                  "ml-1 inline-flex items-center gap-0.5 rounded-control border border-border bg-surface px-0.5 py-0.5 align-middle shadow-xs",
+                  isPinned
+                    ? "inline-flex"
+                    : "hidden group-hover/hunk:inline-flex group-focus-within/hunk:inline-flex [@media(hover:none)]:inline-flex",
+                ].join(" ")}
+              >
+                <button
+                  type="button"
+                  aria-label="Đồng ý thay đổi này"
+                  aria-pressed={isAccepted}
+                  title="Đồng ý thay đổi này"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setDecisions((prev) => ({ ...prev, [item.id]: "accept" }));
+                  }}
+                  className={[
+                    "inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                    isAccepted
+                      ? "bg-state-ok-bg text-state-ok"
+                      : "text-muted-foreground hover:bg-state-ok-bg/60 hover:text-state-ok",
+                  ].join(" ")}
+                >
+                  ✓
+                </button>
+                <button
+                  type="button"
+                  aria-label="Không đồng ý thay đổi này"
+                  aria-pressed={!isAccepted}
+                  title="Không đồng ý thay đổi này"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setDecisions((prev) => ({ ...prev, [item.id]: "reject" }));
+                  }}
+                  className={[
+                    "inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring",
+                    !isAccepted
+                      ? "bg-state-action-bg text-state-action"
+                      : "text-muted-foreground hover:bg-state-action-bg/60 hover:text-state-action",
+                  ].join(" ")}
+                >
+                  ✕
+                </button>
+              </span>
+            </span>
+          );
+        })}
+        {hashtags && hashtags.length > 0 && (
+          <p className="mt-1.5 text-caption text-brand-dark">{hashtags.join(" ")}</p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/25 bg-surface px-3 py-1.5">
+        <span className="text-caption font-medium text-muted-foreground">
+          {label}
+          {total > 1 ? ` · chọn ${accepted}/${total}` : ""}
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {total > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setAllDecisions("accept")}
+                className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2 py-0.5 text-caption font-medium text-foreground hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Đồng ý tất cả
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllDecisions("reject")}
+                className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Bỏ tất cả
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onDiscard}
+            className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Bỏ
+          </button>
+          <button
+            type="button"
+            onClick={() => onApply(assembleDiffWithDecisions(items, decisions))}
+            className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Dùng
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 type FlagFixPreviewState =
   | {
@@ -340,6 +521,7 @@ function DraftCard({
   onDismissFlag,
   onRestoreDismissed,
   onRecheckDraft,
+  onEditingStateChange,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -365,6 +547,7 @@ function DraftCard({
   onDismissFlag?: (ref: string, flag: CheckFlag) => void;
   onRestoreDismissed?: (ref: string) => void;
   onRecheckDraft?: (ref: string) => void;
+  onEditingStateChange?: (ref: string, active: boolean) => void;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
@@ -374,7 +557,8 @@ function DraftCard({
   const [popoverInstruction, setPopoverInstruction] = useState("");
   const [aiBusyMode, setAiBusyMode] = useState<null | "selection" | "full" | "flag">(null);
   const [aiError, setAiError] = useState("");
-  const [selectionPreview, setSelectionPreview] = useState<SelectionPreviewState | null>(null);
+  const [aiNotice, setAiNotice] = useState("");
+  const [editPreview, setEditPreview] = useState<EditPreviewState | null>(null);
   const [flagFixPreview, setFlagFixPreview] = useState<FlagFixPreviewState | null>(null);
   const [versionHistory, setVersionHistory] = useState<DraftVersionHistory>(() =>
     createVersionHistory(formatDraftForEditing(draft)),
@@ -392,12 +576,26 @@ function DraftCard({
   const idPrefix = rawId.replace(/:/g, "");
   const warningsListId = `${idPrefix}-warnings`;
   const aiBusy = aiBusyMode !== null;
+  const isEditingOrPreviewing =
+    editing || editPreview !== null || flagFixPreview !== null || aiBusy;
+
+  useEffect(() => {
+    onEditingStateChange?.(ref, isEditingOrPreviewing);
+    return () => {
+      onEditingStateChange?.(ref, false);
+    };
+  }, [ref, isEditingOrPreviewing, onEditingStateChange]);
 
   const selectionPopover = useTextareaSelectionRect({
     textareaRef: editTextareaRef,
     popoverRef: selectionPopoverRef,
     value: editValue,
-    enabled: editing && Boolean(onAiEdit) && !selectionPreview,
+    enabled: editing && Boolean(onAiEdit) && !editPreview,
+    onSelectionTriggered: () => {
+      clearAppliedFlash();
+      setPopoverInstruction("");
+      setAiNotice("");
+    },
   });
 
   // Autofocus ô nhập trong hộp nổi ngay sau khi selectionStart/End đã được lưu vào state.
@@ -477,9 +675,10 @@ function DraftCard({
     setPopoverInstruction("");
     selectionPopover.close();
     clearAppliedFlash();
-    setSelectionPreview(null);
+    setEditPreview(null);
     setFlagFixPreview(null);
     setAiError("");
+    setAiNotice("");
     setVersionHistory((prev) =>
       prev.versions.length > 1 ? pushDraftVersion(prev, formatted) : createVersionHistory(formatted),
     );
@@ -490,8 +689,9 @@ function DraftCard({
     if (aiBusy) return;
     selectionPopover.close();
     clearAppliedFlash();
-    setSelectionPreview(null);
+    setEditPreview(null);
     setAiError("");
+    setAiNotice("");
     onSaveEdit?.(ref, editValue);
     setEditing(false);
   }
@@ -500,9 +700,10 @@ function DraftCard({
     if (aiBusy) return;
     selectionPopover.close();
     clearAppliedFlash();
-    setSelectionPreview(null);
+    setEditPreview(null);
     setFlagFixPreview(null);
     setAiError("");
+    setAiNotice("");
     setAiInstruction("");
     setPopoverInstruction("");
     onRevertEdit?.(ref);
@@ -516,7 +717,8 @@ function DraftCard({
     const parsed = parseEditedDraftContent(editValue);
     const instruction = popoverInstruction.trim() || DEFAULT_SELECTION_REWRITE_INSTRUCTION;
     setAiError("");
-    setSelectionPreview(null);
+    setAiNotice("");
+    setEditPreview(null);
     setAiBusyMode("selection");
     try {
       const res = await onAiEdit({
@@ -535,14 +737,19 @@ function DraftCard({
         return;
       }
       if (res.mode === "selection") {
-        setSelectionPreview({
+        selectionPopover.close();
+        setPopoverInstruction("");
+        if (!hasMeaningfulTextChange(selected, res.replacement)) {
+          setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
+          return;
+        }
+        setEditPreview({
+          mode: "selection",
           start: activeSelection.start,
           end: activeSelection.end,
           oldText: selected,
           replacement: res.replacement,
         });
-        selectionPopover.close();
-        setPopoverInstruction("");
       }
     } catch {
       setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
@@ -557,7 +764,8 @@ function DraftCard({
     selectionPopover.close();
     clearAppliedFlash();
     setAiError("");
-    setSelectionPreview(null);
+    setAiNotice("");
+    setEditPreview(null);
     setAiBusyMode("full");
     try {
       const res = await onAiEdit({
@@ -574,8 +782,15 @@ function DraftCard({
       }
       if (res.mode === "full") {
         const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
-        setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), nextFormatted));
-        setEditValue(nextFormatted);
+        if (!hasMeaningfulTextChange(editValue, nextFormatted)) {
+          setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
+          return;
+        }
+        setEditPreview({
+          mode: "full",
+          oldText: editValue,
+          newText: nextFormatted,
+        });
       }
     } catch {
       setAiError("Không thể kết nối AI lúc này. Nội dung bạn đang sửa vẫn được giữ nguyên.");
@@ -584,23 +799,31 @@ function DraftCard({
     }
   }
 
-  function handleApplySelectionPreview() {
-    if (!selectionPreview) return;
-    const nextStart = selectionPreview.start;
-    const nextEnd = nextStart + selectionPreview.replacement.length;
-    const next = replaceTextRange(
-      editValue,
-      selectionPreview.start,
-      selectionPreview.end,
-      selectionPreview.replacement,
-    );
-    setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), next));
-    setEditValue(next);
-    setSelectionPreview(null);
+  function handleApplyEditPreview(finalText: string) {
+    if (!editPreview) return;
+    const changed = hasMeaningfulTextChange(editValue, finalText);
+    let flashStart = 0;
+    let flashEnd = 0;
+
+    if (changed) {
+      if (editPreview.mode === "selection") {
+        flashStart = editPreview.start;
+        flashEnd = Math.min(finalText.length, flashStart + editPreview.replacement.length);
+      } else {
+        flashStart = 0;
+        flashEnd = finalText.length;
+        setAiInstruction("");
+      }
+      setVersionHistory((prev) => pushDraftVersion(pushDraftVersion(prev, editValue), finalText));
+      setEditValue(finalText);
+    }
+
+    setEditPreview(null);
+    setAiNotice("");
     selectionPopover.close();
     clearAppliedFlash();
-    if (nextEnd > nextStart) {
-      setAppliedFlashRange({ start: nextStart, end: nextEnd });
+    if (changed && flashEnd > flashStart) {
+      setAppliedFlashRange({ start: flashStart, end: flashEnd });
       appliedFlashTimerRef.current = setTimeout(() => {
         setAppliedFlashRange(null);
         appliedFlashTimerRef.current = null;
@@ -612,7 +835,8 @@ function DraftCard({
     if (aiBusy) return;
     selectionPopover.close();
     clearAppliedFlash();
-    setSelectionPreview(null);
+    setEditPreview(null);
+    setAiNotice("");
     setVersionHistory((prev) => {
       const next = stepDraftVersion(prev, delta);
       const text = next.versions[next.index];
@@ -624,6 +848,7 @@ function DraftCard({
   async function handleAcceptFlagFix(flag: CheckFlag) {
     if (!onAiEdit || aiBusy || !canEdit) return;
     setAiError("");
+    setAiNotice("");
     setFlagFixPreview(null);
     setAiBusyMode("flag");
     try {
@@ -647,6 +872,10 @@ function DraftCard({
           return;
         }
         if (res.mode === "selection") {
+          if (!hasMeaningfulTextChange(oldSlice, res.replacement)) {
+            setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
+            return;
+          }
           setFlagFixPreview({
             flag,
             mode: "selection",
@@ -671,6 +900,12 @@ function DraftCard({
           return;
         }
         if (res.mode === "full") {
+          const prevFormatted = formatDraftForEditing(draft);
+          const nextFormatted = formatDraftForEditing({ text: res.text, hashtags: res.hashtags });
+          if (!hasMeaningfulTextChange(prevFormatted, nextFormatted)) {
+            setAiNotice("AI giữ nguyên nội dung, chưa có thay đổi mới.");
+            return;
+          }
           setFlagFixPreview({
             flag,
             mode: "full",
@@ -687,31 +922,19 @@ function DraftCard({
     }
   }
 
-  function handleApplyFlagFixPreview() {
+  function handleApplyFlagFixPreview(finalText: string) {
     if (!flagFixPreview || !onApplyFlagFix) return;
-    let nextRaw = "";
-    if (flagFixPreview.mode === "selection") {
-      const nextText = replaceTextRange(
-        flagFixPreview.baseNfcText,
-        flagFixPreview.start,
-        flagFixPreview.end,
-        flagFixPreview.replacement,
-      );
-      nextRaw = formatDraftForEditing({ text: nextText, hashtags: draft.hashtags });
-    } else {
-      nextRaw = formatDraftForEditing({
-        text: flagFixPreview.nextText,
-        hashtags: flagFixPreview.nextHashtags,
-      });
-    }
+    const nextRaw =
+      flagFixPreview.mode === "selection"
+        ? formatDraftForEditing({ text: finalText, hashtags: draft.hashtags })
+        : finalText;
     onApplyFlagFix(ref, nextRaw, flagFixPreview.flag);
     setFlagFixPreview(null);
   }
 
   const canUseFlagActions = canEdit && !editing;
-  const activeTextareaHighlight: TextareaHighlightRange | null = selectionPreview
-    ? { start: selectionPreview.start, end: selectionPreview.end, tone: "selection" }
-    : selectionPopover.isOpen && selectionPopover.selection
+  const activeTextareaHighlight: TextareaHighlightRange | null =
+    selectionPopover.isOpen && selectionPopover.selection
       ? {
           start: selectionPopover.selection.start,
           end: selectionPopover.selection.end,
@@ -720,6 +943,34 @@ function DraftCard({
       : appliedFlashRange
         ? { start: appliedFlashRange.start, end: appliedFlashRange.end, tone: "applied" }
         : null;
+
+  const editPreviewSegments: DiffSegment[] | null = editPreview
+    ? editPreview.mode === "selection"
+      ? buildSelectionDiffSegments(
+          editValue,
+          editPreview.start,
+          editPreview.end,
+          editPreview.replacement,
+        )
+      : computeInlineDiff(editPreview.oldText, editPreview.newText)
+    : null;
+
+  const flagFixPreviewSegments: DiffSegment[] | null = flagFixPreview
+    ? flagFixPreview.mode === "selection"
+      ? buildSelectionDiffSegments(
+          flagFixPreview.baseNfcText,
+          flagFixPreview.start,
+          flagFixPreview.end,
+          flagFixPreview.replacement,
+        )
+      : computeInlineDiff(
+          formatDraftForEditing(draft),
+          formatDraftForEditing({
+            text: flagFixPreview.nextText,
+            hashtags: flagFixPreview.nextHashtags,
+          }),
+        )
+    : null;
 
   return (
     <article
@@ -799,24 +1050,38 @@ function DraftCard({
 
         {editing ? (
           <div className="flex flex-col gap-2">
-            <AutoGrowTextarea
-              textareaRef={editTextareaRef}
-              value={editValue}
-              onChange={(next) => {
-                setEditValue(next);
-                setSelectionPreview(null);
-                selectionPopover.close();
-                clearAppliedFlash();
-              }}
-              disabled={aiBusy}
-              highlight={activeTextareaHighlight}
-              onSelectionGesture={(opts) => {
-                clearAppliedFlash();
-                if (opts?.focusTrigger) setPopoverInstruction("");
-                selectionPopover.syncFromTextarea(opts);
-              }}
-              ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
-            />
+            {editPreview && editPreviewSegments ? (
+              <InlineDiffCaptionBox
+                segments={editPreviewSegments}
+                label={
+                  editPreview.mode === "selection"
+                    ? "So sánh đoạn AI gợi ý sửa"
+                    : "So sánh bản AI gợi ý sửa"
+                }
+                onDiscard={() => setEditPreview(null)}
+                onApply={handleApplyEditPreview}
+              />
+            ) : (
+              <AutoGrowTextarea
+                textareaRef={editTextareaRef}
+                value={editValue}
+                onChange={(next) => {
+                  setEditValue(next);
+                  setEditPreview(null);
+                  setAiNotice("");
+                  selectionPopover.close();
+                  clearAppliedFlash();
+                }}
+                disabled={aiBusy}
+                highlight={activeTextareaHighlight}
+                onSelectionGesture={(opts) => {
+                  clearAppliedFlash();
+                  if (opts?.focusTrigger) setPopoverInstruction("");
+                  selectionPopover.syncFromTextarea(opts);
+                }}
+                ariaLabel={`Sửa nội dung ${CHANNEL_LABELS[draft.channel]}`}
+              />
+            )}
 
             {onAiEdit &&
               selectionPopover.isOpen &&
@@ -940,32 +1205,10 @@ function DraftCard({
                   )}
                 </div>
 
-                {selectionPreview && (
-                  <div className="flex flex-col gap-1.5 rounded-control border border-primary/40 bg-surface p-2.5 text-caption">
-                    <p className="font-semibold text-foreground">Xem trước đoạn AI sửa</p>
-                    <p className="whitespace-pre-line text-muted-foreground line-through">
-                      {selectionPreview.oldText}
-                    </p>
-                    <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
-                      {selectionPreview.replacement}
-                    </p>
-                    <div className="flex items-center justify-end gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setSelectionPreview(null)}
-                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
-                      >
-                        Bỏ
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleApplySelectionPreview}
-                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
-                      >
-                        Dùng
-                      </button>
-                    </div>
-                  </div>
+                {aiNotice && (
+                  <p role="status" className="text-caption text-muted-foreground">
+                    {aiNotice}
+                  </p>
                 )}
 
                 {aiError && (
@@ -997,6 +1240,18 @@ function DraftCard({
               </button>
             </div>
           </div>
+        ) : flagFixPreview && flagFixPreviewSegments ? (
+          <InlineDiffCaptionBox
+            segments={flagFixPreviewSegments}
+            label={
+              flagFixPreview.mode === "selection"
+                ? "So sánh đoạn AI sửa theo cảnh báo"
+                : "So sánh bài AI viết lại theo cảnh báo"
+            }
+            hashtags={flagFixPreview.mode === "selection" ? draft.hashtags : undefined}
+            onDiscard={() => setFlagFixPreview(null)}
+            onApply={handleApplyFlagFixPreview}
+          />
         ) : showWarnings && textLocated ? (
           <>
             <HighlightedText
@@ -1033,47 +1288,16 @@ function DraftCard({
           </p>
         )}
 
+        {!editing && aiNotice && (
+          <p role="status" className="mt-2 text-caption text-muted-foreground">
+            {aiNotice}
+          </p>
+        )}
+
         {!editing && aiError && (
           <p role="alert" className="mt-2 text-caption text-state-action">
             {aiError}
           </p>
-        )}
-
-        {!editing && flagFixPreview && (
-          <div className="mt-2.5 flex flex-col gap-1.5 rounded-control border border-primary/40 bg-background p-2.5 text-caption">
-            <p className="font-semibold text-foreground">
-              {flagFixPreview.mode === "selection"
-                ? "Xem trước đoạn AI sửa theo cảnh báo"
-                : "Xem trước bài AI viết lại theo cảnh báo"}
-            </p>
-            <p className="whitespace-pre-line text-muted-foreground line-through">
-              {flagFixPreview.oldText}
-            </p>
-            <p className="whitespace-pre-line rounded-sm bg-state-ok-bg px-2 py-1 text-foreground">
-              {flagFixPreview.mode === "selection"
-                ? flagFixPreview.replacement
-                : flagFixPreview.nextText}
-            </p>
-            {flagFixPreview.mode === "full" && flagFixPreview.nextHashtags.length > 0 && (
-              <p className="text-caption text-brand-dark">{flagFixPreview.nextHashtags.join(" ")}</p>
-            )}
-            <div className="flex items-center justify-end gap-1.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setFlagFixPreview(null)}
-                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground hover:border-primary hover:text-foreground"
-              >
-                Bỏ
-              </button>
-              <button
-                type="button"
-                onClick={handleApplyFlagFixPreview}
-                className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-3 py-0.5 text-caption font-semibold text-primary-foreground hover:bg-primary-hover"
-              >
-                Dùng
-              </button>
-            </div>
-          </div>
         )}
 
         {showWarnings && textLocated && (
@@ -1182,6 +1406,7 @@ export function DraftsReview({
   dismissedCountByRef,
   dirtyRecheckRefs,
   onRecheckDraft,
+  onEditingStateChange,
   onOpenSummary,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
@@ -1379,6 +1604,7 @@ export function DraftsReview({
               onDismissFlag={onDismissFlag}
               onRestoreDismissed={onRestoreDismissed}
               onRecheckDraft={onRecheckDraft}
+              onEditingStateChange={onEditingStateChange}
             />
           );
         })}
