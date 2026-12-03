@@ -669,7 +669,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
 ## RAG-SQL — Kho tri thức đọc từ DB thay bộ mẫu — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/rag-sql` · PR: (điền sau khi mở)
+- Người giao: Thùy · Nhánh: `feat/rag-sql` · PR: #39
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc RAG-SQL; thư mục `tao-noi-dung/` đã mở lại, sửa `actions.ts` có nhắn Long)
 - Trạng thái: **Xong phần code + đọc DB thật ở máy**, chờ Long gộp. Chưa chạy trên Vercel (chạy sau khi gộp).
 - Supabase (chỉ đọc, 03/12): Ngân đã seed C06: 7 tài liệu, 7 đoạn. Ecomdy demo: 1 giọng văn + 2 bài mẫu. Nắng Sân Trường: 1 giọng văn + 1 brief (hết hạn 21/12) + 2 bài mẫu.
