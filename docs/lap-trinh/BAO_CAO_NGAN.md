@@ -213,3 +213,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: không; đã xác nhận lý do thiếu IG trước đó là dữ liệu bài demo chỉ có FB, bổ sung IG rồi đối chiếu DB sau khi người dùng đăng.
 - Câu hỏi cho luồng Lập trình: không; nếu cần chốt đủ G0.5, Long gửi link bài IG hoặc xác nhận đã thấy bài trên tài khoản đúng.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 15:21 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
+
+## C15/G0.5 — Xác nhận link bài Instagram — 03/12/2026 15:25 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c13-seed-ig-verify` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong phần xác minh bài IG công khai và bản ghi DB; chưa thử bấm đăng lặp hoặc kiểm giao diện sau tải lại.
+- File đã thêm/sửa/xóa: chỉ thêm mục này vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại (chỉ xem trang công khai và sửa báo cáo); lần code trước đã xanh (48 file / 582 test, build 12/12 trang).
+- Cách tự kiểm theo cột "Xong khi": link Long cung cấp `https://www.instagram.com/p/DgeTvr5DBW-/` mở công khai, hiển thị tài khoản `busibuggers` và caption “Biển xanh và nắng chiều trong bức tranh nhỏ của đội Busi Buggers.” cùng footer demo, khớp nội dung phiên bản IG seed C13. Truy vấn DB trước đó xác nhận một dòng `publish_records` Instagram `success`, có `platform_post_id`, đăng 03/12/2026 11:49 giờ VN. Không gọi Meta API, không đăng lại; chưa so sánh trực tiếp platform ID số với permalink, nhưng nội dung/kênh/thời điểm và DB nhất quán.
+- Lệch so với giấy 2.1: không; đã cung cấp link bài thật và lý do trước đó DB chưa có IG (bài demo cũ thiếu phiên bản Instagram).
+- Câu hỏi cho luồng Lập trình: không.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 15:25 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
