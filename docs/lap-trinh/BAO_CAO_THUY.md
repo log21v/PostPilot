@@ -669,7 +669,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
 ## MT-P3a — AI đọc ảnh `analyzeImage` theo hợp đồng D51 — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/mt-p3a-analyze-image` · PR: (điền sau khi mở)
+- Người giao: Thùy · Nhánh: `feat/mt-p3a-analyze-image` · PR: #38
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc MT-P3a)
 - Trạng thái: **Xong phần code + gọi thử**, chờ Long gộp. Chưa nối vào màn hình (phần cắt ảnh 4:5 và đưa `imageFlags` vào bước kiểm là của Ngân).
 - Đã làm:
