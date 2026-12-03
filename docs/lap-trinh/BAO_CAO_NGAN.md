@@ -140,4 +140,4 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Cách tự kiểm theo cột "Xong khi": đã đối chiếu số liệu người giao cung cấp với mã nguồn ở hai nhánh; xác nhận S1–S5 có trong DB và đường đăng thật nằm ở route thủ công, không phải cron. Chưa xác minh deployment Vercel và chưa gọi Meta thật.
 - Lệch so với giấy: không; giới hạn đúng mục 1, không sửa app/DB.
 - Câu hỏi cho luồng Lập trình: Q-AG-22: deployment Vercel đang chạy commit nào, và hai bản ghi `publish_records` (FB success/failed) được tạo từ deployment đó hay từ nguồn ngoài? Q-AG-23: có cần chặn xóa variant khi đã có `publish_records`, hay chấp nhận `ON DELETE CASCADE` làm mất lịch sử đăng? (cần chốt trước khi sửa schema)
-- Giờ push cuối cùng lên GitHub: 03/12/2026 10:33 (giờ VN)
+- Giờ push cuối cùng lên GitHub: 03/12/2026 10:29 (giờ VN)
