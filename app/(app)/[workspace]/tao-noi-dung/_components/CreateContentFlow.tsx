@@ -6,7 +6,6 @@ import { useParams } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
-import { normalizeDate } from "@/lib/sources/html";
 import { parseUserInput, type ParsedInputKind } from "@/lib/sources/parseInput";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
@@ -16,6 +15,7 @@ import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants"
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import { skipsSegmentStep } from "@/lib/pipeline/segments";
+import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
 import {
@@ -122,7 +122,7 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
     publisher: base?.publisher ?? "",
     url: base?.url ?? "",
     source_urls: base?.source_urls,
-    published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
+    published_date: pastedSourcePublishedDate(cleaned, base),
     text: cleaned,
     footnotes: extractFootnotes(text.trim()),
   };

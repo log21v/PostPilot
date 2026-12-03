@@ -918,3 +918,9 @@ feat/mt-p3a-analyze-image
   - (b) Thêm: bỏ dòng nguồn khi nơi đăng chính là thương hiệu của workspace (bài tự giới thiệu).
   - (c) Giữ nguyên.
   - Thêm câu hỏi: chế độ Cập nhật của NST có tắt bước nhóm khách luôn không?
+
+- **Đã sửa Q-AG-34 theo phương án (a)** (Thùy đồng ý 04/12, cùng PR #52, chờ Long xem):
+  - `textSourceLogic.ts` (mới): bài dán **không có link** thì không tự đoán ngày đăng từ đoạn dán. Ngày đăng thật (nếu có) do bước 1 đọc ra. Bài dán tay sau khi đọc link lỗi (vẫn có link) giữ cách đoán cũ.
+  - `hasCitableSource` (`generateVariants.ts`): có nguồn để ghi khi có link, **hoặc** có cả nơi đăng lẫn ngày đăng. Lý do: nếu chỉ bỏ đoán ngày, bài như lần chạy trên sẽ thành "Nguồn: Nắng Sân Trường Studio, chưa rõ ngày.". Bài đọc từ link giữ luật cũ (vẫn đòi dòng nguồn, thiếu ngày vẫn bị `SOURCE_DATE_MISSING`).
+  - Phương án (b) (bỏ dòng nguồn khi nơi đăng là chính thương hiệu, kể cả khi có ngày) chưa làm, chờ Long.
+  - Test +4. `npm run check` xanh (804 test), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp #52.
