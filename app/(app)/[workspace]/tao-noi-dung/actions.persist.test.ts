@@ -8,9 +8,11 @@ const MEMBER = { id: "m1", user_id: "u-mai", workspace_id: "ws-ecomdy", role: "e
 
 const mocks = vi.hoisted(() => ({
   requireWorkspace: vi.fn(),
+  revalidatePath: vi.fn(),
   saveSourceAndFacts: vi.fn(),
   saveDraftItem: vi.fn(),
   saveChecks: vi.fn(),
+  submitDraftForApproval: vi.fn(),
   generateVariants: vi.fn(),
   reviewDraftsDetailed: vi.fn(),
   extractFacts: vi.fn(async () => ({
@@ -20,12 +22,15 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: mocks.requireWorkspace }));
 vi.mock("@/lib/supabase/server", () => ({ createAdminClient: () => ({ fake: "db" }) }));
-vi.mock("@/lib/pipeline/persist", () => ({
+vi.mock("@/lib/pipeline/persist", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/persist")>()),
   saveSourceAndFacts: mocks.saveSourceAndFacts,
   saveDraftItem: mocks.saveDraftItem,
   saveChecks: mocks.saveChecks,
+  submitDraftForApproval: mocks.submitDraftForApproval,
 }));
 vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
   ...(await orig<typeof import("@/lib/pipeline/generateVariants")>()),
@@ -41,7 +46,13 @@ vi.mock("@/lib/pipeline/extractFacts", async (orig) => ({
 }));
 
 import { ForbiddenError } from "@/lib/auth/membership";
-import { extractFactsAction, generateVariantsAction, reviewDraftsAction } from "./actions";
+import { SubmitValidationError } from "@/lib/pipeline/persist";
+import {
+  extractFactsAction,
+  generateVariantsAction,
+  reviewDraftsAction,
+  submitForApprovalAction,
+} from "./actions";
 
 afterEach(() => vi.clearAllMocks());
 
@@ -198,5 +209,76 @@ describe("T7: bước 4 lưu Check", () => {
     spy.mockRestore();
     expect(r).toMatchObject({ ok: true, saveWarning: expect.stringMatching(/Chưa lưu/) });
     if (r.ok) expect(r.reviews).toHaveLength(1);
+  });
+});
+
+describe("C13 bổ sung: submitForApprovalAction", () => {
+  const ITEM_ID = "44444444-4444-4444-8444-444444444444";
+  const VALID_SUBMIT = {
+    workspace: "ecomdy-demo",
+    contentItemId: ITEM_ID,
+    variants: [{ variantId: V1, ref: "facebook:public", body: "Bài Facebook đã sửa", hashtags: ["#Ecomdy"] }],
+    dismissedFlags: [
+      { variantId: V1, rule_id: "VOICE_TONE", evidence: "mở đầu", explanation: "Hơi cứng" },
+    ],
+  };
+
+  it("yêu cầu quyền editor/admin; từ chối reviewer hoặc ngoài workspace trước khi ghi DB", async () => {
+    mocks.requireWorkspace.mockRejectedValue(new ForbiddenError());
+    const r = await submitForApprovalAction(VALID_SUBMIT);
+    expect(r.ok).toBe(false);
+    expect(mocks.requireWorkspace).toHaveBeenCalledWith("ecomdy-demo", ["editor", "admin"]);
+    expect(mocks.submitDraftForApproval).not.toHaveBeenCalled();
+  });
+
+  it("validate zod: từ chối body rỗng hoặc UUID sai", async () => {
+    mocks.requireWorkspace.mockResolvedValue(MEMBER);
+    const badBody = await submitForApprovalAction({
+      ...VALID_SUBMIT,
+      variants: [{ variantId: V1, body: "   ", hashtags: [] }],
+    });
+    const badUuid = await submitForApprovalAction({ ...VALID_SUBMIT, contentItemId: "khong-phai-uuid" });
+    expect(badBody.ok).toBe(false);
+    expect(badUuid.ok).toBe(false);
+    expect(mocks.submitDraftForApproval).not.toHaveBeenCalled();
+  });
+
+  it("gửi duyệt thành công: gọi submitDraftForApproval và revalidatePath trang /duyet", async () => {
+    mocks.requireWorkspace.mockResolvedValue(MEMBER);
+    mocks.submitDraftForApproval.mockResolvedValue({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: false,
+      updatedVariants: 1,
+      dismissedCount: 1,
+    });
+    const r = await submitForApprovalAction(VALID_SUBMIT);
+    expect(r).toEqual({
+      ok: true,
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      updatedVariants: 1,
+      dismissedCount: 1,
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/ecomdy-demo/duyet");
+  });
+
+  it("trả thẳng thông báo thân thiện với SubmitValidationError và che chi tiết DB với lỗi hệ thống", async () => {
+    mocks.requireWorkspace.mockResolvedValue(MEMBER);
+    mocks.submitDraftForApproval.mockRejectedValueOnce(
+      new SubmitValidationError("Không thể bỏ qua cảnh báo bắt buộc."),
+    );
+    const r1 = await submitForApprovalAction(VALID_SUBMIT);
+    expect(r1).toEqual({ ok: false, error: "Không thể bỏ qua cảnh báo bắt buộc." });
+
+    mocks.submitDraftForApproval.mockRejectedValueOnce(new Error("relation checks violates constraint"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r2 = await submitForApprovalAction(VALID_SUBMIT);
+    spy.mockRestore();
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) {
+      expect(r2.error).toMatch(/Chưa gửi duyệt được/);
+      expect(r2.error).not.toMatch(/constraint/);
+    }
   });
 });

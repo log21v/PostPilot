@@ -23,6 +23,7 @@ import {
   fetchSourceAction,
   generateVariantsAction,
   reviewDraftsAction,
+  submitForApprovalAction,
   type AiEditDraftActionResult,
   type KnowledgeReference,
 } from "../actions";
@@ -213,6 +214,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
   const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
   const [submittedDismissedCount, setSubmittedDismissedCount] = useState<number>(0);
+  const [savedContentItemId, setSavedContentItemId] = useState<string | null>(null);
+  const [hasSavedVariants, setHasSavedVariants] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedItemId, setSubmittedItemId] = useState<string | null>(null);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const pipelineRun = useRef<number>(0);
@@ -270,6 +276,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
     setSubmittedDismissedCount(0);
+    setSavedContentItemId(null);
+    setHasSavedVariants(false);
+    setIsSubmitting(false);
+    setSubmitError(null);
+    setSubmittedItemId(null);
     setTimings([]);
     savedVariantIds.current = null;
     setQuickCheckState("idle");
@@ -374,6 +385,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setSubmittedForApproval(false);
     setSubmittedDrafts(null);
     setSubmittedDismissedCount(0);
+    setSavedContentItemId(null);
+    setHasSavedVariants(false);
+    setIsSubmitting(false);
+    setSubmitError(null);
+    setSubmittedItemId(null);
+    savedVariantIds.current = null;
 
     setIsWriting(true);
     setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
@@ -419,6 +436,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setKnowledgeSource(writeRes.knowledgeSource);
     setUsedModel(writeRes.model);
     savedVariantIds.current = writeRes.variantIds;
+    setSavedContentItemId(writeRes.contentItemId);
+    setHasSavedVariants(
+      Boolean(writeRes.variantIds && writeRes.variantIds.length === writeRes.variants.length),
+    );
     if (writeRes.saveWarning) setDraftSaveWarning(writeRes.saveWarning);
 
     setStage("retrieve_rag", {
@@ -925,12 +946,65 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     void runSingleDraftRecheck(ref, target);
   }
 
-  function handleSubmitForApproval() {
-    if (!effectiveDrafts || !canSubmit) return;
+  async function handleSubmitForApproval() {
+    if (!effectiveDrafts || !canSubmit || isSubmitting) return;
+    const variantIds = savedVariantIds.current;
+    if (!savedContentItemId || !variantIds || variantIds.length !== effectiveDrafts.length) {
+      setSubmitError("Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.");
+      return;
+    }
+
+    const variantIdByRef = new Map<string, string>();
+    const variantsPayload = effectiveDrafts.map((d, idx) => {
+      const ref = draftRefOf(d);
+      const variantId = variantIds[idx];
+      variantIdByRef.set(ref, variantId);
+      return {
+        variantId,
+        ref,
+        body: d.text,
+        hashtags: d.hashtags,
+        subject: d.subject,
+        cta: d.cta,
+      };
+    });
+
     const dismissed = collectAllDismissedFlags(flagStatesByRef);
-    setSubmittedDrafts(effectiveDrafts);
-    setSubmittedDismissedCount(dismissed.length);
-    setSubmittedForApproval(true);
+    const dismissedPayload = dismissed
+      .map((rec) => {
+        const variantId = variantIdByRef.get(rec.ref);
+        if (!variantId) return null;
+        return {
+          variantId,
+          rule_id: rec.rule_id,
+          evidence: rec.evidence,
+          explanation: rec.explanation,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await submitForApprovalAction({
+        workspace,
+        contentItemId: savedContentItemId,
+        variants: variantsPayload,
+        dismissedFlags: dismissedPayload,
+      });
+      if (!res.ok) {
+        setSubmitError(res.error);
+        return;
+      }
+      setSubmittedDrafts(effectiveDrafts);
+      setSubmittedDismissedCount(res.dismissedCount);
+      setSubmittedItemId(res.contentItemId);
+      setSubmittedForApproval(true);
+    } catch {
+      setSubmitError("Không kết nối được để gửi duyệt. Vui lòng thử lại.");
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   function handleChangeSegmentStatus(segmentId: string, status: SegmentStatus) {
@@ -997,8 +1071,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
   const needsRecheckCount = dirtyRecheckRefs.size;
+  const draftNotPersisted = Boolean(
+    drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
+  );
   const canSubmit =
     !isChecking &&
+    !isSubmitting &&
+    !draftNotPersisted &&
     !!effectiveReviews &&
     blockingCount === 0 &&
     needsRecheckCount === 0 &&
@@ -1399,8 +1478,20 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:bottom-0">
             <div className="flex flex-col gap-1.5">
               <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
-                {submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+                {isSubmitting ? "Đang gửi duyệt…" : submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
               </Button>
+
+              {!isChecking && !isWriting && draftNotPersisted && (
+                <p role="alert" className="text-caption text-state-action">
+                  Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.
+                </p>
+              )}
+
+              {submitError && (
+                <p role="alert" className="text-caption text-state-action">
+                  {submitError}
+                </p>
+              )}
 
               {!isChecking && needsRecheckCount > 0 && (
                 <p role="status" className="text-caption text-state-waiting">
@@ -1426,7 +1517,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                   </span>
                   {workspace && (
                     <Link
-                      href={`/${workspace}/duyet`}
+                      href={
+                        submittedItemId
+                          ? `/${workspace}/duyet?item=${encodeURIComponent(submittedItemId)}`
+                          : `/${workspace}/duyet`
+                      }
                       className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       Mở mục Chờ duyệt

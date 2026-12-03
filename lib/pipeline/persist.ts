@@ -5,8 +5,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CheckFlag } from "@/lib/checks/types";
+import { canTransition } from "@/lib/approval/status";
 import type {
   Check as CheckRow,
+  ContentStatus,
   Fact as FactRow,
   Membership,
   Source as SourceRow,
@@ -265,4 +267,326 @@ export async function saveChecks(
   const { error: insErr } = await db.from("checks").insert(rows);
   if (insErr) throw new Error(`Không lưu được cờ: ${insErr.message}`);
   return rows.length;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// C13 bổ sung: Gửi duyệt thật — lưu nội dung đã sửa, lưu cảnh báo người viết bỏ qua, chuyển trạng thái chờ duyệt.
+
+export const DEFAULT_DISMISS_REASON = "Người viết bỏ qua khi gửi duyệt";
+
+/** Lỗi nghiệp vụ/quyền an toàn để hiển thị trực tiếp cho người dùng (không lộ chi tiết DB). */
+export class SubmitValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SubmitValidationError";
+  }
+}
+
+export interface SubmitVariantInput {
+  variantId: string;
+  body: string;
+  hashtags: readonly string[];
+  subject?: string;
+  cta?: string;
+}
+
+export interface SubmitDismissedFlagInput {
+  variantId: string;
+  rule_id: string;
+  evidence: string;
+  explanation: string;
+  reason?: string;
+}
+
+export interface SubmitDraftInput {
+  contentItemId: string;
+  variants: readonly SubmitVariantInput[];
+  dismissedFlags: readonly SubmitDismissedFlagInput[];
+}
+
+export interface SubmitDraftResult {
+  contentItemId: string;
+  status: "pending_review";
+  alreadySubmitted: boolean;
+  updatedVariants: number;
+  dismissedCount: number;
+}
+
+interface ExistingVariantRow {
+  id: string;
+  body: string;
+  hashtags: string[];
+  subject: string;
+  cta: string;
+  asset_ids: string[];
+  content_hash: string;
+  status: ContentStatus;
+  version: number;
+}
+
+interface ExistingCheckRow {
+  id: string;
+  variant_id: string;
+  rule_id: string;
+  severity: "block" | "review" | "info";
+  evidence: string;
+  explanation: string;
+  overridable: boolean;
+  overridden_at: string | null;
+}
+
+function checkMatchKey(variantId: string, ruleId: string, evidence: string, explanation: string): string {
+  return `${variantId}::${ruleId}::${(evidence ?? "").trim()}::${(explanation ?? "").trim()}`;
+}
+
+function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((item, idx) => item === b[idx]);
+}
+
+function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const setB = new Set(b);
+  return a.every((id) => setB.has(id));
+}
+
+/**
+ * Gom toàn bộ logic ghi/gỡ cờ bị người viết bỏ qua vào 1 hàm duy nhất (quyết định C13 bổ sung #1)
+ * để dễ chuyển từ `overridden_*` sang cột `dismissed_*` nếu có migration sau này.
+ */
+async function persistDismissedChecks(
+  db: SupabaseClient,
+  membership: Membership,
+  variantIds: readonly string[],
+  dismissedCheckIds: readonly string[],
+  reasonByCheckId: ReadonlyMap<string, string>,
+  previouslyDismissedIds: readonly string[],
+  nowIso: string,
+): Promise<void> {
+  const ws = membership.workspace_id;
+  const dismissedSet = new Set(dismissedCheckIds);
+  const toRestore = previouslyDismissedIds.filter((id) => !dismissedSet.has(id));
+
+  if (toRestore.length > 0 && variantIds.length > 0) {
+    const { error } = await db
+      .from("checks")
+      .update({ overridden_by: null, overridden_at: null, override_reason: null })
+      .eq("workspace_id", ws)
+      .in("variant_id", variantIds)
+      .in("id", toRestore);
+    if (error) throw new Error(`Không khôi phục được cảnh báo: ${error.message}`);
+  }
+
+  for (const checkId of dismissedCheckIds) {
+    const reason = reasonByCheckId.get(checkId) || DEFAULT_DISMISS_REASON;
+    const { error } = await db
+      .from("checks")
+      .update({
+        overridden_by: membership.user_id,
+        overridden_at: nowIso,
+        override_reason: reason,
+      })
+      .eq("workspace_id", ws)
+      .eq("id", checkId);
+    if (error) throw new Error(`Không lưu được cảnh báo bị bỏ qua: ${error.message}`);
+  }
+}
+
+/**
+ * C13 bổ sung: lưu nội dung bản nháp đã chỉnh sửa, lưu danh sách cờ người viết bỏ qua (chặn bypass D24),
+ * chuyển `content_items` và `variants` sang `pending_review`, ghi `approval_events`.
+ * Idempotent khi gọi lặp với cùng nội dung và cờ đã gửi duyệt.
+ */
+export async function submitDraftForApproval(
+  db: SupabaseClient,
+  membership: Membership,
+  input: SubmitDraftInput,
+): Promise<SubmitDraftResult> {
+  const ws = membership.workspace_id;
+
+  const { data: itemRow, error: itemErr } = await db
+    .from("content_items")
+    .select("id, status")
+    .eq("workspace_id", ws)
+    .eq("id", input.contentItemId)
+    .maybeSingle();
+  if (itemErr) throw new Error(`Không đọc được bài viết: ${itemErr.message}`);
+  if (!itemRow) throw new SubmitValidationError("Không tìm thấy bài viết trong thương hiệu này.");
+
+  const itemStatus = String((itemRow as { status: string }).status) as ContentStatus;
+
+  const { data: existingVariantsData, error: variantsErr } = await db
+    .from("variants")
+    .select("id, body, hashtags, subject, cta, asset_ids, content_hash, status, version")
+    .eq("workspace_id", ws)
+    .eq("content_item_id", input.contentItemId);
+  if (variantsErr) throw new Error(`Không đọc được phiên bản của bài: ${variantsErr.message}`);
+
+  const existingVariants = (existingVariantsData ?? []) as ExistingVariantRow[];
+  const existingById = new Map(existingVariants.map((v) => [v.id, v]));
+
+  const seenInputIds = new Set<string>();
+  for (const v of input.variants) {
+    if (seenInputIds.has(v.variantId) || !existingById.has(v.variantId)) {
+      throw new SubmitValidationError("Phiên bản gửi lên không thuộc bài viết này.");
+    }
+    seenInputIds.add(v.variantId);
+  }
+
+  const allVariantIds = existingVariants.map((v) => v.id);
+  const checksRes =
+    allVariantIds.length > 0
+      ? await db
+          .from("checks")
+          .select("id, variant_id, rule_id, severity, evidence, explanation, overridable, overridden_at")
+          .eq("workspace_id", ws)
+          .in("variant_id", allVariantIds)
+      : { data: [], error: null };
+  if (checksRes.error) throw new Error(`Không đọc được danh sách cảnh báo: ${checksRes.error.message}`);
+
+  const existingChecks = (checksRes.data ?? []) as ExistingCheckRow[];
+  const dismissedByKey = new Map<string, string>();
+  for (const d of input.dismissedFlags) {
+    if (!existingById.has(d.variantId)) {
+      throw new SubmitValidationError("Cảnh báo gửi lên không thuộc bài viết này.");
+    }
+    dismissedByKey.set(
+      checkMatchKey(d.variantId, d.rule_id, d.evidence, d.explanation),
+      d.reason?.trim() || DEFAULT_DISMISS_REASON,
+    );
+  }
+
+  const dismissedCheckIds: string[] = [];
+  const dismissedCheckRows: ExistingCheckRow[] = [];
+  const reasonByCheckId = new Map<string, string>();
+  const previouslyDismissedIds: string[] = [];
+
+  for (const check of existingChecks) {
+    if (check.overridden_at) previouslyDismissedIds.push(check.id);
+    const key = checkMatchKey(check.variant_id, check.rule_id, check.evidence, check.explanation);
+    const dismissReason = dismissedByKey.get(key);
+    if (dismissReason !== undefined) {
+      if (!check.overridable) {
+        throw new SubmitValidationError("Không thể bỏ qua cảnh báo bắt buộc.");
+      }
+      dismissedCheckIds.push(check.id);
+      dismissedCheckRows.push(check);
+      reasonByCheckId.set(check.id, dismissReason);
+    } else if (check.severity === "block") {
+      throw new SubmitValidationError("Vẫn còn cảnh báo chặn chưa được xử lý. Hãy sửa bài trước khi gửi duyệt.");
+    }
+  }
+
+  const preparedVariants = input.variants.map((v) => {
+    const existing = existingById.get(v.variantId)!;
+    const nextHashtags = [...v.hashtags];
+    const nextSubject = v.subject !== undefined ? v.subject : existing.subject;
+    const nextCta = v.cta !== undefined ? v.cta : existing.cta;
+    const nextHash = variantContentHash(v.body, existing.asset_ids ?? [], nextHashtags);
+    const changed =
+      v.body !== existing.body ||
+      !sameStringArray(nextHashtags, existing.hashtags ?? []) ||
+      nextSubject !== existing.subject ||
+      nextCta !== existing.cta;
+    return { existing, body: v.body, hashtags: nextHashtags, subject: nextSubject, cta: nextCta, nextHash, changed };
+  });
+
+  if (itemStatus === "pending_review") {
+    const unchanged =
+      preparedVariants.every((v) => !v.changed && v.existing.status === "pending_review") &&
+      sameIdSet(dismissedCheckIds, previouslyDismissedIds);
+    if (unchanged) {
+      return {
+        contentItemId: input.contentItemId,
+        status: "pending_review",
+        alreadySubmitted: true,
+        updatedVariants: 0,
+        dismissedCount: dismissedCheckIds.length,
+      };
+    }
+    throw new SubmitValidationError("Bài đã được gửi duyệt trước đó. Hãy mở mục Chờ duyệt để xem hoặc chỉnh sửa.");
+  }
+
+  if (!canTransition(itemStatus, "pending_review")) {
+    throw new SubmitValidationError("Bài không ở trạng thái nháp nên không thể gửi duyệt từ đây.");
+  }
+
+  const nowIso = new Date().toISOString();
+  let updatedVariants = 0;
+
+  for (const v of preparedVariants) {
+    const { error: uErr } = await db
+      .from("variants")
+      .update({
+        body: v.body,
+        hashtags: v.hashtags,
+        subject: v.subject,
+        cta: v.cta,
+        content_hash: v.nextHash,
+        status: "pending_review",
+        version: v.changed ? v.existing.version + 1 : v.existing.version,
+        updated_at: nowIso,
+      })
+      .eq("workspace_id", ws)
+      .eq("id", v.existing.id);
+    if (uErr) throw new Error(`Không lưu được nội dung bản nháp: ${uErr.message}`);
+    updatedVariants += 1;
+  }
+
+  await persistDismissedChecks(
+    db,
+    membership,
+    allVariantIds,
+    dismissedCheckIds,
+    reasonByCheckId,
+    previouslyDismissedIds,
+    nowIso,
+  );
+
+  const { error: itemUpdErr } = await db
+    .from("content_items")
+    .update({ status: "pending_review", updated_at: nowIso })
+    .eq("workspace_id", ws)
+    .eq("id", input.contentItemId);
+  if (itemUpdErr) throw new Error(`Không chuyển được trạng thái chờ duyệt: ${itemUpdErr.message}`);
+
+  const events: {
+    workspace_id: string;
+    content_item_id: string;
+    variant_id: string | null;
+    actor_id: string;
+    action: "submit" | "override_check";
+    comment: string | null;
+    content_hash_snapshot: string | null;
+  }[] = [
+    {
+      workspace_id: ws,
+      content_item_id: input.contentItemId,
+      variant_id: null,
+      actor_id: membership.user_id,
+      action: "submit",
+      comment:
+        dismissedCheckIds.length > 0 ? `Người viết đã bỏ qua ${dismissedCheckIds.length} cảnh báo.` : null,
+      content_hash_snapshot: null,
+    },
+    ...dismissedCheckRows.map((c) => ({
+      workspace_id: ws,
+      content_item_id: input.contentItemId,
+      variant_id: c.variant_id,
+      actor_id: membership.user_id,
+      action: "override_check" as const,
+      comment: reasonByCheckId.get(c.id) || DEFAULT_DISMISS_REASON,
+      content_hash_snapshot: null,
+    })),
+  ];
+
+  const { error: evErr } = await db.from("approval_events").insert(events);
+  if (evErr) throw new Error(`Không ghi được lịch sử gửi duyệt: ${evErr.message}`);
+
+  return {
+    contentItemId: input.contentItemId,
+    status: "pending_review",
+    alreadySubmitted: false,
+    updatedVariants,
+    dismissedCount: dismissedCheckIds.length,
+  };
 }

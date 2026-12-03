@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Badge, Button, Card, type SystemStatus } from "@/components/ui";
@@ -32,6 +33,12 @@ const actions: Record<string, string> = {
   reject: "từ chối",
   override_check: "bỏ qua cờ kiểm",
   reopen: "đưa về Chờ duyệt",
+};
+
+const severityLabels: Record<string, string> = {
+  block: "Cảnh báo chặn",
+  review: "Cần người duyệt xem",
+  info: "Gợi ý",
 };
 
 // Kết quả đăng theo kênh (lib/publish trả về sau khi bấm Đăng ngay).
@@ -77,10 +84,29 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
   const [publishStatus, setPublishStatus] = useState("");
   const [publishChannelsResult, setPublishChannelsResult] = useState<ChannelOutcome[] | null>(null);
   const [publishError, setPublishError] = useState("");
-  const [activeChannel, setActiveChannel] = useState(review.variants[0]?.channel ?? "facebook");
-  const current = review.variants.find(variant => variant.channel === activeChannel) ?? review.variants[0];
+  const [activeVariantId, setActiveVariantId] = useState(review.variants[0]?.id ?? "");
+  const current = review.variants.find(variant => variant.id === activeVariantId) ?? review.variants[0];
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
+
+  // Đánh số nếu một bài có nhiều phiên bản cùng kênh (ví dụ nhiều email theo nhóm khách).
+  const channelCounts = new Map<string, number>();
+  for (const variant of review.variants) {
+    channelCounts.set(variant.channel, (channelCounts.get(variant.channel) ?? 0) + 1);
+  }
+  const channelSeen = new Map<string, number>();
+  const variantTabLabel = new Map<string, string>();
+  for (const variant of review.variants) {
+    const base = label(variant.channel);
+    const total = channelCounts.get(variant.channel) ?? 1;
+    if (total > 1) {
+      const idx = (channelSeen.get(variant.channel) ?? 0) + 1;
+      channelSeen.set(variant.channel, idx);
+      variantTabLabel.set(variant.id, `${base} ${idx}`);
+    } else {
+      variantTabLabel.set(variant.id, base);
+    }
+  }
 
   // Khi chưa bấm Đăng ngay trong phiên này, hiện kết quả đã lưu từ lần đăng trước.
   const storedResults = latestStoredResults(review.publishResults);
@@ -146,6 +172,24 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
     review.variants.some(variant => variant.status === "approved" && publishChannels.includes(variant.channel));
 
   return <div className="flex flex-col gap-6">
+    {review.items.length > 1 && <nav aria-label="Danh sách bài chờ duyệt" className="flex flex-wrap gap-2">
+      {review.items.map(item => {
+        const selected = item.id === review.id;
+        return <Link key={item.id} href={`/${encodeURIComponent(workspace)}/duyet?item=${encodeURIComponent(item.id)}`}
+          aria-current={selected ? "page" : undefined}
+          className={[
+            "inline-flex min-h-[2.5rem] items-center gap-2 rounded-control border px-3 py-1.5 text-caption font-semibold transition-colors",
+            "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+            selected
+              ? "border-primary bg-primary-soft text-brand-dark"
+              : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
+          ].join(" ")}>
+          <span className="max-w-[16rem] truncate">{item.title}</span>
+          <Badge status={status(item.status)} />
+        </Link>;
+      })}
+    </nav>}
+
     <header className="flex flex-col gap-2">
       <h2 className="text-section font-semibold">{review.title}</h2>
       <div className="flex flex-wrap items-center gap-2">
@@ -154,11 +198,43 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
       </div>
     </header>
 
+    {review.dismissedCount > 0 && <div
+      className="rounded-card border border-state-waiting-border bg-state-waiting-bg p-4 text-state-waiting"
+      aria-live="polite">
+      <p className="text-body font-semibold">
+        Người viết đã bỏ qua {review.dismissedCount} cảnh báo
+      </p>
+      <details className="mt-2">
+        <summary className="cursor-pointer text-caption font-semibold underline underline-offset-4">
+          Xem danh sách cảnh báo đã bỏ qua
+        </summary>
+        <ul className="mt-3 flex flex-col gap-2.5">
+          {review.dismissedChecks.map(check => <li key={check.id}
+            className="rounded-control border border-border bg-surface p-3 text-foreground">
+            <div className="flex flex-wrap items-center gap-2 text-caption">
+              <span className="font-semibold text-state-waiting">
+                {severityLabels[check.severity] ?? "Cảnh báo"}
+              </span>
+              {check.channel && <span className="text-muted-foreground">· {label(check.channel)}</span>}
+              <span className="text-muted-foreground">· {check.actor} bỏ qua lúc {check.time}</span>
+            </div>
+            {check.explanation && <p className="mt-1 text-body">{check.explanation}</p>}
+            {check.evidence && <p className="mt-1 rounded bg-background px-2.5 py-1.5 text-caption text-muted-foreground">
+              &ldquo;{check.evidence}&rdquo;
+            </p>}
+            {check.reason && <p className="mt-1 text-caption text-muted-foreground">
+              Ghi chú: {check.reason}
+            </p>}
+          </li>)}
+        </ul>
+      </details>
+    </div>}
+
     <div role="tablist" aria-label="Chọn kênh xem trước" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {review.variants.map(variant => {
-        const active = variant.channel === current.channel;
+        const active = variant.id === current.id;
         return <button key={variant.id} type="button" role="tab" aria-selected={active}
-          onClick={() => setActiveChannel(variant.channel)}
+          onClick={() => setActiveVariantId(variant.id)}
           className={[
             "flex min-h-[52px] cursor-pointer items-center justify-center rounded-control border px-4 py-3 text-body font-semibold transition-colors",
             "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
@@ -166,12 +242,12 @@ export function ApprovalView({ workspace, review, canApprove }: Props) {
               ? "border-primary bg-primary-soft text-brand-dark"
               : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
           ].join(" ")}>
-          {label(variant.channel)}
+          {variantTabLabel.get(variant.id) ?? label(variant.channel)}
         </button>;
       })}
     </div>
 
-    <Card title={review.title} description={`Kênh đang xem: ${label(current.channel)}`}>
+    <Card title={review.title} description={`Kênh đang xem: ${variantTabLabel.get(current.id) ?? label(current.channel)}`}>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
       </div>

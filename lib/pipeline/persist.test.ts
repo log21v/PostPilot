@@ -10,9 +10,12 @@ import type { Membership } from "@/lib/types/db";
 import type { Fact } from "./extractFacts";
 import type { VariantDraft } from "./generateVariants";
 import {
+  DEFAULT_DISMISS_REASON,
   saveChecks,
   saveDraftItem,
   saveSourceAndFacts,
+  submitDraftForApproval,
+  SubmitValidationError,
   toCheckRows,
   toDateOrNull,
   toFactRows,
@@ -254,5 +257,282 @@ describe("toCheckRows + saveChecks (T7, Q-AG-3)", () => {
     const { db, calls } = fakeDb2({ "select:variants": { data: [{ id: "v1" }], error: null } });
     await expect(saveChecks(db, MEMBER, [{ variantId: "v1", flags: [FLAG] }, { variantId: "v-la", flags: [] }])).rejects.toThrow(/không thuộc/);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("submitDraftForApproval (C13 bổ sung)", () => {
+  interface SubmitCall {
+    table: string;
+    op: string;
+    payload?: unknown;
+    filters: [string, string, unknown][];
+  }
+
+  function fakeSubmitDb(opts: {
+    item: { id: string; status: string } | null;
+    variants: {
+      id: string;
+      body: string;
+      hashtags: string[];
+      subject: string;
+      cta: string;
+      asset_ids: string[];
+      content_hash: string;
+      status: string;
+      version: number;
+    }[];
+    checks: {
+      id: string;
+      variant_id: string;
+      rule_id: string;
+      severity: "block" | "review" | "info";
+      evidence: string;
+      explanation: string;
+      overridable: boolean;
+      overridden_at: string | null;
+    }[];
+  }) {
+    const calls: SubmitCall[] = [];
+    const from = (table: string) => ({
+      select() {
+        const call: SubmitCall = { table, op: "select", filters: [] };
+        calls.push(call);
+        const resultFor = () => {
+          if (table === "content_items") return { data: opts.item, error: null };
+          if (table === "variants") return { data: opts.variants, error: null };
+          if (table === "checks") return { data: opts.checks, error: null };
+          return { data: [], error: null };
+        };
+        const chain = {
+          eq(c: string, v: unknown) {
+            call.filters.push(["eq", c, v]);
+            return chain;
+          },
+          in(c: string, v: unknown) {
+            call.filters.push(["in", c, v]);
+            return chain;
+          },
+          maybeSingle: async () => resultFor(),
+          then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
+            Promise.resolve(resultFor()).then(res, rej),
+        };
+        return chain;
+      },
+      update(payload: unknown) {
+        const call: SubmitCall = { table, op: "update", payload, filters: [] };
+        calls.push(call);
+        const chain = {
+          eq(c: string, v: unknown) {
+            call.filters.push(["eq", c, v]);
+            return chain;
+          },
+          in(c: string, v: unknown) {
+            call.filters.push(["in", c, v]);
+            return chain;
+          },
+          then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
+            Promise.resolve({ error: null }).then(res, rej),
+        };
+        return chain;
+      },
+      insert(payload: unknown) {
+        calls.push({ table, op: "insert", payload, filters: [] });
+        return Promise.resolve({ error: null });
+      },
+    });
+    return { db: { from } as unknown as SupabaseClient, calls };
+  }
+
+  const ITEM_ID = "11111111-1111-4111-8111-111111111111";
+  const VAR_ID = "22222222-2222-4222-8222-222222222222";
+  const baseVariant = {
+    id: VAR_ID,
+    body: "Nội dung gốc",
+    hashtags: ["#Ecomdy"],
+    subject: "",
+    cta: "",
+    asset_ids: [],
+    content_hash: variantContentHash("Nội dung gốc", [], ["#Ecomdy"]),
+    status: "draft",
+    version: 1,
+  };
+
+  it("cập nhật body/hashtags/content_hash, tăng version khi đổi, ghi cờ bỏ qua và approval_events", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-1",
+          variant_id: VAR_ID,
+          rule_id: "VOICE_TONE",
+          severity: "review",
+          evidence: "câu mở đầu",
+          explanation: "Giọng hơi cứng",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: "Nội dung đã sửa", hashtags: ["#Ecomdy", "#Moi"] }],
+      dismissedFlags: [
+        { variantId: VAR_ID, rule_id: "VOICE_TONE", evidence: "câu mở đầu", explanation: "Giọng hơi cứng" },
+      ],
+    });
+
+    expect(res).toEqual({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: false,
+      updatedVariants: 1,
+      dismissedCount: 1,
+    });
+
+    const variantUpd = calls.find((c) => c.op === "update" && c.table === "variants");
+    expect(variantUpd?.payload).toMatchObject({
+      body: "Nội dung đã sửa",
+      hashtags: ["#Ecomdy", "#Moi"],
+      content_hash: variantContentHash("Nội dung đã sửa", [], ["#Ecomdy", "#Moi"]),
+      status: "pending_review",
+      version: 2,
+    });
+
+    const checkUpd = calls.find((c) => c.op === "update" && c.table === "checks");
+    expect(checkUpd?.payload).toMatchObject({
+      overridden_by: "u-mai",
+      override_reason: DEFAULT_DISMISS_REASON,
+    });
+
+    const itemUpd = calls.find((c) => c.op === "update" && c.table === "content_items");
+    expect(itemUpd?.payload).toMatchObject({ status: "pending_review" });
+
+    const evIns = calls.find((c) => c.op === "insert" && c.table === "approval_events");
+    expect(evIns?.payload).toEqual([
+      expect.objectContaining({
+        workspace_id: "ws-ecomdy",
+        content_item_id: ITEM_ID,
+        actor_id: "u-mai",
+        action: "submit",
+        comment: "Người viết đã bỏ qua 1 cảnh báo.",
+      }),
+      expect.objectContaining({
+        workspace_id: "ws-ecomdy",
+        content_item_id: ITEM_ID,
+        variant_id: VAR_ID,
+        actor_id: "u-mai",
+        action: "override_check",
+        comment: DEFAULT_DISMISS_REASON,
+      }),
+    ]);
+  });
+
+  it("chặn bypass D24: từ chối khi người viết cố bỏ qua cờ overridable=false", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-block",
+          variant_id: VAR_ID,
+          rule_id: "AI_UNSUPPORTED_CLAIM",
+          severity: "block",
+          evidence: "cam kết 100%",
+          explanation: "Nguồn không nói",
+          overridable: false,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          { variantId: VAR_ID, rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "cam kết 100%", explanation: "Nguồn không nói" },
+        ],
+      }),
+    ).rejects.toThrow(SubmitValidationError);
+
+    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+  });
+
+  it("từ chối khi còn cờ severity=block chưa được xử lý", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-block",
+          variant_id: VAR_ID,
+          rule_id: "CNT-01",
+          severity: "block",
+          evidence: "từ cấm",
+          explanation: "Vi phạm",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/cảnh báo chặn/);
+
+    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+  });
+
+  it("từ chối khi bài hoặc phiên bản không thuộc workspace", async () => {
+    const { db } = fakeSubmitDb({ item: null, variants: [], checks: [] });
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: "x", hashtags: [] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/Không tìm thấy bài viết/);
+  });
+
+  it("idempotent khi bấm gửi duyệt lần 2 với cùng nội dung và cùng cờ đã bỏ qua", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "pending_review" },
+      variants: [{ ...baseVariant, status: "pending_review" }],
+      checks: [
+        {
+          id: "chk-1",
+          variant_id: VAR_ID,
+          rule_id: "VOICE_TONE",
+          severity: "review",
+          evidence: "mở đầu",
+          explanation: "Hơi cứng",
+          overridable: true,
+          overridden_at: "2026-12-03T05:00:00.000Z",
+        },
+      ],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+      dismissedFlags: [
+        { variantId: VAR_ID, rule_id: "VOICE_TONE", evidence: "mở đầu", explanation: "Hơi cứng" },
+      ],
+    });
+
+    expect(res).toEqual({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: true,
+      updatedVariants: 0,
+      dismissedCount: 1,
+    });
+    expect(calls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
   });
 });
