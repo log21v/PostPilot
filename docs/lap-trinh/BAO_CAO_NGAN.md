@@ -189,3 +189,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: bổ sung kiểm tra seed C13 nhằm truy nguyên thiếu bản ghi IG, không sửa pipeline Thùy, không chạy Meta thật hay sửa dữ liệu chung.
 - Câu hỏi cho luồng Lập trình: Q-AG-24: Long xác nhận project Supabase chính thức và cho phép chạy `supabase/seed-c13.mjs` trên đó? Sau khi kiểm lại hash/bản ghi Facebook và snapshot duyệt, Long thực hiện E2E đăng IG theo quy trình G0.5.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 11:40 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
+
+## C13/G0.5 — Chạy seed bổ sung Instagram trên DB chính thức — 03/12/2026 11:47 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c13-seed-ig-verify` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Làm một phần — đã khôi phục phiên bản IG chờ duyệt, chưa duyệt/đăng thật.
+- File đã thêm/sửa/xóa: chỉ thêm mục này vào `docs/lap-trinh/BAO_CAO_NGAN.md`; không sửa code ở lượt chạy DB.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: lần code ngay trước đó đều xanh (48 file / 582 test, build 12/12 trang); lượt này chỉ chạy seed và truy vấn kiểm chứng read-only.
+- Cách tự kiểm theo cột "Xong khi": Long xác nhận `kyjiehjmhreykfkgdein` là DB chính thức và cho phép chạy `supabase/seed-c13.mjs`. Đọc bằng service-role key cục bộ (không ghi khóa): trước seed bài `05988da8-...` có Facebook `approved`, hash `f9e00a80...`, không có IG; sau seed Facebook vẫn `approved` và hash không đổi, Instagram `f7680940-...` được tạo `pending_review`, hash `52b3a352...`. Script thông báo hoàn tất. Chưa kiểm bài IG thật hoặc `publish_records` sau khi duyệt/đăng; người dùng tự thực hiện bước duyệt và đăng có kiểm soát, tránh đăng lại Facebook.
+- Lệch so với giấy 2.1: bổ sung chạy lại seed C13 để phục hồi dữ liệu demo cũ thiếu IG; không chạy migration, không gọi Meta.
+- Câu hỏi cho luồng Lập trình: Q-AG-24 phần project DB đã được Long xác nhận; còn cần Long/Ngân kiểm duyệt snapshot Instagram và E2E G0.5. Nếu giao diện không hiện Instagram sau khi tải lại, kiểm deployment/ảnh và trạng thái phiên đăng nhập trước khi bấm đăng.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 11:47 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
