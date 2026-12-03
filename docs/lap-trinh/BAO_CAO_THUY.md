@@ -669,7 +669,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
 ## B09 — Số token thật từng bước (gồm bước 4 trên Hydrogen) — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/b09-token` · PR: (điền sau khi mở)
+- Người giao: Thùy · Nhánh: `feat/b09-token` · PR: #40
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc B09: gửi Long số token thật)
 - Trạng thái: **Xong**. Số liệu để Long tính chi phí B09.
 - Cách đo: `scripts/do-token-b09.ts` (mới, chạy tay, không nằm trong `npm test`) chạy bước 1 → 4 **một lần** trên bài Smart+ đầy đủ (7.871 ký tự), cùng model và mức suy nghĩ như màn hình (`LOW`). Không ghi DB. Kho tri thức: bộ mẫu Ecomdy. Kênh Facebook + Instagram, chế độ Cập nhật.
