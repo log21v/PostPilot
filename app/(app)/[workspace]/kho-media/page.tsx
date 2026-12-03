@@ -11,8 +11,8 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
   const member = await requireWorkspace(slug);
   const db = createAdminClient();
   const { data: assets, error } = await db.from("assets")
-    .select("id,mime_type,created_at")
-    .eq("workspace_id", member.workspace_id).eq("kind", "original")
+    .select("id,mime_type,kind,created_at")
+    .eq("workspace_id", member.workspace_id)
     .order("created_at", { ascending: false }).limit(30);
   if (error) throw new Error("Không đọc được kho ảnh.");
   const pictures = await Promise.all((assets ?? []).map(async asset => {
@@ -30,13 +30,15 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
         <p className="mt-2 text-body text-muted-foreground">Ảnh gốc lưu riêng theo thương hiệu; chỉ thành viên mới xem được.</p>
       </header>
       <Card title="Tải ảnh lên"><ImageUpload slug={slug} /></Card>
-      <Card title="Ảnh gốc đã lưu">
+      <Card title="Ảnh đã lưu">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {pictures.filter(p => p !== null).map(p => (
             <div key={p.id} className="overflow-hidden rounded-control border border-border">
               <Image src={p.signedUrl} alt="Ảnh trong kho riêng" width={400} height={400}
                 unoptimized className="h-48 w-full object-cover" />
-              <p className="px-4 py-3 text-body text-muted-foreground">{p.mime_type.replace("image/", "").toUpperCase()} · Ảnh gốc</p>
+              <p className="px-4 py-3 text-body text-muted-foreground">
+                {p.mime_type.replace("image/", "").toUpperCase()} · {p.kind === "edited" ? "Bản 4:5" : "Ảnh gốc"}
+              </p>
             </div>
           ))}
           {pictures.every(p => p === null) && <p className="text-body text-muted-foreground">Chưa có ảnh nào.</p>}

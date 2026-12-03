@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Notice } from "@/components/ui";
+import type { CheckFlag } from "@/lib/checks/types";
 
 type ImageMime = "image/jpeg" | "image/png" | "image/webp";
 const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -31,7 +32,53 @@ export function ImageUpload({ slug }: { slug: string }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [success, setSuccess] = useState(false);
+  const [steps, setSteps] = useState<Record<string, boolean>>({});
+  const [flags, setFlags] = useState<CheckFlag[]>([]);
+  const [warning, setWarning] = useState<string | null>(null);
   const endpoint = `/${encodeURIComponent(slug)}/kho-media`;
+
+  async function process(assetId: string) {
+    const response = await fetch(`${endpoint}/process`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ assetId }),
+    });
+    if (!response.ok || !response.body) throw new Error("Không bắt đầu được xử lý ảnh.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = "";
+    let completed = false;
+    function handle(line: string) {
+      if (!line.trim()) return;
+      const event = JSON.parse(line) as {
+        step?: string; status: string; message?: string;
+        result?: { flags: CheckFlag[]; warning: string | null; padded: boolean };
+      };
+      if (event.step && event.status === "done") {
+        setSteps(previous => ({ ...previous, [event.step!]: true }));
+      } else if (event.status === "error") {
+        throw new Error(event.message ?? "Không xử lý được ảnh.");
+      } else if (event.status === "success" && event.result) {
+        completed = true;
+        setFlags(event.result.flags);
+        setWarning(event.result.warning);
+        setSuccess(true);
+        setMessage(event.result.padded
+          ? "Đã lưu bản 4:5; thêm viền để giữ trọn vùng quan trọng."
+          : "Đã lưu ảnh gốc và bản 4:5 vào kho riêng.");
+      }
+    }
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) handle(line);
+    }
+    if (pending.trim()) handle(pending);
+    if (!completed) throw new Error("Kết nối bị ngắt trước khi hoàn tất xử lý ảnh.");
+  }
 
   async function upload() {
     if (!file || !rights || !allowed.has(file.type) || file.size < 1 || file.size > MAX_BYTES) {
@@ -40,8 +87,12 @@ export function ImageUpload({ slug }: { slug: string }) {
       return;
     }
     setBusy(true);
+    setSteps({});
+    setFlags([]);
+    setWarning(null);
     setMessage("Đang tạo liên kết tải ảnh lên...");
     setSuccess(false);
+    let originalSaved = false;
     try {
       const ticket = await jsonPost(`${endpoint}/upload`, {
         fileName: file.name, mime: file.type as ImageMime, size: file.size, rightsConfirmed: true,
@@ -57,12 +108,14 @@ export function ImageUpload({ slug }: { slug: string }) {
       await jsonPost(`${endpoint}/complete`, {
         assetId: ticket.assetId, mime: file.type, hasIdentifiablePeople: people, rightsConfirmed: true,
       });
-      setSuccess(true);
-      setMessage("Đã lưu ảnh gốc vào kho riêng.");
+      originalSaved = true;
+      setMessage("Đang kiểm nội dung, giảm dung lượng và cắt ảnh...");
+      await process(ticket.assetId);
       setFile(null);
       router.refresh();
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Không tải được ảnh.");
+      const message = error instanceof Error ? error.message : "Không tải được ảnh.";
+      setMessage(originalSaved ? `${message} Ảnh gốc vẫn còn trong kho.` : message);
     } finally {
       setBusy(false);
     }
@@ -85,6 +138,17 @@ export function ImageUpload({ slug }: { slug: string }) {
         Ảnh có người có thể nhận diện (mặc định: có).
       </label>
       {message && <Notice tone={success ? "ok" : "action"} title={message} />}
+      <ol className="grid gap-2 sm:grid-cols-3" aria-label="Tiến độ xử lý ảnh">
+        {([["check", "Kiểm nội dung"], ["resize", "Giảm dung lượng"], ["crop", "Cắt tỷ lệ 4:5"]] as const)
+          .map(([step, label]) => <li key={step} className="rounded-control border border-border p-3 text-body">
+            {steps[step] ? "✓" : "…"} {label}
+          </li>)}
+      </ol>
+      {warning && <Notice tone="action" title={warning} />}
+      {flags.length > 0 && <div role="alert" className="text-body">
+        <p className="font-semibold">Cảnh báo khi kiểm ảnh:</p>
+        <ul>{flags.map(flag => <li key={flag.rule_id}>{flag.explanation}</li>)}</ul>
+      </div>}
       <Button type="button" disabled={busy || !file || !rights} onClick={upload}>
         {busy ? "Đang tải ảnh..." : "Tải ảnh vào kho"}
       </Button>
