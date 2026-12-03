@@ -668,6 +668,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Bước 4 lần 1 chỉ 1,6 giây cho 10 bản là nhanh bất thường so với lần 2; không thấy lỗi, có 9 cờ lưu DB. Chưa rõ nguyên nhân (không có log nội dung). Theo dõi ở lần chạy sau khi MT-P2 lên (bước 4 sang Hydrogen).
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
+feat/mt-p3a-analyze-image
 ## MT-P3a — AI đọc ảnh `analyzeImage` theo hợp đồng D51 — 03/12/2026 (giờ VN)
 - Người giao: Thùy · Nhánh: `feat/mt-p3a-analyze-image` · PR: #38
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc MT-P3a)
@@ -699,3 +700,13 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Trả 4 vùng, đều `must_keep`: 2 vùng chữ, 1 chủ thể (hình tròn), 1 logo. **Tọa độ khớp hình vẽ**, sai lệch < 0,01 (ví dụ hình tròn: thật x=0,525 w=0,367; AI x=0,525 w=0,368). Không cờ (đúng: ảnh không có vấn đề).
   - Token: vào 1.961, ra 181, suy nghĩ 652. Chi phí ước ($1,50 / $7,50 mỗi 1M, suy nghĩ tính như ra): **~0,009 USD**.
 - Chưa làm: thử với ảnh thật có học sinh (D36: chỉ bằng key trả phí trên Vercel, sau khi Ngân nối màn hình).
+
+## D50 — Lỗi 404 của Hydrogen cũng tự về Flash — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/d50-404-ve-flash` · PR: #37
+- Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc tiếp theo mục 2, D50)
+- Trạng thái: **Xong.**
+- Trước khi làm: kéo `main` e26a07a (đã có MT-P1 #36), `npm run check` xanh **581 test** trên máy Thùy.
+- Đã làm: `lib/pipeline/gemini.ts` `FALLBACK_STATUSES` = [404, 429, 503]. Model rà soát trả 404 (key mất quyền dùng model / tên model sai) thì chuyển ngay sang `gemini-3.8-flash`, đánh dấu `usedFallback`, `fallbackStatus: 404`. Flash cũng 404 thì báo lỗi như cũ (không thử lại thêm). Áp cho cả bước 4 và hàm đọc ảnh (dùng chung `callGeminiJsonWithFallback`).
+- Test: 404 → chuyển Flash (thêm vào vòng test 503/429); Flash cũng 404 → lỗi sau 2 lần gọi; 400 vẫn không chuyển.
+- `npm run check` xanh, `npm run build` xanh. Gọi Gemini thật: 0 lần.
+main
