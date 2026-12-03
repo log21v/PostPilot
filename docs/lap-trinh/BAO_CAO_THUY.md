@@ -667,3 +667,24 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Thời gian một lần gọi dao động mạnh (cùng loại bước: 5–28 giây ở bước 2; 1,6–56,5 giây ở bước 4). **Bước 3 lần 1 mất 55,5 giây và bước 4 lần 2 mất 56,5 giây: với mốc cũ 45 giây, cả hai đã bị ngắt.** Mốc 90 giây của T20 còn biên ~35 giây.
   - Bước 4 lần 1 chỉ 1,6 giây cho 10 bản là nhanh bất thường so với lần 2; không thấy lỗi, có 9 cờ lưu DB. Chưa rõ nguyên nhân (không có log nội dung). Theo dõi ở lần chạy sau khi MT-P2 lên (bước 4 sang Hydrogen).
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
+
+## RAG-SQL — Kho tri thức đọc từ DB thay bộ mẫu — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/rag-sql` · PR: (điền sau khi mở)
+- Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc RAG-SQL; thư mục `tao-noi-dung/` đã mở lại, sửa `actions.ts` có nhắn Long)
+- Trạng thái: **Xong phần code + đọc DB thật ở máy**, chờ Long gộp. Chưa chạy trên Vercel (chạy sau khi gộp).
+- Supabase (chỉ đọc, 03/12): Ngân đã seed C06: 7 tài liệu, 7 đoạn. Ecomdy demo: 1 giọng văn + 2 bài mẫu. Nắng Sân Trường: 1 giọng văn + 1 brief (hết hạn 21/12) + 2 bài mẫu.
+- Đã làm:
+  1. `lib/knowledge/fromDb.ts` (mới): `loadKnowledge(db, membership, { workspaceSlug, query })`.
+     - Đọc `knowledge_chunks` JOIN `knowledge_documents`, **lọc `workspace_id` của Membership ngay trong truy vấn** (RAG-01), tối đa 500 đoạn. Chạy sau khi đã kiểm Membership (D33).
+     - Lọc và xếp giữ nguyên luật cũ (`retrieveKnowledge`): chỉ `approved`, còn hiệu lực, tối đa 5 đoạn, bài mẫu theo điểm tương tác (D23) và chỉ làm mẫu giọng văn.
+     - Mốc hiệu lực trong DB là giờ UTC: đổi sang **ngày giờ Việt Nam** trước khi so (brief hết 21/12 16:59:59 UTC = 21/12 23:59:59 giờ VN).
+     - Xếp đoạn ở code, không dùng cột `tsv`: tsv cấu hình `simple` không khớp được "ky yeu" với "kỷ yếu", còn code bỏ dấu trước khi so. Kho mức 0 mỗi workspace chỉ vài chục đoạn nên đọc hết rồi xếp là đủ nhanh (~0,4–0,5 giây ở máy). Khi kho lớn thì lọc trước bằng tsv.
+     - Workspace chưa có đoạn nào, hoặc đọc DB lỗi → dùng bộ mẫu `DEMO_KNOWLEDGE`, đánh dấu `source: "demo"`. Workspace có tài liệu nhưng toàn bản nháp → vẫn là `"db"` với 0 đoạn (không lấy bộ mẫu thay).
+  2. `tao-noi-dung/actions.ts`: `knowledgeFor` gọi `loadKnowledge` (bước 3, bước 4, AI sửa bài dùng cùng kết quả). `knowledgeSource` nay là `"db"` hoặc `"demo"`.
+  3. Màn hình (`CreateContentFlow.tsx`, `DraftReport.tsx`, `DraftsReview.tsx`): chỉ ghi "dữ liệu mẫu" khi thật sự dùng bộ mẫu. Tên tài liệu đã tra vẫn hiện trong Báo cáo cách làm bài như cũ.
+- Test mock (+11, `lib/knowledge/fromDb.test.ts`): lọc đúng workspace trong truy vấn; có dữ liệu → `db` + tên tài liệu; bỏ nháp và hết hạn theo giờ VN; bài mẫu xếp theo điểm (số dạng chuỗi từ DB); bảng rỗng → `demo`; DB lỗi/ném lỗi/tạo client lỗi → `demo`; toàn bản nháp → `db` rỗng; đổi giờ UTC sang ngày VN; bỏ section trùng tên tài liệu. Test cũ của `actions` (Long viết) **không sửa**: trong test không có Supabase nên tự rơi về bộ mẫu, vẫn khớp.
+- `npm run check`: xanh (**592 test**). `npm run build`: xanh.
+- **Đọc DB thật ở máy (chỉ SELECT), 03/12:**
+  - Ecomdy, câu hỏi "TikTok Smart+ ra mắt tính năng mới": `db`, 0,5 giây. Lấy giọng văn + 2 bài mẫu (điểm 42 trước 1). Không có đoạn bằng chứng (kho Ecomdy chưa có brief/FAQ) → bước sau không lấy số liệu từ kho.
+  - Nắng Sân Trường, "Mở lịch kỷ yếu mùa 2027": `db`, 0,4 giây. Lấy brief "Giữ nắng sớm" + giọng văn + 2 bài mẫu (điểm 32 trước 6).
+- Gọi Gemini: 0 lần.

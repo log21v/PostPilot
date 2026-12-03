@@ -119,7 +119,7 @@ export interface DraftsReviewProps {
   /** MT-P1: dữ liệu cho Báo cáo cách làm bài dưới mỗi bản nháp. */
   facts?: readonly Fact[];
   knowledgeUsed?: readonly KnowledgeReference[];
-  knowledgeSource?: "demo";
+  knowledgeSource?: "db" | "demo";
   model?: string;
   reviewModel?: string;
   reviewUsedFallback?: boolean;
@@ -346,7 +346,7 @@ function DraftCard({
   segmentName?: string;
   facts: readonly Fact[];
   knowledgeUsed: readonly KnowledgeReference[];
-  knowledgeSource: "demo";
+  knowledgeSource: "db" | "demo";
   model: string;
   reviewModel: string;
   reviewUsedFallback: boolean;

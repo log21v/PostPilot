@@ -18,8 +18,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership } from "@/lib/types/db";
 import { saveChecks, saveDraftItem, saveSourceAndFacts } from "@/lib/pipeline/persist";
 import { reviewDraftsDetailed, type DraftReview } from "@/lib/checks/reviewDrafts";
-import { DEMO_KNOWLEDGE } from "@/lib/knowledge/demoChunks";
-import { retrieveKnowledge, type RetrievalResult } from "@/lib/knowledge/retrieve";
+import { loadKnowledge, type LoadedKnowledge } from "@/lib/knowledge/fromDb";
 import { assessSegments, SEGMENT_STATUSES, type AssessSegmentsResult } from "@/lib/pipeline/assessSegments";
 import {
   aiEditDraft,
@@ -344,13 +343,12 @@ const BAD_INPUT: StepError = {
   error: "Dữ liệu gửi lên không hợp lệ. Hãy tải lại trang và làm lại.",
 };
 
-/** Kho tri thức của workspace. Tạm dùng bộ mẫu trong bộ nhớ (C06 chưa có); cùng câu hỏi → cùng kết quả ở bước 3 và 4. */
-function knowledgeFor(workspace: string, sourceTitle: string): RetrievalResult {
-  return retrieveKnowledge(DEMO_KNOWLEDGE, {
-    workspaceId: workspace,
-    query: sourceTitle,
-    today: new Date().toISOString().slice(0, 10),
-  });
+/**
+ * RAG-SQL: kho tri thức của workspace đọc từ DB (C06), lọc theo workspace của Membership. Bảng rỗng/đọc lỗi thì
+ * dùng bộ mẫu, đánh dấu "demo". Cùng câu hỏi → cùng kết quả ở bước 3, 4 và AI sửa bài.
+ */
+function knowledgeFor(member: Membership, workspace: string, sourceTitle: string): Promise<LoadedKnowledge> {
+  return loadKnowledge(createAdminClient, member, { workspaceSlug: workspace, query: sourceTitle });
 }
 
 export type GenerateVariantsActionResult =
@@ -364,7 +362,7 @@ export type GenerateVariantsActionResult =
       /** MT-P1: metadata phục vụ Báo cáo cách làm bài và thanh tiến độ thật. */
       model: string;
       knowledgeUsed: KnowledgeReference[];
-      knowledgeSource: "demo";
+      knowledgeSource: "db" | "demo";
       timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
@@ -403,7 +401,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       error: "Chưa có kênh hay nhóm khách nào cần viết. Hãy chọn kênh đăng ở bước trước.",
     };
   }
-  const knowledge = knowledgeFor(workspace, source.title);
+  const { result: knowledge, source: knowledgeSource } = await knowledgeFor(member, workspace, source.title);
   try {
     const result = await generateVariants(
       {
@@ -443,7 +441,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       ...saved,
       model: configuredGeminiModel(),
       knowledgeUsed,
-      knowledgeSource: "demo",
+      knowledgeSource,
       timings: timer.timings,
     };
   } catch (err) {
@@ -482,7 +480,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         source,
         sourceText,
         facts,
-        chunks: knowledgeFor(workspace, source.title).chunks,
+        chunks: (await knowledgeFor(member, workspace, source.title)).result.chunks,
         variantFlags,
         ...(userEdited ? { userEdited: true } : {}),
       },
@@ -566,7 +564,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
 
-  const knowledge = source?.title ? knowledgeFor(workspace, source.title) : undefined;
+  const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {
     const result = await aiEditDraft(
       {
