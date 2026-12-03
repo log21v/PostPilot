@@ -667,3 +667,26 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Thời gian một lần gọi dao động mạnh (cùng loại bước: 5–28 giây ở bước 2; 1,6–56,5 giây ở bước 4). **Bước 3 lần 1 mất 55,5 giây và bước 4 lần 2 mất 56,5 giây: với mốc cũ 45 giây, cả hai đã bị ngắt.** Mốc 90 giây của T20 còn biên ~35 giây.
   - Bước 4 lần 1 chỉ 1,6 giây cho 10 bản là nhanh bất thường so với lần 2; không thấy lỗi, có 9 cờ lưu DB. Chưa rõ nguyên nhân (không có log nội dung). Theo dõi ở lần chạy sau khi MT-P2 lên (bước 4 sang Hydrogen).
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
+
+## B09 — Số token thật từng bước (gồm bước 4 trên Hydrogen) — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/b09-token` · PR: (điền sau khi mở)
+- Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc B09: gửi Long số token thật)
+- Trạng thái: **Xong**. Số liệu để Long tính chi phí B09.
+- Cách đo: `scripts/do-token-b09.ts` (mới, chạy tay, không nằm trong `npm test`) chạy bước 1 → 4 **một lần** trên bài Smart+ đầy đủ (7.871 ký tự), cùng model và mức suy nghĩ như màn hình (`LOW`). Không ghi DB. Kho tri thức: bộ mẫu Ecomdy. Kênh Facebook + Instagram, chế độ Cập nhật.
+- Kết quả (máy, key trong `.env.local`, 03/12 sáng):
+
+  | Bước | Model | Thời gian | Token vào | Token ra | Token suy nghĩ | Tổng | Chi phí ước (USD) | Ghi chú |
+  |---|---|---|---|---|---|---|---|---|
+  | 1 Trích dữ kiện | gemini-3.8-flash | 20,9 giây | 2.409 | 3.153 | 0 | 5.562 | 0,0136 | 19 dữ kiện |
+  | 2 Chấm nhóm khách | gemini-3.8-flash | 7,1 giây | 1.979 | 506 | 0 | 2.485 | 0,0034 | 5 nhóm |
+  | 3 Viết bài | gemini-3.8-flash | 30,8 giây | 4.394 | 3.862 | 0 | 8.256 | 0,0178 | 10 bản nháp |
+  | 4 Kiểm bài | **gemini-4-hydrogen** | 8,0 giây | 4.645 | 22 | 1.448 | 6.115 | 0,0180 | 10 cờ, không dự phòng |
+  | **Cộng 1 lượt bước 1–4** | | 66,8 giây | 13.427 | 7.543 | 1.448 | 22.418 | **~0,053** | |
+
+  Thêm, đo ở MT-P3a: đọc 1 ảnh (Hydrogen) vào 1.961, ra 181, suy nghĩ 652 → ~0,009 USD/ảnh.
+- Giá dùng để ước: Flash $0,75 vào / $3,75 ra mỗi 1M token; Hydrogen $1,50 / $7,50. Token suy nghĩ tính như token ra. Long đối chiếu bảng giá chính thức.
+- Nhận xét:
+  - Flash ở `LOW` không có token suy nghĩ; Hydrogen ở `LOW` vẫn suy nghĩ (~1.400 token), chiếm phần lớn chi phí bước 4.
+  - Bước 4 Hydrogen trả rất ít token ra (22): Gemini không thêm cảnh báo nào cho 10 bản, 10 cờ đều do code bắt. Bước 4 đắt ngang bước 3 dù ra ít, vì token vào gấp đôi giá Flash và có suy nghĩ.
+  - Ước cho 1 bài có 1 ảnh: ~0,06 USD. Mỗi lần "Kiểm tra lại" sau khi sửa thêm ~0,02 USD; mỗi lần AI sửa bài chưa đo (Flash, nhỏ hơn bước 3).
+- Gọi Gemini thật: 4 lần (Flash 3, Hydrogen 1), ~0,053 USD.
