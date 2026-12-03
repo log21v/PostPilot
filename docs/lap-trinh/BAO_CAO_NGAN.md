@@ -201,3 +201,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: nhánh upload cũ chưa đẩy và xuất phát từ main cũ; tách nhánh mới từ main đã gộp C13 gửi duyệt thật, giữ nguyên các thay đổi khác. Chưa mở được PR tự động vì thiếu `gh`.
 - Câu hỏi cho luồng Lập trình: Q-AG-25: rules còn yêu cầu nút cao ≥52px, giấy 2.1 đổi quy ước khoảng 37px; lượt upload giữ mức tối thiểu 52px theo rules, chờ Long đồng bộ quy tắc trước khi đổi token giao diện.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 15:44 (giờ VN), nhánh `feat/mt-p3-upload-main`; không push `main`.
+
+## MT-P3 phần 2 — Cắt ảnh 4:5 theo vùng cần giữ — 03/12/2026 16:32 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-crop-4x5` từ `origin/main` `35e576c` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong hàm crop và test JSON/vùng giả; chưa nối vào màn upload, AI hay DB, chưa thử Vercel.
+- File đã thêm/sửa/xóa: `lib/image/crop4x5.ts`, `lib/image/crop4x5.test.ts`, thêm mục báo cáo này. Không sửa `lib/types/image.ts` của Thùy/Ngân.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không; hàm mới `cropImage4x5(image, regions)` nhận `ImageRegion[]` đã chốt D51, trả JPEG 1080×1350 và cờ `padded`.
+- Kết quả `npm run check` và `npm run build`: xanh; typecheck/lint đạt, 54 file / 650 test qua, Turbopack build 13/13 trang. Lượt test đầu có 1 assertion màu sai ở ảnh mẫu, đã sửa và chạy lại toàn bộ xanh.
+- Cách tự kiểm theo cột "Xong khi": test ảnh JPEG/PNG giả không người: rỗng thì cắt giữa; vùng `must_keep` sát mép được giữ; nhiều vùng cách xa không vừa thì `contain` thêm viền trắng, không cắt vùng; vùng đúng biên được giữ; vùng sai bị chặn. Đọc ảnh xoay theo EXIF trước khi quy đổi tọa độ chuẩn hóa. Đầu ra JPEG sRGB đúng 4:5, rộng 1080 px (trong 320–1440), ≤8 MB; nếu không thể nén đạt thì báo lỗi thay vì trả ảnh sai. Ảnh gốc không bị thay đổi. Chưa kiểm Gemini thật hoặc ảnh trên Vercel.
+- Lệch so với giấy 2.1: giữ bước xử lý thuần, không tự nối vào pipeline của Thùy hoặc màn tạo bài của Long; chưa làm tiến độ 3 bước.
+- Câu hỏi cho luồng Lập trình: không; cần Long kiểm nối xử lý ảnh và Vercel ở lượt tiếp theo.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 16:32 (giờ VN), nhánh `feat/mt-p3-crop-4x5`; không push `main`.
