@@ -667,3 +667,25 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
   - Thời gian một lần gọi dao động mạnh (cùng loại bước: 5–28 giây ở bước 2; 1,6–56,5 giây ở bước 4). **Bước 3 lần 1 mất 55,5 giây và bước 4 lần 2 mất 56,5 giây: với mốc cũ 45 giây, cả hai đã bị ngắt.** Mốc 90 giây của T20 còn biên ~35 giây.
   - Bước 4 lần 1 chỉ 1,6 giây cho 10 bản là nhanh bất thường so với lần 2; không thấy lỗi, có 9 cờ lưu DB. Chưa rõ nguyên nhân (không có log nội dung). Theo dõi ở lần chạy sau khi MT-P2 lên (bước 4 sang Hydrogen).
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
+
+## Test luật mới của Long (opening, layout, so khớp có dấu) — 03/12/2026 (giờ VN)
+- Người giao: Thùy · Nhánh: `feat/test-luat-moi` · PR: (điền sau khi mở)
+- Theo GIAO_VIEC_THUY phiên bản: 2.7 (thêm test nếu thiếu, báo luật nào bắt nhầm)
+- Trạng thái: **Xong test + báo cáo**. **Không sửa luật** (code của Long), chờ Long quyết.
+- Đã có test của Long cho cả 3 file. Thêm `lib/checks/rules-b1.extra.test.ts` (+15) cho phần biên, chỉ ghi hành vi đúng hiện có:
+  - Mở đầu: không nhầm "Chào đón", "Chào mừng", "Hiện"; bỏ dòng chỉ có emoji; cụm ở câu 3 không tính; nhiều cụm gộp 1 cờ.
+  - Bố cục: emoji tính 1 ký tự (400 không báo, 401 báo); CRLF vẫn tách đoạn; nhiều đoạn dài ra 1 cờ; "nguồn hàng:" không phải dòng nguồn; 2 cờ cùng lúc đều mức Thông tin.
+  - So khớp có dấu: "đám bão" không khớp "đảm bảo"; chữ NFD vẫn khớp; bài toàn không dấu mới so bỏ dấu; "100%" không khớp trong "1100%"; không phân biệt hoa thường kể cả Đ; cụm có "+" và khoảng trắng thừa.
+- **Luật bắt nhầm (đã thử, cần Long quyết):**
+
+  | Luật | Ví dụ bài | Bị báo | Vì sao nhầm | Đề xuất |
+  |---|---|---|---|---|
+  | Mở đầu kiểu trò chuyện | "Tụi mình sẽ giữ nắng sớm cho lớp bạn 🌞" | "mình sẽ" | Hồ sơ NST quy định xưng "tụi mình": **gần như bài NST nào mở bằng "tụi mình sẽ…" cũng bị báo**. Tương tự "Shop mình sẽ được hoàn 60%…" | Chỉ bắt "mình sẽ"/"mình xin" khi đứng đầu câu (không có chữ trước), hoặc bỏ 2 cụm này |
+  | Mở đầu kiểu trò chuyện | "Theo yêu cầu mới của TikTok, shop phải xác minh tài khoản." | "theo yêu cầu" | Câu tin chính sách, rất hay gặp ở chế độ Cập nhật của Ecomdy | Chỉ bắt "theo yêu cầu của bạn" / "như bạn yêu cầu" |
+  | Mở đầu kiểu trò chuyện | "Hello Kitty x TikTok Shop: …" | "Hello" | Tên thương hiệu | Nhẹ, mức Cần duyệt nên người dùng bỏ qua được; có thể chỉ bắt "hello" khi sau là dấu phẩy/chấm than |
+  | Đoạn quá dài | Bài IG có 30 hashtag trên một dòng (~500 ký tự) | Đoạn quá dài | Dòng hashtag không phải đoạn văn | Bỏ qua dòng chỉ gồm hashtag (và dòng chỉ là link) |
+  | Nguồn ở dòng riêng | "Đa dạng nguồn: khách mới từ Live." | Nên để nguồn ở dòng riêng | "nguồn:" không phải dòng ghi nguồn | Hiếm; chỉ bắt "Nguồn:" viết hoa chữ N hoặc theo sau là tên + ngày |
+
+  Ca "Dưới đây là 3 cách dọn nhanh" bị báo "Dưới đây là": vừa là câu dẫn meta vừa là móc kiểu liệt kê, Thùy để nguyên.
+- **Bỏ sót:** `opening.ts` và `layout.ts` không chuẩn hóa NFC như `text.ts`. Bài dán từ máy Mac (chữ NFD) mở bằng "Chào bạn" hoặc có "Nguồn:" dính câu thì **không bị báo**. Đề xuất: thêm `.normalize("NFC")` ở đầu hai hàm.
+- `npm run check`: xanh. Gọi Gemini: 0 lần.
