@@ -926,7 +926,7 @@ feat/mt-p3a-analyze-image
   - Test +4. `npm run check` xanh (804 test), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp #52.
 
 ## D59 + đối chiếu 5 tài liệu chính sách — 04/12/2026 (giờ VN)
-- Người giao: Long (tin nhắn 04/12, sau khi gộp #52 và đẩy 5 file `docs/chinh-sach/`). Nhánh: `feat/d59-doi-chieu-chinh-sach` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code và đối chiếu**, chờ Long gộp. Chạy lại trên Vercel sau khi gộp.
+- Người giao: Long (tin nhắn 04/12, sau khi gộp #52 và đẩy 5 file `docs/chinh-sach/`). Nhánh: `feat/d59-doi-chieu-chinh-sach` · PR: #53 · Trạng thái: **Xong phần code và đối chiếu**, chờ Long gộp. Chạy lại trên Vercel sau khi gộp.
 - **Đối chiếu (giấy 2.12 mục 8, hạn trước 05/12):** bảng đầy đủ ở `docs/lap-trinh/DOI_CHIEU_CHINH_SACH_THUY.md`. Tóm tắt:
   - Tên mục ghi trong thẻ cảnh báo: 21/22 khớp. Sai 1 (`fbCircumvention`); **đã sửa nhãn**, không đổi luật.
   - Từ trong code đều có trong tài liệu; danh sách email spam khớp 22/22.
