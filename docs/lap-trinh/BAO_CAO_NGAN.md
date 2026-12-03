@@ -225,3 +225,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: chưa truyền cờ ảnh sang `imageFlags` ở bước kiểm bài vì thuộc pipeline Thùy; hiện chỉ hiển thị ở Kho ảnh. Không gửi ảnh có người lên Gemini cho đến khi Long xác nhận key trả phí Vercel; bản crop lúc chưa kiểm **không được tự dùng để đăng**.
 - Câu hỏi cho luồng Lập trình: Q-AG-27: Long/Thùy chốt điểm nối cờ ảnh vào bước kiểm của bài và xác nhận key trả phí trên Vercel trước khi dùng ảnh học sinh; Long kiểm Vercel bằng ảnh không người đã soát. Không tự sửa thư mục Thùy.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 16:51 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## MT-P3 — Đối chiếu ảnh thử local trong DB — 03/12/2026 17:14 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Làm một phần — local đã lưu ảnh gốc và ảnh 4:5; Vercel và Gemini chưa xác minh.
+- File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại (chỉ xem ảnh và SELECT); code trước đó đạt 654/654 test, build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": ảnh chụp Long gửi cho thấy Kho ảnh có JPEG “Ảnh gốc” và “Bản 4:5”. SELECT read-only trên DB chính thức `kyjiehjmhreykfkgdein` cho thấy ảnh gốc mới 736×414, 18.977 bytes, tạo 17:13:10 VN; ảnh đã xử lý `kind=edited`, JPEG 1080×1350, 70.850 bytes (<8 MB), tạo 17:13:25 VN, `original_asset_id` trỏ đúng ảnh gốc còn tồn tại. Không upload lại và không gọi Gemini trong lượt đối chiếu. Chưa có ảnh ba mốc tiến độ/cờ cảnh báo, log số lần gọi Gemini, hoặc test trên Vercel.
+- Lệch so với giấy 2.1: chưa đủ “Xong khi” Vercel và chi phí AI; ảnh test local chưa chứng minh Gemini có chạy/đã trả cờ.
+- Câu hỏi cho luồng Lập trình: Q-AG-28: Long cung cấp ảnh chụp ba trạng thái tiến độ và cảnh báo sau xử lý (nếu có), xác nhận ảnh thử không có người và key Gemini phù hợp; sau đó kiểm Vercel bằng ảnh đã soát.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:14 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
