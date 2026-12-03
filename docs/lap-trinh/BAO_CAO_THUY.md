@@ -876,7 +876,7 @@ feat/mt-p3a-analyze-image
 - Test +4. `npm run check` xanh (770 test trên nhánh này), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp.
 
 ## D58 (giấy 2.12) — 10 luật bỏ qua được, lời giải thích uyển ngữ, NST Chiến dịch bỏ bước nhóm khách — 04/12/2026 (giờ VN)
-- Người giao: Long (giấy 2.12, D58 chốt 04/12 01:57, trả lời Q-AG-29/30/31/32). Nhánh: `feat/d58-luat-bo-qua` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp.
+- Người giao: Long (giấy 2.12, D58 chốt 04/12 01:57, trả lời Q-AG-29/30/31/32). Nhánh: `feat/d58-luat-bo-qua` · PR: #52 · Trạng thái: **Xong phần code**, chờ Long gộp.
 - **Mục 1, 10 luật đổi sang bỏ qua được, giữ mức Chặn:**
   - `lib/checks/draftChecks.ts`: `RAG_UNKNOWN_FACT_ID`, `RAG_UNKNOWN_CHUNK_ID`, `RAG_SAMPLE_AS_EVIDENCE`, `SOURCE_DATE_MISSING`, `NUMBER_NOT_IN_SOURCES` (cả 2 chỗ tạo cờ), `VAR_NOT_IN_MATRIX`.
   - `lib/checks/reviewDrafts.ts`: `AI_UNSUPPORTED_CLAIM`, `AI_OVERGENERALIZATION`.
