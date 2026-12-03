@@ -861,5 +861,16 @@ feat/mt-p3a-analyze-image
 - Lưu ý: ô nhập đã có sẵn chữ trước khi Claude gõ, nên chữ Claude gõ chen vào giữa. Nội dung vẫn cùng chủ đề kỷ yếu NST.
 - Phát hiện thêm (chưa sửa, cần Long/Ngân xem):
   1. **Workspace NST chưa có nhóm khách trong database**: `audience_segments` chỉ có S1–S5 của Ecomdy. Bước 2 của NST dùng 5 nhóm của Ecomdy (người bán TikTok Shop, nhà phát hành game…), nên ra "5 chưa rõ". Cần Ngân seed nhóm khách cho NST, hoặc Long quyết NST bỏ bước nhóm khách.
-  2. Bài Facebook có dòng "Nguồn: nguồn chính thức, 08/12/2026." Bài viết từ mô tả, không có nguồn bài gốc; tên nguồn chung chung và ngày là ngày bắt đầu ưu đãi. Thùy sẽ xem lại chỉ dẫn bước 3 cho bài viết từ mô tả.
-  3. Trên màn Tạo nội dung, 2 dòng chữ lúc bước tra kho đang chờ hoặc đang chạy vẫn ghi "(dữ liệu mẫu)" dù đã đọc database; dòng kết quả thì đúng. Thùy đề xuất sửa.
+  2. Bài Facebook có dòng "Nguồn: nguồn chính thức, 08/12/2026." Bài viết từ mô tả, không có nguồn bài gốc; tên nguồn chung chung và ngày là ngày bắt đầu ưu đãi. **Đã sửa ở PR #50.**
+  3. Trên màn Tạo nội dung, 2 dòng chữ lúc bước tra kho đang chờ hoặc đang chạy vẫn ghi "(dữ liệu mẫu)" dù đã đọc database; dòng kết quả thì đúng. **Đã sửa ở PR #50.**
+
+## Sửa dòng "Nguồn" giả và chữ "dữ liệu mẫu" sai — 04/12/2026 (giờ VN)
+- Nhánh: `feat/sua-nguon-va-chu-mau` · PR: #50 · Trạng thái: **Xong**, chờ Long gộp.
+- Nguyên nhân dòng "Nguồn: nguồn chính thức, 08/12/2026.":
+  - Bài dán không có nơi đăng hay link, nhưng `sourceLine` tự điền "nguồn chính thức".
+  - Ngày lấy từ ngày đầu tiên tìm thấy trong bài (ngày bắt đầu ưu đãi).
+  - Bước 3 bắt Gemini ghi đúng dòng này, và luật `SOURCE_DATE_MISSING` chặn nếu thiếu.
+- Đã sửa (`lib/pipeline/generateVariants.ts`): thêm `hasCitableSource` (cần nơi đăng hoặc link). Không có thì prompt bỏ khối nguồn, dặn không ghi "Nguồn:", và không gắn cờ thiếu nguồn. Bài đọc từ link giữ luật cũ.
+- **Q-AG-32:** người dùng dán nguyên văn thông báo chính thức mà không kèm link thì bài sẽ không có dòng nguồn. Long muốn khác (ví dụ hỏi nơi đăng) thì Thùy sửa tiếp.
+- `CreateContentFlow.tsx`: bỏ "(dữ liệu mẫu)" ở 2 dòng chữ lúc bước tra kho đang chờ hoặc đang chạy. Dòng kết quả cuối vẫn ghi đúng khi là dữ liệu mẫu.
+- Test +4. `npm run check` xanh (770 test trên nhánh này), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp.
