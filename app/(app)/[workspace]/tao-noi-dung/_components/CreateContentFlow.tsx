@@ -420,7 +420,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     savedVariantIds.current = null;
 
     setIsWriting(true);
-    setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức (dữ liệu mẫu)…" });
+    setStage("retrieve_rag", { status: "running", summary: "Đang tra kho tri thức…" });
     setStage("write_captions", { status: "running", summary: "Đang viết bản nháp theo các kênh đã chọn…" });
     setStage("optimize_brand", { status: "pending", summary: "" });
     setStage("check_platform", { status: "pending", summary: "" });
@@ -678,7 +678,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       setIsAssessing(true);
       setStage("retrieve_rag", {
         status: "pending",
-        summary: "Sẽ chạy cùng bước viết bài (dữ liệu mẫu).",
+        summary: "Sẽ chạy cùng bước viết bài.",
       });
       setStage("assess_segments", {
         status: "running",
