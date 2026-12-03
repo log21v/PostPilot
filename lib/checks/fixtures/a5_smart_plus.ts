@@ -52,16 +52,16 @@ export const A5_CASES: A5Case[] = [
     expect: { rule_id: "AI_SOURCE_INCONSISTENCY", severity: "review" },
   },
   {
-    id: "A5-4 Instagram v1: 32 hashtag",
+    id: "A5-4 Instagram v1: 6 hashtag (> 5)",
     draft: {
       ref: "A5-4",
       channel: "instagram",
       segment_id: null,
       text: `TikTok ra mắt Smart+. ${LINE}`,
-      hashtags: Array.from({ length: 32 }, (_, i) => `#tag${i + 1}`),
+      hashtags: Array.from({ length: 6 }, (_, i) => `#tag${i + 1}`),
     },
     ai: [],
-    expect: { rule_id: "IG_HASHTAG_COUNT", severity: "block" },
+    expect: { rule_id: "IG_HASHTAG_COUNT", severity: "review" },
   },
   {
     id: "A5-5 Instagram: ảnh 1080×1920 PNG",

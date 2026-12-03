@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { Badge, Button, PlatformIcon, type SystemStatus } from "@/components/ui";
 import type { Review } from "@/lib/approval/read";
+import { isSelfResponsibilityReason } from "@/lib/checks/circumvention";
 
 const CHANNEL_ORDER = ["facebook", "instagram", "email", "message"] as const;
 
@@ -324,31 +325,48 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 <span className="text-caption font-medium underline underline-offset-2">Xem chi tiết</span>
               </summary>
               <ul className="mt-2 flex flex-col gap-1.5 border-t border-state-waiting-border/60 pt-2">
-                {review.dismissedChecks.map((check) => (
-                  <li
-                    key={check.id}
-                    className="rounded-control border border-border bg-surface px-2.5 py-2 text-foreground"
-                  >
-                    <div className="flex flex-wrap items-center gap-1.5 text-caption">
-                      <span className="font-semibold text-state-waiting">
-                        {severityLabels[check.severity] ?? "Cảnh báo"}
-                      </span>
-                      {check.channel && <span className="text-muted-foreground">· {label(check.channel)}</span>}
-                      <span className="text-muted-foreground">
-                        · {check.actor} bỏ qua lúc {check.time}
-                      </span>
-                    </div>
-                    {check.explanation && <p className="mt-0.5 text-caption text-foreground">{check.explanation}</p>}
-                    {check.evidence && (
-                      <p className="mt-1 rounded bg-background px-2 py-1 text-caption text-muted-foreground">
-                        &ldquo;{check.evidence}&rdquo;
-                      </p>
-                    )}
-                    {check.reason && (
-                      <p className="mt-1 text-caption text-muted-foreground">Ghi chú: {check.reason}</p>
-                    )}
-                  </li>
-                ))}
+                {review.dismissedChecks.map((check) => {
+                  const isSelfResponsibility = isSelfResponsibilityReason(check.reason);
+                  return (
+                    <li
+                      key={check.id}
+                      className={
+                        isSelfResponsibility
+                          ? "rounded-control border border-state-action-border border-l-4 bg-state-action-bg/35 px-2.5 py-2 text-foreground"
+                          : "rounded-control border border-border bg-surface px-2.5 py-2 text-foreground"
+                      }
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5 text-caption">
+                        <span className="font-semibold text-state-waiting">
+                          {severityLabels[check.severity] ?? "Cảnh báo"}
+                        </span>
+                        {check.channel && <span className="text-muted-foreground">· {label(check.channel)}</span>}
+                        <span className="text-muted-foreground">
+                          · {check.actor} bỏ qua lúc {check.time}
+                        </span>
+                      </div>
+                      {isSelfResponsibility && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption">
+                          <span className="inline-flex items-center rounded-full border border-state-action-border bg-state-action-bg px-2 py-0.5 font-semibold text-state-action">
+                            Người viết đã xác nhận tự chịu trách nhiệm
+                          </span>
+                          <span className="tabular-nums text-muted-foreground">
+                            {check.actor} · {check.time}
+                          </span>
+                        </div>
+                      )}
+                      {check.explanation && <p className="mt-0.5 text-caption text-foreground">{check.explanation}</p>}
+                      {check.evidence && (
+                        <p className="mt-1 rounded bg-background px-2 py-1 text-caption text-muted-foreground">
+                          &ldquo;{check.evidence}&rdquo;
+                        </p>
+                      )}
+                      {check.reason && !isSelfResponsibility && (
+                        <p className="mt-1 text-caption text-muted-foreground">Ghi chú: {check.reason}</p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </details>
           )}

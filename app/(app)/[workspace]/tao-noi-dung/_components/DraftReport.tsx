@@ -6,6 +6,7 @@ import type { CheckFlag } from "@/lib/checks/types";
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
 import type { KnowledgeReference } from "../actions";
+import type { FlagQueueStatus } from "./aiFixQueue";
 import { buildDraftReportLines } from "./draftSummary";
 import { FlagCard } from "./FlagCard";
 import { sortFlagsBySeverity } from "./flagHighlightLogic";
@@ -25,6 +26,7 @@ export interface DraftReportProps {
   onAcceptFlag?: (flag: CheckFlag) => void;
   onDismissFlag?: (flag: CheckFlag) => void;
   flagActionBusy?: boolean;
+  getFlagQueueStatus?: (flag: CheckFlag) => FlagQueueStatus | null;
   dismissedCount?: number;
   onRestoreDismissed?: () => void;
 }
@@ -49,6 +51,7 @@ export function DraftReport({
   onAcceptFlag,
   onDismissFlag,
   flagActionBusy = false,
+  getFlagQueueStatus,
   dismissedCount = 0,
   onRestoreDismissed,
 }: DraftReportProps) {
@@ -102,6 +105,7 @@ export function DraftReport({
                       onAcceptFix={onAcceptFlag ? () => onAcceptFlag(flag) : undefined}
                       onDismiss={onDismissFlag ? () => onDismissFlag(flag) : undefined}
                       actionBusy={flagActionBusy}
+                      queueStatus={getFlagQueueStatus ? getFlagQueueStatus(flag) : null}
                     />
                   </li>
                 ))}

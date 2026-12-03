@@ -7,6 +7,7 @@ import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
 import { extractFootnotes, type SourceFootnote } from "@/lib/sources/footnotes";
 import { normalizeDate } from "@/lib/sources/html";
+import { parseUserInput, type ParsedInputKind } from "@/lib/sources/parseInput";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { StepError } from "@/lib/pipeline/errors";
@@ -14,13 +15,13 @@ import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/ti
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
-import type { Fact, FactFlag } from "@/lib/pipeline/extractFacts";
+import type { Fact, FactFlag, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
 import {
   aiEditDraftAction,
   assessSegmentsAction,
   extractFactsAction,
-  fetchSourceAction,
+  fetchSourcesAction,
   generateVariantsAction,
   reviewDraftsAction,
   submitForApprovalAction,
@@ -55,6 +56,7 @@ import {
   markFlagResolved,
   restoreDismissedFlags,
   type DraftFlagState,
+  type MarkFlagDismissedOptions,
 } from "./flagActionsLogic";
 import { PipelineProgress } from "./PipelineProgress";
 import { PipelineWaiting } from "./PipelineWaiting";
@@ -87,13 +89,17 @@ interface SourceDraft {
   publisher: string;
   published_date: string;
   url: string;
+  source_urls?: string[];
   text: string;
   looks_like_article?: boolean;
   footnotes?: SourceFootnote[];
 }
 
-function looksLikeUrl(value: string): boolean {
-  return /^https?:\/\/\S+$/i.test(value.trim());
+function getInputUnderstandingLabel(kind: ParsedInputKind | null, inputMode: InputMode): string {
+  if (inputMode === "idea") return "Viết từ ý tưởng của bạn";
+  if (kind === "links_with_brief") return "Đọc từ link, theo yêu cầu của bạn";
+  if (kind === "links_only") return "Đọc từ link";
+  return "Đọc từ nội dung bạn dán";
 }
 
 function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft {
@@ -102,6 +108,7 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
     title: base?.title ?? "",
     publisher: base?.publisher ?? "",
     url: base?.url ?? "",
+    source_urls: base?.source_urls,
     published_date: base?.published_date || normalizeDate(cleaned.slice(0, 600)),
     text: cleaned,
     footnotes: extractFootnotes(text.trim()),
@@ -164,10 +171,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
   const [showSummaryDrawer, setShowSummaryDrawer] = useState<boolean>(false);
 
-  // Dữ liệu nguồn + fallback khi tải link lỗi.
+  // Dữ liệu nguồn + fallback khi tải link lỗi + phân tích ô nhập như prompt cho AI agent.
   const [source, setSource] = useState<SourceDraft | null>(null);
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
+  const [inputKind, setInputKind] = useState<ParsedInputKind | null>(null);
+  const [inputMode, setInputMode] = useState<InputMode>("source_text");
+  const [userBrief, setUserBrief] = useState<string>("");
+  const [failedUrls, setFailedUrls] = useState<string[]>([]);
 
   // Bước 1: dữ kiện + phương án chủ đề AI gợi ý (mỗi phương án mang kèm mode).
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
@@ -255,6 +266,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   function resetAllResults() {
     setSource(null);
     setFetchError("");
+    setInputKind(null);
+    setInputMode("source_text");
+    setUserBrief("");
+    setFailedUrls([]);
     setFacts(null);
     setFactFlags([]);
     setSelectedFacts(new Set());
@@ -316,6 +331,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     flags: VariantFlag[],
     variantIds: string[] | null,
     pipelineMode: SuggestedMode,
+    currentInputMode: InputMode = inputMode,
+    currentUserBrief: string = userBrief,
   ) {
     setReviewError(null);
     setReviewModel("");
@@ -337,6 +354,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       sourceText: src.text,
       variants: list,
       variantFlags: flags,
+      inputMode: currentInputMode,
+      userBrief: currentUserBrief || undefined,
       ...(variantIds ? { variantIds } : {}),
     });
 
@@ -421,8 +440,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         url: src.url,
       },
       sourceText: src.text,
+      sourceUrls: src.source_urls,
       expertNote: noteText,
       topic: topicText || undefined,
+      userBrief: userBrief || undefined,
+      inputMode,
       sourceId: srcId,
     });
 
@@ -467,10 +489,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     await runReviewStep(run, src, chosen, writeRes.variants, writeRes.flags, writeRes.variantIds, pipelineMode);
   }
 
-  async function executeFromSource(run: number, resolvedSource: SourceDraft) {
+  async function executeFromSource(
+    run: number,
+    resolvedSource: SourceDraft,
+    opts: { userBrief?: string; hasExternalSource?: boolean } = {},
+  ) {
     setSource(resolvedSource);
 
-    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề và chế độ của từng phương án.
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề, chế độ và phân loại input_mode.
     setIsExtracting(true);
     setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
 
@@ -479,6 +505,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       text: resolvedSource.text,
       url: resolvedSource.url,
       footnotes: resolvedSource.footnotes ?? [],
+      userBrief: opts.userBrief || undefined,
+      hasExternalSource: Boolean(opts.hasExternalSource),
     });
 
     if (run !== pipelineRun.current) return;
@@ -498,7 +526,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       publisher: resolvedSource.publisher || extractRes.source.publisher,
       published_date: resolvedSource.published_date || extractRes.source.published_date,
     };
+    const resolvedInputMode: InputMode = extractRes.inputMode;
     setSource(updatedSource);
+    setInputMode(resolvedInputMode);
+    if (resolvedInputMode === "idea" && !opts.userBrief) {
+      setUserBrief(resolvedSource.text);
+    }
     setFacts(extractRes.facts);
     setFactFlags(extractRes.flags);
     const allFactIds = new Set(extractRes.facts.map((f) => f.id));
@@ -521,15 +554,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       summary:
         extractRes.facts.length > 0
           ? `Đã rút ${extractRes.facts.length} ý chính kèm câu trích gốc.`
-          : "Không rút được ý chính nào từ nội dung nguồn.",
+          : resolvedInputMode === "idea"
+            ? "Đã ghi nhận ý tưởng của bạn để chọn hướng viết."
+            : "Chưa rút được ý chính nào từ nội dung nguồn.",
     });
 
-    if (extractRes.facts.length === 0) {
+    if (extractRes.facts.length === 0 && resolvedInputMode !== "idea") {
       setQuickCheckState("paused");
       setPausePoint("topic_facts");
-      setQuickCheckNote("Không rút được ý chính nào từ bài gốc. Hãy kiểm tra lại nguồn hoặc tự soạn tay.");
+      setQuickCheckNote("Chưa rút được ý chính nào. Hãy thêm link bài viết hoặc mô tả chi tiết hơn.");
       setShowSummaryDrawer(true);
-      setStage("assess_segments", { status: "paused", summary: "Chờ có ít nhất 1 ý chính để phân nhóm khách." });
+      setStage("assess_segments", { status: "paused", summary: "Chờ thêm nguồn hoặc mô tả chi tiết hơn." });
       return;
     }
 
@@ -543,37 +578,49 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleStartWrite() {
     if (!sourceText.trim()) return;
 
+    const parsed = parseUserInput(sourceText);
     const run = ++pipelineRun.current;
     setHasStarted(true);
     resetAllResults();
+    setInputKind(parsed.kind);
+    setUserBrief(parsed.userBrief);
     setIsPipelineBusy(true);
 
     try {
       setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
       let resolved: SourceDraft;
 
-      if (looksLikeUrl(sourceText)) {
-        const fetched = await fetchSourceAction(workspace, sourceText.trim());
+      if (parsed.kind === "links_only" || parsed.kind === "links_with_brief") {
+        const fetched = await fetchSourcesAction(workspace, parsed.urls);
         if (run !== pipelineRun.current) return;
         if (!fetched.ok) {
+          setFailedUrls(parsed.urls);
           setFetchError(fetched.error);
           setStage("read_source", { status: "error", summary: fetched.error });
           return;
         }
         resolved = fetched.source;
+        const linkCountLabel = parsed.urls.length > 1 ? `${parsed.urls.length} link` : "bài gốc";
+        const briefSuffix = parsed.kind === "links_with_brief" ? " kèm yêu cầu của bạn" : "";
         setStage("read_source", {
           status: "done",
-          summary: `Đã đọc bài gốc (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+          summary: `Đã đọc ${linkCountLabel}${briefSuffix} (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+        await executeFromSource(run, resolved, {
+          userBrief: parsed.userBrief,
+          hasExternalSource: true,
         });
       } else {
         resolved = buildTextSource(sourceText);
         setStage("read_source", {
           status: "done",
-          summary: `Đã nhận mô tả/bài dán tay (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+          summary: `Đã nhận mô tả/nội dung (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+        await executeFromSource(run, resolved, {
+          userBrief: "",
+          hasExternalSource: false,
         });
       }
-
-      await executeFromSource(run, resolved);
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -581,20 +628,31 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   async function handleUsePastedText() {
     if (!pastedText.trim()) return;
+    const keptBrief = userBrief;
+    const keptUrls = failedUrls;
+    const keptKind = inputKind ?? (keptBrief ? "links_with_brief" : "links_only");
     const run = ++pipelineRun.current;
     setHasStarted(true);
     resetAllResults();
+    setInputKind(keptKind);
+    setUserBrief(keptBrief);
     setIsPipelineBusy(true);
 
     try {
       const resolved = buildTextSource(pastedText, {
-        url: looksLikeUrl(sourceText) ? sourceText.trim() : "",
+        url: keptUrls[0] ?? "",
+        source_urls: keptUrls.length > 0 ? keptUrls : undefined,
       });
       setStage("read_source", {
         status: "done",
-        summary: `Đã nhận bài dán tay (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        summary: keptBrief
+          ? `Đã nhận bài dán tay kèm yêu cầu của bạn (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`
+          : `Đã nhận bài dán tay (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
       });
-      await executeFromSource(run, resolved);
+      await executeFromSource(run, resolved, {
+        userBrief: keptBrief,
+        hasExternalSource: true,
+      });
     } finally {
       if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
@@ -603,7 +661,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleContinueFromTopicAndFacts() {
     if (!source || !facts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 && inputMode !== "idea") return;
 
     const chosenTopic = resolveSelectedTopic(topicOptions, topicSelection, customTopic);
     const chosenMode = resolveSelectedMode(topicOptions, topicSelection, customTopic, aiSuggestedMode);
@@ -631,6 +689,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         workspace,
         facts: chosen,
         source: { title: source.title, url: source.url },
+        inputMode,
+        userBrief: userBrief || undefined,
       });
 
       if (run !== pipelineRun.current) return;
@@ -674,7 +734,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleContinueFromSegments() {
     if (!source || !facts || !segmentRows) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 && inputMode !== "idea") return;
 
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
@@ -703,7 +763,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function handleRetryAssess() {
     if (!source || !facts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
-    if (chosen.length === 0) return;
+    if (chosen.length === 0 && inputMode !== "idea") return;
 
     const run = ++pipelineRun.current;
     setIsPipelineBusy(true);
@@ -715,6 +775,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         workspace,
         facts: chosen,
         source: { title: source.title, url: source.url },
+        inputMode,
+        userBrief: userBrief || undefined,
       });
       if (run !== pipelineRun.current) return;
       recordTimings("step2", res.timings);
@@ -806,6 +868,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         variants: [editedDraft],
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
         ...(variantId ? { variantIds: [variantId] } : {}),
+        inputMode,
+        userBrief: userBrief || undefined,
         userEdited: true,
       });
 
@@ -880,6 +944,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           }
         : {}),
       ...(req.instruction ? { instruction: req.instruction } : {}),
+      ...(req.flagIssues && req.flagIssues.length > 0 ? { flagIssues: req.flagIssues } : {}),
       facts: chosen,
       source: {
         title: source.title,
@@ -918,14 +983,21 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     });
   }
 
-  function handleApplyFlagFix(ref: string, nextRawText: string, flag: CheckFlag) {
+  function handleApplyFlagFix(ref: string, nextRawText: string, resolvedFlags: CheckFlag | readonly CheckFlag[]) {
     const original = drafts?.find((d) => draftRefOf(d) === ref);
     if (!original) return;
+    const list = Array.isArray(resolvedFlags) ? resolvedFlags : [resolvedFlags];
     setDraftEdits((prev) => setDraftEdit(prev, original, nextRawText));
-    setFlagStatesByRef((prev) => ({
-      ...prev,
-      [ref]: markFlagResolved(prev[ref], flag),
-    }));
+    setFlagStatesByRef((prev) => {
+      let nextState = prev[ref];
+      for (const flag of list) {
+        nextState = markFlagResolved(nextState, flag);
+      }
+      return {
+        ...prev,
+        [ref]: nextState,
+      };
+    });
     setDirtyRecheckRefs((prev) => {
       const next = new Set(prev);
       next.add(ref);
@@ -933,10 +1005,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     });
   }
 
-  function handleDismissFlag(ref: string, flag: CheckFlag) {
+  function handleDismissFlag(ref: string, flag: CheckFlag, options?: MarkFlagDismissedOptions) {
     setFlagStatesByRef((prev) => ({
       ...prev,
-      [ref]: markFlagDismissed(prev[ref], ref, flag),
+      [ref]: markFlagDismissed(prev[ref], ref, flag, options),
     }));
   }
 
@@ -998,6 +1070,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           rule_id: rec.rule_id,
           evidence: rec.evidence,
           explanation: rec.explanation,
+          ...(rec.reason ? { reason: rec.reason } : {}),
+          ...(rec.circumventionAcknowledged ? { circumventionAcknowledged: true } : {}),
+          ...(rec.selfResponsibilityAcknowledged ? { selfResponsibilityAcknowledged: true } : {}),
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
@@ -1053,21 +1128,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   const selectedChannelList = getSelectedChannelKeys(channels);
-  const canContinueTopicFacts = !!source && !!facts && selectedFacts.size > 0 && !isPipelineBusy;
+  const isIdeaMode = inputMode === "idea";
+  const inputUnderstandingLabel = facts ? getInputUnderstandingLabel(inputKind, inputMode) : null;
+  const canContinueTopicFacts = !!source && !!facts && (isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy;
   const canContinueSegments =
-    !!source && !!facts && !!segmentRows && selectedFacts.size > 0 && !isPipelineBusy;
+    !!source && !!facts && !!segmentRows && (isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy;
   const showTopicChoice =
-    quickCheckState === "paused" && pausePoint === "topic_facts" && !!facts && facts.length > 0;
+    quickCheckState === "paused" && pausePoint === "topic_facts" && !!facts && (facts.length > 0 || isIdeaMode);
   const showSegmentsChoice =
     quickCheckState === "paused" &&
     pausePoint === "segments" &&
     !!facts &&
-    facts.length > 0 &&
+    (facts.length > 0 || isIdeaMode) &&
     !!segmentRows;
   const showTopicSummary =
     !showTopicChoice &&
     !!facts &&
-    facts.length > 0 &&
+    (facts.length > 0 || isIdeaMode) &&
     (quickCheckState === "passed" || pausePoint === "segments");
   const hasSummarySection = !!facts || !!extractError || !!assessError;
   const unclearSegmentCount = (segmentRows ?? []).filter((r) => r.status === "unclear").length;
@@ -1150,7 +1227,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               id="source-input"
               as="textarea"
               label="Link bài gốc hoặc nội dung"
-              hint="Dán link bài viết công khai hoặc dán trực tiếp nội dung chính."
+              hint="Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng."
               textareaProps={{
                 rows: 3,
                 value: sourceText,
@@ -1191,7 +1268,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 isPipelineBusy ||
                 !sourceText.trim() ||
                 selectedChannelList.length === 0 ||
-                (factsDirtyAfterDrafts && hasDrafts && selectedFacts.size === 0)
+                (factsDirtyAfterDrafts && hasDrafts && !isIdeaMode && selectedFacts.size === 0)
               }
             >
               {isPipelineBusy ? "Đang viết bài…" : hasDrafts ? "Viết lại" : "Viết bài"}
@@ -1238,22 +1315,45 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             </div>
           )}
 
-          {/* Trước khi có bản nháp: nút "Xem tóm tắt bài gốc" nằm ở hàng trên cùng khung phải, căn phải */}
-          {!hasDrafts && hasSummarySection && (
-            <div className="flex items-center justify-end">
-              <button
-                type="button"
-                onClick={() => setShowSummaryDrawer(true)}
-                className="inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Xem tóm tắt bài gốc
-              </button>
+          {/* Thanh trên khung phải: nhãn công cụ hiểu đầu vào sau bước 1 + nút xem tóm tắt */}
+          {(inputUnderstandingLabel || (!hasDrafts && hasSummarySection)) && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {inputUnderstandingLabel ? (
+                <span className="inline-flex items-center rounded-full border border-border bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground">
+                  {inputUnderstandingLabel}
+                </span>
+              ) : (
+                <span />
+              )}
+              {!hasDrafts && hasSummarySection && (
+                <button
+                  type="button"
+                  onClick={() => setShowSummaryDrawer(true)}
+                  className="inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Xem tóm tắt bài gốc
+                </button>
+              )}
             </div>
           )}
 
           {fetchError && (
             <div className="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-3.5">
-              <Notice tone="action" title="Không lấy được nội dung từ link" description={fetchError} />
+              <Notice
+                tone="action"
+                title="Không lấy được nội dung từ link"
+                description={
+                  userBrief
+                    ? `${fetchError} Yêu cầu viết bài của bạn vẫn được giữ nguyên sau khi dán nội dung.`
+                    : fetchError
+                }
+              />
+              {userBrief && (
+                <p className="rounded-control border border-border bg-background px-2.5 py-1.5 text-caption text-muted-foreground">
+                  <span className="font-semibold text-foreground">Yêu cầu đang giữ: </span>
+                  {userBrief}
+                </p>
+              )}
               <Field
                 id="source-paste"
                 as="textarea"
@@ -1288,26 +1388,28 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               continueDisabled={!canContinueTopicFacts}
               continueLabel={hasDrafts ? "Viết lại bản nháp" : "Tiếp tục viết bài"}
               continueErrorHint={
-                selectedFacts.size === 0
+                !isIdeaMode && selectedFacts.size === 0
                   ? "Chọn ít nhất 1 ý chính để tiếp tục viết bài."
                   : undefined
               }
               factsSlot={
-                <FactsReview
-                  heading="Ý chính sẽ đưa vào bài"
-                  hideManualLink
-                  facts={facts}
-                  flags={factFlags}
-                  selected={selectedFacts}
-                  onToggle={handleToggleFact}
-                  isLoading={isExtracting}
-                  error={extractError}
-                  onRetry={handleStartWrite}
-                  manualDraft={manualDraft}
-                  onManualDraftChange={setManualDraft}
-                  showManual={false}
-                  onShowManual={() => setShowManual(true)}
-                />
+                facts && facts.length > 0 ? (
+                  <FactsReview
+                    heading="Ý chính sẽ đưa vào bài"
+                    hideManualLink
+                    facts={facts}
+                    flags={factFlags}
+                    selected={selectedFacts}
+                    onToggle={handleToggleFact}
+                    isLoading={isExtracting}
+                    error={extractError}
+                    onRetry={handleStartWrite}
+                    manualDraft={manualDraft}
+                    onManualDraftChange={setManualDraft}
+                    showManual={false}
+                    onShowManual={() => setShowManual(true)}
+                  />
+                ) : undefined
               }
               busy={isPipelineBusy}
             />
@@ -1355,7 +1457,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 flags={segmentFlags}
                 isLoading={isAssessing}
                 error={assessError}
-                canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                canAssess={(isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy}
                 onAssess={handleRetryAssess}
                 onChangeStatus={handleChangeSegmentStatus}
                 expertDraft={expertDraft}
@@ -1476,13 +1578,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 onShowManual={() => setShowManual(true)}
               />
 
-              {facts && facts.length > 0 && (
+              {facts && (facts.length > 0 || isIdeaMode) && (
                 <SegmentsReview
                   rows={segmentRows}
                   flags={segmentFlags}
                   isLoading={isAssessing}
                   error={assessError}
-                  canAssess={selectedFacts.size > 0 && !isPipelineBusy}
+                  canAssess={(isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy}
                   onAssess={handleRetryAssess}
                   onChangeStatus={handleChangeSegmentStatus}
                   expertDraft={expertDraft}

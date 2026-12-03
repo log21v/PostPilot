@@ -2,9 +2,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SELECTION_REWRITE_INSTRUCTION,
+  classifyTextareaKeyAction,
   computePopoverPosition,
   formatSelectionExcerpt,
   isAnchorOutOfBounds,
+  isPrimaryMouseButton,
   isValidSelectionForPopover,
   splitTextForHighlight,
 } from "./useTextareaSelectionRect";
@@ -119,5 +121,30 @@ describe("useTextareaSelectionRect — hàm tính toán thuần", () => {
       highlighted: "chào",
       after: "",
     });
+  });
+
+  it("isPrimaryMouseButton chỉ nhận chuột trái để chuột phải mở menu ngữ cảnh bình thường", () => {
+    expect(isPrimaryMouseButton({ button: 0 })).toBe(true);
+    expect(isPrimaryMouseButton({ button: 2 })).toBe(false);
+    expect(isPrimaryMouseButton({ button: 1 })).toBe(false);
+  });
+
+  it("classifyTextareaKeyAction không cản Ctrl/Cmd+C, ẩn hộp khi gõ/xóa/cắt/dán/Esc, đồng bộ khi đổi vùng chọn", () => {
+    // Sao chép không bị can thiệp.
+    expect(classifyTextareaKeyAction({ key: "c", ctrlKey: true })).toBe("ignore");
+    expect(classifyTextareaKeyAction({ key: "C", metaKey: true })).toBe("ignore");
+
+    // Xóa, cắt, dán, gõ đè, Esc → ẩn hộp ngay.
+    expect(classifyTextareaKeyAction({ key: "Escape" })).toBe("hide");
+    expect(classifyTextareaKeyAction({ key: "Backspace" })).toBe("hide");
+    expect(classifyTextareaKeyAction({ key: "Delete" })).toBe("hide");
+    expect(classifyTextareaKeyAction({ key: "x", ctrlKey: true })).toBe("hide");
+    expect(classifyTextareaKeyAction({ key: "v", metaKey: true })).toBe("hide");
+    expect(classifyTextareaKeyAction({ key: "a" })).toBe("hide");
+
+    // Chọn tất cả / phím mũi tên / Shift → đồng bộ vùng chọn.
+    expect(classifyTextareaKeyAction({ key: "a", ctrlKey: true })).toBe("sync");
+    expect(classifyTextareaKeyAction({ key: "Shift" })).toBe("sync");
+    expect(classifyTextareaKeyAction({ key: "ArrowRight", shiftKey: true })).toBe("sync");
   });
 });

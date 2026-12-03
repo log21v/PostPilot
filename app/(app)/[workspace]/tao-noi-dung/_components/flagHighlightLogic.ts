@@ -11,6 +11,7 @@ export const SEVERITY_LABELS: Record<CheckSeverity, string> = {
 
 const RULE_TITLES: Readonly<Record<string, string>> = {
   AI_UNSUPPORTED_CLAIM: "Thông tin không có trong nguồn",
+  AI_NEEDS_VERIFICATION: "Cần kiểm chứng",
   AI_OVERGENERALIZATION: "Số liệu bị khái quát hóa",
   AI_SOURCE_INCONSISTENCY: "Nguồn tự mâu thuẫn",
   AI_BANNED_TERM: "Từ thương hiệu không dùng",
@@ -31,22 +32,63 @@ const RULE_TITLES: Readonly<Record<string, string>> = {
   VOICE_CONVERSATIONAL_OPENING: "Mở đầu giống trò chuyện",
   LAYOUT_LONG_PARAGRAPH: "Đoạn quá dài, nên chia nhỏ",
   LAYOUT_SOURCE_LINE: "Nên để nguồn ở dòng riêng",
+  POL_PERSONAL_ATTRIBUTE: "Gọi thẳng tình trạng cá nhân người xem",
+  POL_CIRCUMVENTION: "Có dấu hiệu chèn ký tự né kiểm duyệt",
+  POL_ENGAGEMENT_BAIT: "Lời kêu gọi câu tương tác",
+  POL_FAKE_SCARCITY: "Tạo khan hiếm quá đà hoặc so sánh đối thủ",
+  REACH_SENSITIVE_WORDING: "Nên viết uyển ngữ",
+  SENSITIVE_CONTEXT_FRAMING: "Nên đóng khung ngữ cảnh hỗ trợ",
+  EMAIL_SUBJECT_CAPS: "Tiêu đề email viết hoa toàn bộ",
+  EMAIL_PUNCT_ABUSE: "Lặp quá nhiều dấu câu trong email",
+  EMAIL_FAKE_REPLY: "Tiêu đề giả thư trả lời hoặc chuyển tiếp",
+  EMAIL_SPAM_TRIGGER: "Từ ngữ dễ rơi vào hộp thư rác",
+  EMAIL_UNSUBSCRIBE_MISSING: "Nên thêm liên kết hủy đăng ký",
+  EMAIL_ADDRESS_MISSING: "Nên thêm địa chỉ doanh nghiệp ở chân email",
+  "IMG-BEFORE-AFTER": "Ảnh so sánh trước và sau",
+  "IMG-BODY-REVEALING": "Ảnh cận cảnh cơ thể hoặc hở nhiều da",
+  "IMG-MEDICAL-SHOCK": "Ảnh có kim tiêm, máu hoặc yếu tố y khoa",
+  "IMG-FAKE-UI": "Ảnh có nút bấm hoặc giao diện giả",
+  "IMG-PLATFORM-WATERMARK": "Ảnh có hình mờ nền tảng khác",
 };
 
-/** Chuyển mã luật kỹ thuật sang tiêu đề lời thường cho người dùng không rành công nghệ. */
-export function flagTitle(flag: Pick<CheckFlag, "rule_id" | "explanation">): string {
-  const mapped = RULE_TITLES[flag.rule_id];
+/** Chuyển 1 mã luật kỹ thuật sang tiêu đề lời thường cho người dùng không rành công nghệ. */
+export function ruleTitle(ruleId: string, fallbackExplanation = ""): string {
+  const mapped = RULE_TITLES[ruleId];
   if (mapped) return mapped;
-  if (flag.rule_id.startsWith("IG_")) return "Chưa đúng quy cách Instagram";
+  if (ruleId.startsWith("IG_")) return "Chưa đúng quy cách Instagram";
   if (
-    flag.rule_id.startsWith("VAR_") ||
-    flag.rule_id.startsWith("RAG_") ||
-    flag.rule_id.startsWith("SEGMENT_")
+    ruleId.startsWith("VAR_") ||
+    ruleId.startsWith("RAG_") ||
+    ruleId.startsWith("SEGMENT_")
   ) {
     return "Lỗi cấu trúc bản nháp";
   }
-  const firstSentence = flag.explanation.trim().split(/(?<=[.!?])\s+/)[0] ?? "";
+  const firstSentence = fallbackExplanation.trim().split(/(?<=[.!?])\s+/)[0] ?? "";
   return firstSentence.replace(/[.!?]+$/, "").trim() || "Lưu ý cần xem";
+}
+
+/**
+ * Chuyển mã luật kỹ thuật sang tiêu đề lời thường cho người dùng không rành công nghệ.
+ * Nếu là thẻ gộp nhiều vấn đề (`merged_sources`), nối đủ các tiêu đề duy nhất bằng `" · "`.
+ */
+export function flagTitle(
+  flag: Pick<CheckFlag, "rule_id" | "explanation"> & Partial<Pick<CheckFlag, "merged_sources">>,
+): string {
+  if (flag.merged_sources && flag.merged_sources.length > 1) {
+    const titles: string[] = [];
+    const seen = new Set<string>();
+    const addTitle = (t: string) => {
+      if (!t || seen.has(t)) return;
+      seen.add(t);
+      titles.push(t);
+    };
+    addTitle(ruleTitle(flag.rule_id, flag.explanation));
+    for (const src of flag.merged_sources) {
+      addTitle(ruleTitle(src.rule_id, src.explanation));
+    }
+    if (titles.length > 0) return titles.join(" · ");
+  }
+  return ruleTitle(flag.rule_id, flag.explanation);
 }
 
 /** Sắp xếp cờ ổn định theo thứ tự: Phải sửa → Nên xem lại → Thông tin. */

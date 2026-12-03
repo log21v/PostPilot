@@ -1,5 +1,15 @@
 // Logic thuần cho Đợt B2: trạng thái cảnh báo (đã xử lý / đã bỏ qua), đếm lại, khôi phục, và dựng yêu cầu sửa cho AI.
+import {
+  CIRCUMVENTION_DISMISS_REASON,
+  SENSITIVE_DISMISS_REASON,
+  getSelfResponsibilityKind,
+  isCircumventionFlag,
+  requiresSelfResponsibility,
+  type SelfResponsibilityKind,
+} from "@/lib/checks/circumvention";
+import { isHardPlatformSpecFlag } from "@/lib/checks/platform";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import { locateFlagSentence, splitSentences } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
 import { locateFlags, type TextRange } from "./flagHighlightLogic";
 
@@ -8,6 +18,16 @@ export interface DismissedFlagRecord {
   rule_id: string;
   evidence: string;
   explanation: string;
+  reason?: string;
+  circumventionAcknowledged?: boolean;
+  selfResponsibilityAcknowledged?: boolean;
+}
+
+export interface MarkFlagDismissedOptions {
+  /** Bắt buộc true khi bỏ qua cờ POL_CIRCUMVENTION (tương thích ngược với selfResponsibilityAcknowledged). */
+  circumventionAcknowledged?: boolean;
+  /** Bắt buộc true khi bỏ qua cờ cần xác nhận tự chịu trách nhiệm (lách kiểm duyệt hoặc từ ngữ nhạy cảm). */
+  selfResponsibilityAcknowledged?: boolean;
 }
 
 export interface DraftFlagState {
@@ -32,19 +52,47 @@ export function flagKeyOf(flag: Pick<CheckFlag, "rule_id" | "severity" | "eviden
   return `${flag.rule_id}::${flag.severity}::${(flag.evidence ?? "").trim()}::${(flag.explanation ?? "").trim()}`;
 }
 
-/** Mọi cảnh báo đều cho phép người dùng quyết định bỏ qua (có ghi nhận khi gửi duyệt). */
-export function canDismissFlag(_flag?: Pick<CheckFlag, "overridable">): boolean {
-  void _flag;
-  return true;
+/**
+ * D53: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
+ * NGOẠI TRỪ nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối (kể cả khi nằm trong thẻ gộp).
+ */
+export function canDismissFlag(
+  flag?: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "overridable" | "merged_sources">>,
+): boolean {
+  if (!flag) return true;
+  return !isHardPlatformSpecFlag(flag);
 }
 
-/** Lọc ra các cờ còn hiệu lực (ẩn cờ đã xử lý và cờ đã bỏ qua). */
+/** Cờ POL_CIRCUMVENTION (kể cả trong merged_sources) cần hộp xác nhận tự chịu trách nhiệm trước khi bỏ qua. */
+export function requiresCircumventionConfirmation(
+  flag?: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "merged_sources">>,
+): boolean {
+  return isCircumventionFlag(flag);
+}
+
+/** Cờ cần hộp xác nhận tự chịu trách nhiệm trước khi bỏ qua (lách kiểm duyệt hoặc từ ngữ/chủ đề nhạy cảm). */
+export function requiresSelfResponsibilityConfirmation(
+  flag?: Pick<CheckFlag, "rule_id"> &
+    Partial<Pick<CheckFlag, "merged_sources" | "has_sensitive_terms" | "evidence">>,
+): SelfResponsibilityKind | null {
+  return getSelfResponsibilityKind(flag);
+}
+
+export { requiresSelfResponsibility };
+
+/** Lọc ra các cờ còn hiệu lực (ẩn cờ đã xử lý và cờ đã bỏ qua; không bao giờ ẩn cờ quy cách cứng qua dismiss). */
 export function filterActiveFlags(flags: readonly CheckFlag[], state?: DraftFlagState): CheckFlag[] {
   if (!state || (state.resolvedKeys.length === 0 && state.dismissedKeys.length === 0)) {
     return [...flags];
   }
-  const hidden = new Set<string>([...state.resolvedKeys, ...state.dismissedKeys]);
-  return flags.filter((f) => !hidden.has(flagKeyOf(f)));
+  const resolved = new Set<string>(state.resolvedKeys);
+  const dismissed = new Set<string>(state.dismissedKeys);
+  return flags.filter((f) => {
+    const key = flagKeyOf(f);
+    if (resolved.has(key)) return false;
+    if (dismissed.has(key) && canDismissFlag(f)) return false;
+    return true;
+  });
 }
 
 /** Áp trạng thái resolved/dismissed lên một DraftReview và tính lại blocking/needs_review. */
@@ -53,7 +101,7 @@ export function applyFlagStateToReview(review: DraftReview, state?: DraftFlagSta
   return {
     ref: review.ref,
     flags: active,
-    blocking: active.some((f) => f.severity === "block"),
+    blocking: active.some((f) => f.severity === "block" || !canDismissFlag(f)),
     needs_review: active.some((f) => f.severity === "review"),
   };
 }
@@ -82,15 +130,27 @@ export function markFlagResolved(state: DraftFlagState | undefined, flag: CheckF
 }
 
 /**
- * Bỏ qua một cờ (bấm ✕). Áp dụng cho mọi cảnh báo; vẫn ghi nhận vào `dismissedRecords` để lưu khi gửi duyệt.
- * Nếu là thẻ đã gộp từ nhiều cờ nguồn (`merged_sources`), ghi nhận bỏ qua cho tất cả cờ nguồn.
+ * Bỏ qua một cờ (bấm ✕). D53: từ chối bỏ qua nếu cờ (hoặc bất kỳ cờ nguồn trong `merged_sources`)
+ * thuộc nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối.
+ * Với cờ `POL_CIRCUMVENTION` (kể cả nằm trong `merged_sources`), yêu cầu `options.circumventionAcknowledged === true`
+ * mới ghi nhận bỏ qua, kèm lý do tự chịu trách nhiệm.
+ * Với các cờ còn lại, ghi nhận vào `dismissedRecords` để lưu khi gửi duyệt (kể cả mọi cờ nguồn đã gộp).
  */
 export function markFlagDismissed(
   state: DraftFlagState | undefined,
   ref: string,
   flag: CheckFlag,
+  options?: MarkFlagDismissedOptions,
 ): DraftFlagState {
   const base = state ?? EMPTY_FLAG_STATE;
+  if (!canDismissFlag(flag)) return base;
+  const selfRespKind = getSelfResponsibilityKind(flag);
+  const acknowledged =
+    options?.selfResponsibilityAcknowledged === true ||
+    options?.circumventionAcknowledged === true;
+  if (selfRespKind !== null && !acknowledged) {
+    return base;
+  }
   const key = flagKeyOf(flag);
   if (base.dismissedKeys.includes(key)) return base;
 
@@ -109,6 +169,13 @@ export function markFlagDismissed(
     { rule_id: flag.rule_id, evidence: flag.evidence, explanation: flag.explanation },
     ...sources,
   ];
+  const ackReason =
+    selfRespKind === "circumvention"
+      ? CIRCUMVENTION_DISMISS_REASON
+      : selfRespKind === "sensitive"
+        ? SENSITIVE_DISMISS_REASON
+        : undefined;
+
   for (const s of toRecord) {
     const recKey = `${ref}::${s.rule_id}::${s.evidence}::${s.explanation}`;
     if (existingRecordKeys.has(recKey)) continue;
@@ -118,6 +185,13 @@ export function markFlagDismissed(
       rule_id: s.rule_id,
       evidence: s.evidence,
       explanation: s.explanation,
+      ...(selfRespKind !== null && ackReason
+        ? {
+            reason: ackReason,
+            selfResponsibilityAcknowledged: true,
+            ...(selfRespKind === "circumvention" ? { circumventionAcknowledged: true } : {}),
+          }
+        : {}),
     });
   }
 
@@ -154,11 +228,29 @@ export function collectAllDismissedFlags(statesByRef: FlagStatesByRef): Dismisse
   return Object.values(statesByRef).flatMap((s) => s.dismissedRecords);
 }
 
-/** Tìm vị trí đầu tiên của evidence của một cờ trong văn bản bài nháp (dùng flagHighlightLogic). */
+/**
+ * Tìm phạm vi CÂU chứa evidence của một cờ trong văn bản bài nháp.
+ * Ưu tiên định vị chính xác câu qua `locateFlagSentence`; nếu chỉ khớp đoạn con qua `locateFlags`
+ * thì mở rộng ra ranh giới câu chứa đoạn đó để AI luôn sửa gọn trong phạm vi 1 câu.
+ */
 export function locateSingleFlagRange(text: string, flag: CheckFlag): { text: string; range: TextRange | null } {
-  const located = locateFlags(text, [flag]);
+  const { text: nfcText, sentence } = locateFlagSentence(text, flag);
+  if (sentence) {
+    return { text: nfcText, range: { start: sentence.start, end: sentence.end } };
+  }
+
+  const located = locateFlags(nfcText, [flag]);
   const first = located.items[0]?.ranges[0] ?? null;
-  return { text: located.text, range: first };
+  if (!first) {
+    return { text: nfcText, range: null };
+  }
+
+  const { sentences } = splitSentences(nfcText);
+  const enclosing = sentences.find((s) => s.start <= first.start && s.end >= first.end);
+  if (enclosing) {
+    return { text: nfcText, range: { start: enclosing.start, end: enclosing.end } };
+  }
+  return { text: nfcText, range: first };
 }
 
 /** Thay thế đúng đoạn `[start, end]` trong văn bản bằng `replacement`. */

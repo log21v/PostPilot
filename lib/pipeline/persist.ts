@@ -4,6 +4,13 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  isSelfResponsibilityReason,
+  requiresSelfResponsibility,
+  selfResponsibilityErrorFor,
+  selfResponsibilityReasonFor,
+} from "@/lib/checks/circumvention";
+import { isHardPlatformSpecFlag, isHardPlatformSpecRuleId } from "@/lib/checks/platform";
 import type { CheckFlag } from "@/lib/checks/types";
 import { canTransition } from "@/lib/approval/status";
 import type {
@@ -238,7 +245,7 @@ export function toCheckRows(membership: Membership, variantId: string, flags: re
     evidence: f.evidence,
     explanation: f.explanation,
     suggestion: f.suggestion,
-    overridable: f.overridable,
+    overridable: isHardPlatformSpecFlag(f) ? false : f.overridable,
   }));
 }
 
@@ -296,6 +303,8 @@ export interface SubmitDismissedFlagInput {
   evidence: string;
   explanation: string;
   reason?: string;
+  circumventionAcknowledged?: boolean;
+  selfResponsibilityAcknowledged?: boolean;
 }
 
 export interface SubmitDraftInput {
@@ -349,20 +358,41 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
   return a.every((id) => setB.has(id));
 }
 
+const HARD_SPEC_DISMISS_ERROR =
+  "Cảnh báo quy cách nền tảng (ảnh, độ dài caption, hashtag…) không thể bỏ qua. Cần sửa bài mới gửi duyệt được.";
+
 /**
  * Gom toàn bộ logic ghi/gỡ cờ bị người viết bỏ qua vào 1 hàm duy nhất (quyết định C13 bổ sung #1)
  * để dễ chuyển từ `overridden_*` sang cột `dismissed_*` nếu có migration sau này.
+ * D53: từ chối ghi nhận bỏ qua với nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối.
  */
 async function persistDismissedChecks(
   db: SupabaseClient,
   membership: Membership,
   variantIds: readonly string[],
-  dismissedCheckIds: readonly string[],
+  dismissedChecks: readonly Pick<ExistingCheckRow, "id" | "rule_id" | "evidence">[],
   reasonByCheckId: ReadonlyMap<string, string>,
+  acknowledgedCheckIds: ReadonlySet<string>,
   previouslyDismissedIds: readonly string[],
   nowIso: string,
 ): Promise<void> {
+  if (dismissedChecks.some((c) => isHardPlatformSpecFlag(c))) {
+    throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
+  }
+  for (const c of dismissedChecks) {
+    if (requiresSelfResponsibility(c)) {
+      const reason = reasonByCheckId.get(c.id);
+      if (!acknowledgedCheckIds.has(c.id) || !isSelfResponsibilityReason(reason)) {
+        throw new SubmitValidationError(
+          selfResponsibilityErrorFor(c) ??
+            "Cảnh báo này cần người viết tích xác nhận tự chịu trách nhiệm trước khi bỏ qua.",
+        );
+      }
+    }
+  }
+
   const ws = membership.workspace_id;
+  const dismissedCheckIds = dismissedChecks.map((c) => c.id);
   const dismissedSet = new Set(dismissedCheckIds);
   const toRestore = previouslyDismissedIds.filter((id) => !dismissedSet.has(id));
 
@@ -392,7 +422,8 @@ async function persistDismissedChecks(
 }
 
 /**
- * C13 bổ sung: lưu nội dung bản nháp đã chỉnh sửa, lưu danh sách cờ người viết bỏ qua (mọi cảnh báo đều cho phép bỏ qua và đều được ghi nhận override),
+ * C13 bổ sung + D53: lưu nội dung bản nháp đã chỉnh sửa, lưu danh sách cờ người viết bỏ qua
+ * (cho phép bỏ qua mọi cảnh báo trừ lỗi quy cách API nền tảng chắc chắn bị từ chối, và luôn ghi nhận override),
  * chuyển `content_items` và `variants` sang `pending_review`, ghi `approval_events`.
  * Idempotent khi gọi lặp với cùng nội dung và cờ đã gửi duyệt.
  */
@@ -444,31 +475,60 @@ export async function submitDraftForApproval(
   if (checksRes.error) throw new Error(`Không đọc được danh sách cảnh báo: ${checksRes.error.message}`);
 
   const existingChecks = (checksRes.data ?? []) as ExistingCheckRow[];
-  const dismissedByKey = new Map<string, string>();
+  const dismissedByKey = new Map<string, { reason: string; selfResponsibilityAcknowledged: boolean }>();
   for (const d of input.dismissedFlags) {
     if (!existingById.has(d.variantId)) {
       throw new SubmitValidationError("Cảnh báo gửi lên không thuộc bài viết này.");
     }
-    dismissedByKey.set(
-      checkMatchKey(d.variantId, d.rule_id, d.evidence, d.explanation),
-      d.reason?.trim() || DEFAULT_DISMISS_REASON,
-    );
+    if (isHardPlatformSpecRuleId(d.rule_id)) {
+      throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
+    }
+    const needsSelfResp = requiresSelfResponsibility(d);
+    const acknowledged =
+      d.selfResponsibilityAcknowledged === true || d.circumventionAcknowledged === true;
+    if (needsSelfResp && !acknowledged) {
+      throw new SubmitValidationError(
+        selfResponsibilityErrorFor(d) ??
+          "Cảnh báo này cần người viết tích xác nhận tự chịu trách nhiệm trước khi bỏ qua.",
+      );
+    }
+    const requiredReason = selfResponsibilityReasonFor(d);
+    dismissedByKey.set(checkMatchKey(d.variantId, d.rule_id, d.evidence, d.explanation), {
+      reason: requiredReason ?? (d.reason?.trim() || DEFAULT_DISMISS_REASON),
+      selfResponsibilityAcknowledged: acknowledged,
+    });
   }
 
   const dismissedCheckIds: string[] = [];
   const dismissedCheckRows: ExistingCheckRow[] = [];
   const reasonByCheckId = new Map<string, string>();
+  const acknowledgedCheckIds = new Set<string>();
   const previouslyDismissedIds: string[] = [];
 
   for (const check of existingChecks) {
     if (check.overridden_at) previouslyDismissedIds.push(check.id);
     const key = checkMatchKey(check.variant_id, check.rule_id, check.evidence, check.explanation);
-    const dismissReason = dismissedByKey.get(key);
-    if (dismissReason !== undefined) {
+    const dismissEntry = dismissedByKey.get(key);
+    if (dismissEntry !== undefined) {
+      if (isHardPlatformSpecFlag(check)) {
+        throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
+      }
+      if (requiresSelfResponsibility(check) && !dismissEntry.selfResponsibilityAcknowledged) {
+        throw new SubmitValidationError(
+          selfResponsibilityErrorFor(check) ??
+            "Cảnh báo này cần người viết tích xác nhận tự chịu trách nhiệm trước khi bỏ qua.",
+        );
+      }
       dismissedCheckIds.push(check.id);
       dismissedCheckRows.push(check);
-      reasonByCheckId.set(check.id, dismissReason);
-    } else if (check.severity === "block") {
+      reasonByCheckId.set(
+        check.id,
+        selfResponsibilityReasonFor(check) ?? dismissEntry.reason,
+      );
+      if (dismissEntry.selfResponsibilityAcknowledged) {
+        acknowledgedCheckIds.add(check.id);
+      }
+    } else if (check.severity === "block" || isHardPlatformSpecFlag(check)) {
       throw new SubmitValidationError("Vẫn còn cảnh báo chặn chưa được xử lý. Hãy sửa bài trước khi gửi duyệt.");
     }
   }
@@ -533,8 +593,9 @@ export async function submitDraftForApproval(
     db,
     membership,
     allVariantIds,
-    dismissedCheckIds,
+    dismissedCheckRows,
     reasonByCheckId,
+    acknowledgedCheckIds,
     previouslyDismissedIds,
     nowIso,
   );

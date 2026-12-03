@@ -13,16 +13,34 @@ import {
   type ImageRegion,
 } from "@/lib/types/image";
 import type { CheckFlag, CheckSeverity } from "@/lib/checks/types";
+import { POLICY_SOURCES, formatPolicySource } from "@/lib/policy";
 import { callGeminiJsonWithFallback, GeminiError, type GeminiDeps } from "./gemini";
 
 /** Loại vấn đề ảnh Gemini được báo. Mức cờ do CODE quyết theo loại (không để model tự chọn mức). */
-export const IMAGE_ISSUE_TYPES = ["sensitive_content", "identifiable_minor", "other_brand_mark", "low_quality"] as const;
+export const IMAGE_ISSUE_TYPES = [
+  "sensitive_content",
+  "identifiable_minor",
+  "other_brand_mark",
+  "low_quality",
+  "before_after",
+  "body_closeup_or_revealing",
+  "medical_shock",
+  "fake_ui",
+  "other_platform_watermark",
+] as const;
 export type ImageIssueType = (typeof IMAGE_ISSUE_TYPES)[number];
 
 /** Luật cờ ảnh theo D24: mức, có cho bỏ qua không, giải thích + gợi ý hiển thị cho người dùng (không lộ mã). */
 export const IMAGE_ISSUE_POLICY: Record<
   ImageIssueType,
-  { rule_id: string; severity: CheckSeverity; overridable: boolean; explanation: string; suggestion: string }
+  {
+    rule_id: string;
+    severity: CheckSeverity;
+    overridable: boolean;
+    explanation: string;
+    suggestion: string;
+    policy_source?: string;
+  }
 > = {
   sensitive_content: {
     rule_id: "IMG-SENSITIVE",
@@ -51,6 +69,46 @@ export const IMAGE_ISSUE_POLICY: Record<
     overridable: true,
     explanation: "Ảnh mờ, tối hoặc vỡ hạt.",
     suggestion: "Dùng ảnh rõ hơn nếu có.",
+  },
+  before_after: {
+    rule_id: "IMG-BEFORE-AFTER",
+    severity: "review",
+    overridable: true,
+    explanation: "Ảnh có bố cục so sánh trước và sau về cơ thể hoặc làn da, dễ bị nền tảng hạn chế phân phối.",
+    suggestion: "Đổi sang ảnh sản phẩm hoặc ảnh trải nghiệm thực tế, tránh ghép hai khung so sánh cơ thể.",
+    policy_source: formatPolicySource(POLICY_SOURCES.fbAdsProhibited),
+  },
+  body_closeup_or_revealing: {
+    rule_id: "IMG-BODY-REVEALING",
+    severity: "review",
+    overridable: true,
+    explanation: "Ảnh chụp cận cảnh khuyết điểm cơ thể hoặc hở da thịt nhiều, dễ bị hệ thống tự động nhận nhầm là nội dung nhạy cảm.",
+    suggestion: "Chọn góc chụp rộng, tự nhiên và kín đáo hơn để tránh bị giảm hiển thị.",
+    policy_source: formatPolicySource(POLICY_SOURCES.sensitiveImage),
+  },
+  medical_shock: {
+    rule_id: "IMG-MEDICAL-SHOCK",
+    severity: "review",
+    overridable: true,
+    explanation: "Ảnh có kim tiêm, máu, vết thương hở hoặc dụng cụ y tế dễ gây cảm giác khó chịu và bị nền tảng hạn chế.",
+    suggestion: "Đổi sang ảnh minh họa nhẹ nhàng, chuyên nghiệp hơn.",
+    policy_source: formatPolicySource(POLICY_SOURCES.sensitiveImage),
+  },
+  fake_ui: {
+    rule_id: "IMG-FAKE-UI",
+    severity: "review",
+    overridable: true,
+    explanation: "Ảnh có nút bấm hoặc giao diện giả (như nút phát video, nút đóng, thông báo giả) dễ bị đánh dấu lừa người xem.",
+    suggestion: "Gỡ bỏ các nút hoặc khung giao diện giả trên ảnh tĩnh.",
+    policy_source: formatPolicySource(POLICY_SOURCES.igAds),
+  },
+  other_platform_watermark: {
+    rule_id: "IMG-PLATFORM-WATERMARK",
+    severity: "review",
+    overridable: true,
+    explanation: "Ảnh có logo hoặc hình mờ của nền tảng khác (như TikTok, CapCut), dễ bị Facebook và Instagram bóp tương tác.",
+    suggestion: "Dùng ảnh gốc không dính logo hay hình mờ của nền tảng khác.",
+    policy_source: formatPolicySource(POLICY_SOURCES.igRecommendation),
   },
 };
 
@@ -122,6 +180,11 @@ const SYSTEM_INSTRUCTION = [
   "   identifiable_minor: trẻ em/học sinh nhìn rõ mặt.",
   "   other_brand_mark: logo hoặc hình mờ (watermark) của thương hiệu khác.",
   "   low_quality: ảnh mờ, quá tối, vỡ hạt.",
+  "   before_after: ảnh chia đôi hoặc ghép so sánh trước–sau cơ thể, cân nặng, làn da (kể cả khi không ghi chữ).",
+  "   body_closeup_or_revealing: chụp cận cảnh bộ phận/khuyết điểm cơ thể (mỡ bụng, nếp nhăn, da mụn, răng ố, vùng nhạy cảm) hoặc lộ da thịt quá nhiều.",
+  "   medical_shock: kim tiêm, máu, vết thương hở, dụng cụ y tế chọc vào da, thước dây quấn bụng.",
+  "   fake_ui: nút bấm hoặc giao diện giả mạo trên ảnh tĩnh (nút Play giả, nút Đóng X giả, khung thông báo tin nhắn giả).",
+  "   other_platform_watermark: logo hoặc hình mờ của nền tảng khác (TikTok, CapCut, Douyin).",
   "   evidence: mô tả ngắn vị trí/vật (ví dụ \"góc phải dưới, hình mờ chữ\"). Không ghi tên người, không nhận dạng ai, không chép lại chữ trong ảnh.",
 ].join("\n");
 
@@ -163,6 +226,7 @@ export function issuesToFlags(issues: z.infer<typeof RawOutputSchema>["issues"])
       suggestion: p.suggestion,
       overridable: p.overridable,
       detected_by: "gemini",
+      ...(p.policy_source ? { policy_source: p.policy_source } : {}),
     };
   });
 }

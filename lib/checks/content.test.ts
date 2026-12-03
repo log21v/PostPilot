@@ -54,6 +54,13 @@ describe("CNT-01 từ rủi ro cao", () => {
   it('"từ từ" không bị bắt nhầm thành "tự tử"', () => {
     expect(find("Ecomdy đi từ từ từng bước để tối ưu chiến dịch.", "CNT-01")).toHaveLength(0);
   });
+
+  it("tạo cờ CNT-01 riêng cho TỪNG câu chứa từ nhạy cảm, không gom cả bài vào một cờ", () => {
+    const flags = find("Câu 1 nói về tự tử.\nCâu 2 nói về bạo lực học đường.", "CNT-01");
+    expect(flags).toHaveLength(2);
+    expect(flags[0].evidence).toBe('"tự tử"');
+    expect(flags[1].evidence).toBe('"bạo lực"');
+  });
 });
 
 describe("CNT-08 hàng hạn chế", () => {

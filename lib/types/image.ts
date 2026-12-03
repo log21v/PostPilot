@@ -37,6 +37,7 @@ export const ImageFlagSchema = z.object({
   suggestion: z.string(),
   overridable: z.boolean(),
   detected_by: z.literal("gemini"),
+  policy_source: z.string().optional(),
 });
 
 export const ImageAnalysisSchema = z.object({

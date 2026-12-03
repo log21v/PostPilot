@@ -21,7 +21,7 @@ const FB_DRAFT: VariantDraft = {
   segment_id: null,
   subject: "",
   text: "Chào bạn, TikTok vừa công bố Smart+ giúp tối ưu chiến dịch.\nNguồn: TikTok Newsroom, 07/10/2024.",
-  hashtags: ["#Ecomdy", "#TikTokAds"],
+  hashtags: ["#Ecomdy", "#TikTokAds", "#SmartPlus"],
   cta: "Liên hệ Ecomdy.",
   fact_ids_used: ["F1"],
   evidence: [],
@@ -42,7 +42,7 @@ describe("draftEditLogic", () => {
   it("formatDraftForEditing gộp nội dung + hashtag; parseEditedDraftContent tách lại giữ xuống dòng", () => {
     const formatted = formatDraftForEditing(FB_DRAFT);
     expect(formatted).toBe(
-      "Chào bạn, TikTok vừa công bố Smart+ giúp tối ưu chiến dịch.\nNguồn: TikTok Newsroom, 07/10/2024.\n\n#Ecomdy #TikTokAds",
+      "Chào bạn, TikTok vừa công bố Smart+ giúp tối ưu chiến dịch.\nNguồn: TikTok Newsroom, 07/10/2024.\n\n#Ecomdy #TikTokAds #SmartPlus",
     );
 
     const parsed = parseEditedDraftContent("Dòng 1\n\nDòng 2\n\n#Tag1 #Tag2");
@@ -139,7 +139,7 @@ describe("draftEditLogic", () => {
     const edits = setDraftEdit(
       {},
       FB_DRAFT,
-      "TikTok vừa công bố Smart+ giúp tối ưu chiến dịch.\nNguồn: TikTok Newsroom, 07/10/2024.\n\n#Ecomdy #TikTokAds",
+      "TikTok vừa công bố Smart+ giúp tối ưu chiến dịch.\nNguồn: TikTok Newsroom, 07/10/2024.\n\n#Ecomdy #TikTokAds #SmartPlus",
     );
     const effectiveDrafts = applyDraftEdits([FB_DRAFT, IG_DRAFT], edits);
     const updatedReviews = applyClientRechecks(effectiveDrafts, [FB_DRAFT, IG_DRAFT], edits, baseReviews);
@@ -179,5 +179,65 @@ describe("draftEditLogic", () => {
 
     const forward = stepDraftVersion(backStart, 1);
     expect(forward.index).toBe(1);
+  });
+
+  it("03/12/2026: kiểm lại phía client báo info khi Instagram < 5 hoặc Facebook ngoài 3–7 hashtag", () => {
+    const igTooFew = recheckEditedDraftClient({ ...IG_DRAFT, hashtags: ["#Ecomdy", "#SmartPlus"] });
+    expect(igTooFew.flags).toContainEqual(
+      expect.objectContaining({ rule_id: "IG_HASHTAG_MIN", severity: "info", overridable: true }),
+    );
+    expect(igTooFew.blocking).toBe(false);
+
+    const igExact5 = recheckEditedDraftClient({
+      ...IG_DRAFT,
+      hashtags: ["#Ecomdy", "#TikTokAds", "#SmartPlus", "#QuangCao", "#Marketing"],
+    });
+    expect(igExact5.flags.some((f) => f.rule_id === "IG_HASHTAG_MIN" || f.rule_id === "IG_HASHTAG_COUNT")).toBe(false);
+
+    const fbTooFew = recheckEditedDraftClient({ ...FB_DRAFT, text: "Hook mới.", hashtags: ["#Ecomdy"] });
+    expect(fbTooFew.flags).toContainEqual(
+      expect.objectContaining({ rule_id: "FB_HASHTAG_COUNT", severity: "info", overridable: true }),
+    );
+  });
+
+  it("Việc 1e + 2c: recheckEditedDraftClient gom cảnh báo cùng câu và tự đóng cờ khi evidence biến mất", () => {
+    const baseReview: DraftReview = {
+      ref: "facebook:public",
+      blocking: true,
+      needs_review: true,
+      flags: [
+        {
+          rule_id: "AI_UNSUPPORTED_CLAIM",
+          category: "grounding",
+          severity: "block",
+          evidence: "Tự tử do nợ nần, cờ bạc",
+          explanation: "Không có trong nguồn.",
+          suggestion: "Bỏ chi tiết này.",
+          overridable: false,
+          detected_by: "gemini",
+        },
+      ],
+    };
+
+    // Khi câu vẫn còn cả AI_UNSUPPORTED_CLAIM + CNT-01 + CNT-08 → gom thành 1 thẻ duy nhất.
+    const stillBad: VariantDraft = {
+      ...FB_DRAFT,
+      text: "Tự tử do nợ nần, cờ bạc.\nNguồn: TikTok Newsroom, 07/10/2024.",
+    };
+    const groupedRes = recheckEditedDraftClient(stillBad, baseReview);
+    const sentenceCard = groupedRes.flags.find((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM");
+    expect(sentenceCard?.merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["AI_UNSUPPORTED_CLAIM", "CNT-01", "CNT-08"]),
+    );
+
+    // Khi câu đã được sửa sạch → tự đóng AI_UNSUPPORTED_CLAIM lẫn CNT-01/CNT-08.
+    const fixed: VariantDraft = {
+      ...FB_DRAFT,
+      text: "Cập nhật chính thức về Smart+.\nNguồn: TikTok Newsroom, 07/10/2024.",
+    };
+    const fixedRes = recheckEditedDraftClient(fixed, baseReview);
+    expect(fixedRes.flags.some((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM")).toBe(false);
+    expect(fixedRes.flags.some((f) => f.rule_id === "CNT-01" || f.rule_id === "CNT-08")).toBe(false);
+    expect(fixedRes.blocking).toBe(false);
   });
 });

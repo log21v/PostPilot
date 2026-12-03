@@ -74,16 +74,19 @@ describe("TC-CHK-02, TC-CHK-10: bộ fixture B2 Nắng Sân Trường Studio", (
       const [r] = await reviewDrafts({ ...NST, drafts: [c.draft] }, {}, deps);
       const blocks = r.flags.filter((f) => f.severity === "block");
       expect(blocks, JSON.stringify(r.flags, null, 1)).toHaveLength(c.expectBlocks);
-      for (const rule of c.rules ?? []) expect(r.flags.map((f) => f.rule_id)).toContain(rule);
+      const allRuleIds = r.flags.flatMap((f) => [f.rule_id, ...(f.merged_sources?.map((s) => s.rule_id) ?? [])]);
+      for (const rule of c.rules ?? []) expect(allRuleIds).toContain(rule);
       expect(r.blocking).toBe(c.expectBlocks > 0);
     });
   }
 
-  it("F-B2-01: từ cấm tách riêng từng từ (không gộp)", async () => {
+  it("F-B2-01: từ cấm cùng câu được gộp 1 thẻ nhưng giữ đủ 2 nguồn trong merged_sources", async () => {
     const c = B2_CASES.find((x) => x.id === "F-B2-01")!;
     const { deps } = mock(c.ai.map((a) => ({ ...a, variant_ref: c.draft.ref })));
     const [r] = await reviewDrafts({ ...NST, drafts: [c.draft] }, {}, deps);
-    expect(r.flags.filter((f) => f.rule_id === "WS_PROHIBITED_TERM").map((f) => f.evidence)).toEqual(['"cam kết"', '"đẹp nhất"']);
+    const wsCard = r.flags.find((f) => f.rule_id === "WS_PROHIBITED_TERM");
+    expect(wsCard).toBeDefined();
+    expect(wsCard?.merged_sources?.map((s) => s.evidence)).toEqual(['"cam kết"', '"đẹp nhất"']);
   });
 });
 
@@ -222,17 +225,17 @@ describe("T17 (D40, Q-AG-15): từ cấm trên đoạn chỉ có emoji → Cần
     expect(r.flags.map((f) => f.rule_id)).toEqual(expect.arrayContaining(["VOICE_EMOJI", "AI_BANNED_TERM"]));
   });
 
-  it("từ cấm của workspace là emoji (luật code) → review; từ cấm có chữ → vẫn block", async () => {
+  it("từ cấm của workspace là emoji (luật code) → review; từ cấm có chữ → vẫn block (khác câu tách 2 thẻ)", async () => {
     const { deps } = mock([]);
     const brand = { ...NST_DEMO_BRAND, banned_terms: ["🔥", "cam kết"] };
     const [r] = await reviewDrafts(
-      { ...NST, brand, drafts: [{ ref: "x", channel: "facebook", segment_id: null, text: "Hot 🔥 NST cam kết", hashtags: [] }] },
+      { ...NST, brand, drafts: [{ ref: "x", channel: "facebook", segment_id: null, text: "Hot 🔥.\nNST cam kết.", hashtags: [] }] },
       {},
       deps,
     );
     const ws = r.flags.filter((f) => f.rule_id === "WS_PROHIBITED_TERM").map((f) => [f.evidence, f.severity]);
     expect(ws).toEqual([
-      ['"🔥"', "review"],
+      ["Hot 🔥.", "review"],
       ['"cam kết"', "block"],
     ]);
   });
@@ -416,7 +419,8 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
 
     expect(generate).toHaveBeenCalledTimes(1);
     expect(generate.mock.calls[0][0].prompt).not.toContain("WS_PROHIBITED_TERM");
-    expect(r.flags.map((f) => f.rule_id)).toEqual(
+    const allRuleIds = r.flags.flatMap((f) => [f.rule_id, ...(f.merged_sources?.map((s) => s.rule_id) ?? [])]);
+    expect(allRuleIds).toEqual(
       expect.arrayContaining(["WS_PROHIBITED_TERM", "NUMBER_NOT_IN_SOURCES"]),
     );
     expect(r.blocking).toBe(true);
@@ -434,14 +438,22 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     // Không có candidate_verdicts
     const { deps: depsMissing } = mockWithVerdicts([]);
     const [rMissing] = await reviewDrafts({ ...SMART_PLUS, drafts: [draft] }, {}, depsMissing);
-    expect(rMissing.flags.map((f) => f.rule_id)).toEqual(
+    const missingRuleIds = rMissing.flags.flatMap((f) => [
+      f.rule_id,
+      ...(f.merged_sources?.map((s) => s.rule_id) ?? []),
+    ]);
+    expect(missingRuleIds).toEqual(
       expect.arrayContaining(["CNT-07", "CNT-01", "NUMBER_NOT_IN_SOURCES"]),
     );
 
     // candidate_verdicts sai định dạng → zod .catch(undefined) không làm sập bước 4 và giữ hết ứng viên
     const { deps: depsMalformed } = mockWithVerdicts([], "sai-dinh-dang");
     const [rMalformed] = await reviewDrafts({ ...SMART_PLUS, drafts: [draft] }, {}, depsMalformed);
-    expect(rMalformed.flags.map((f) => f.rule_id)).toEqual(
+    const malformedRuleIds = rMalformed.flags.flatMap((f) => [
+      f.rule_id,
+      ...(f.merged_sources?.map((s) => s.rule_id) ?? []),
+    ]);
+    expect(malformedRuleIds).toEqual(
       expect.arrayContaining(["CNT-07", "CNT-01", "NUMBER_NOT_IN_SOURCES"]),
     );
 
@@ -494,10 +506,107 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
 
     const merged = mergeFlags([codeFlag], [aiFlag]);
     expect(merged).toHaveLength(1);
+    expect(merged[0].rule_id).toBe("CNT-01");
     expect(merged[0].severity).toBe("block");
-    expect(merged[0].explanation).toBe("Nội dung nhắc tới hành vi tự tử gây rủi ro chính sách nghiêm trọng.");
+    expect(merged[0].has_sensitive_terms).toBe(true);
+    expect(merged[0].explanation).toContain("Nội dung nhắc tới hành vi tự tử gây rủi ro chính sách nghiêm trọng.");
+    expect(merged[0].explanation).toContain("uyển ngữ");
+    expect(merged[0].suggestion).toContain("nghĩ quẩn");
     expect(merged[0].merged_sources?.map((s) => s.rule_id)).toEqual(
       expect.arrayContaining(["CNT-01", "AI_SENSITIVE_TOPIC"]),
+    );
+  });
+
+  it("A: gộp CNT-01 + REACH_SENSITIVE_WORDING (+ AI_SENSITIVE_TOPIC) cùng từ thành 1 thẻ 'Từ ngữ nhạy cảm' có gợi ý Tầng 1 và đủ merged_sources", () => {
+    const cnt01 = {
+      rule_id: "CNT-01",
+      category: "content" as const,
+      severity: "review" as const,
+      evidence: '"tự tử"',
+      explanation: "Có từ thuộc nhóm nhạy cảm.",
+      suggestion: "Bỏ hoặc diễn đạt lại.",
+      overridable: true,
+      detected_by: "code" as const,
+    };
+    const reach = {
+      rule_id: "REACH_SENSITIVE_WORDING",
+      category: "content" as const,
+      severity: "info" as const,
+      evidence: '"tự tử"',
+      explanation: "Bài đúng ngữ cảnh nhưng còn từ gốc nhạy cảm.",
+      suggestion: 'Thay bằng uyển ngữ Tầng 1: "tự tử" → "nghĩ quẩn".',
+      overridable: true,
+      detected_by: "code" as const,
+    };
+    const aiSensitive = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      type: "sensitive_topic",
+      severity: "block",
+      overridable: true,
+      rule_id: "AI_SENSITIVE_TOPIC",
+      excerpt: "ngăn ngừa tự tử ở học sinh",
+      explanation: "Nhắc đến chủ đề tự hại cần diễn đạt cẩn trọng.",
+      suggestion: "Chuyển sang cách nói uyển ngữ.",
+    });
+
+    // Trường hợp 1: CNT-01 + REACH_SENSITIVE_WORDING (không có AI)
+    const mergedTwo = mergeFlags([cnt01, reach], []);
+    expect(mergedTwo).toHaveLength(1);
+    expect(mergedTwo[0].rule_id).toBe("CNT-01");
+    expect(mergedTwo[0].severity).toBe("review");
+    expect(mergedTwo[0].has_sensitive_terms).toBe(true);
+    expect(mergedTwo[0].explanation).toContain("hạn chế");
+    expect(mergedTwo[0].explanation).toContain("uyển ngữ");
+    expect(mergedTwo[0].suggestion).toContain("nghĩ quẩn");
+    expect(mergedTwo[0].merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["CNT-01", "REACH_SENSITIVE_WORDING"]),
+    );
+
+    // Trường hợp 2: CNT-01 + REACH_SENSITIVE_WORDING + AI_SENSITIVE_TOPIC → mức cao nhất (block)
+    const mergedThree = mergeFlags([cnt01, reach], [aiSensitive]);
+    expect(mergedThree).toHaveLength(1);
+    expect(mergedThree[0].rule_id).toBe("CNT-01");
+    expect(mergedThree[0].severity).toBe("block");
+    expect(mergedThree[0].has_sensitive_terms).toBe(true);
+    expect(mergedThree[0].merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["CNT-01", "REACH_SENSITIVE_WORDING", "AI_SENSITIVE_TOPIC"]),
+    );
+  });
+
+  it("B: cờ khác chứa từ nhạy cảm trong bằng chứng sẽ gắn has_sensitive_terms, gộp lời khuyên và không tạo thẻ nhạy cảm trùng", () => {
+    const unsupportedClaim = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      type: "unsupported_claim",
+      severity: "block",
+      overridable: false,
+      rule_id: "AI_UNSUPPORTED_CLAIM",
+      excerpt: "nợ nần hoặc bị lừa đảo cho vay lãi suất cao",
+      explanation: "Chi tiết này không có trong nguồn.",
+      suggestion: "Bỏ chi tiết không có trong nguồn.",
+    });
+    const separateSensitive = {
+      rule_id: "REACH_SENSITIVE_WORDING",
+      category: "content" as const,
+      severity: "info" as const,
+      evidence: '"lừa đảo"',
+      explanation: "Từ nhạy cảm dễ bị bóp tương tác.",
+      suggestion: 'Thay "lừa đảo" bằng "hành vi gian lận".',
+      overridable: true,
+      detected_by: "code" as const,
+    };
+
+    const merged = mergeFlags([separateSensitive], [unsupportedClaim]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].rule_id).toBe("AI_UNSUPPORTED_CLAIM");
+    expect(merged[0].severity).toBe("block");
+    expect(merged[0].has_sensitive_terms).toBe(true);
+    expect(merged[0].explanation).toContain("Chi tiết này không có trong nguồn");
+    expect(merged[0].explanation).toContain("từ dễ bị nền tảng hạn chế");
+    expect(merged[0].explanation).toContain("lừa đảo");
+    expect(merged[0].suggestion).toContain("bỏ chi tiết không có trong nguồn hoặc viết lại bằng uyển ngữ");
+    expect(merged[0].suggestion).toContain("hành vi gian lận");
+    expect(merged[0].merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["AI_UNSUPPORTED_CLAIM", "REACH_SENSITIVE_WORDING"]),
     );
   });
 
@@ -526,5 +635,211 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     const merged = mergeFlags([numFlag, igFlag], []);
     expect(merged).toHaveLength(2);
     expect(merged.map((f) => f.rule_id)).toEqual(["NUMBER_NOT_IN_SOURCES", "IG_CAPTION_LENGTH"]);
+  });
+
+  it("D53: gộp cờ quy cách API cứng với cờ mềm không làm mất tính chặn (overridable=false, severity=block, giữ rule_id cứng)", () => {
+    const hardFlag = {
+      rule_id: "IG_CAPTION_LENGTH",
+      category: "platform_spec" as const,
+      severity: "block" as const,
+      evidence: "2300 ký tự",
+      explanation: "Caption Instagram tối đa 2200 ký tự.",
+      suggestion: "Rút gọn còn tối đa 2200 ký tự.",
+      overridable: false,
+      detected_by: "code" as const,
+    };
+    const softAiFlag = aiCheckToFlag({
+      variant_ref: "instagram:public",
+      type: "platform_spec",
+      severity: "review",
+      overridable: true,
+      rule_id: "AI_PLATFORM_SPEC",
+      excerpt: "2300 ký tự",
+      explanation: "Caption dài hơn giới hạn của Instagram Feed.",
+      suggestion: "Rút gọn bài đăng Instagram.",
+    });
+
+    const merged = mergeFlags([hardFlag], [softAiFlag]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].rule_id).toBe("IG_CAPTION_LENGTH");
+    expect(merged[0].severity).toBe("block");
+    expect(merged[0].overridable).toBe(false);
+    expect(merged[0].merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["IG_CAPTION_LENGTH", "AI_PLATFORM_SPEC"]),
+    );
+  });
+
+  it("03/12/2026: bước 4 gắn info cho IG < 5 hashtag và FB ngoài 3–7 hashtag, không chặn cứng", async () => {
+    const { deps } = mock([]);
+    const [igRes, fbRes] = await reviewDrafts(
+      {
+        ...SMART_PLUS,
+        drafts: [
+          {
+            ref: "instagram:public",
+            channel: "instagram",
+            segment_id: null,
+            text: "TikTok ra mắt Smart+ cho nhà quảng cáo.\n\nNguồn: TikTok Newsroom, 07/10/2024.",
+            hashtags: ["#Ecomdy", "#TikTokAds", "#SmartPlus"],
+          },
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "TikTok ra mắt Smart+ cho nhà quảng cáo.\n\nNguồn: TikTok Newsroom, 07/10/2024.",
+            hashtags: Array.from({ length: 8 }, (_, i) => `#Tag${i + 1}`),
+          },
+        ],
+      },
+      {},
+      deps,
+    );
+
+    expect(igRes.blocking).toBe(false);
+    expect(igRes.needs_review).toBe(false);
+    expect(igRes.flags).toContainEqual(
+      expect.objectContaining({
+        rule_id: "IG_HASHTAG_MIN",
+        severity: "info",
+        overridable: true,
+        explanation: "Instagram nên có đủ 5 hashtag đúng chủ đề.",
+      }),
+    );
+
+    expect(fbRes.blocking).toBe(false);
+    expect(fbRes.needs_review).toBe(false);
+    expect(fbRes.flags).toContainEqual(
+      expect.objectContaining({
+        rule_id: "FB_HASHTAG_COUNT",
+        severity: "info",
+        overridable: true,
+      }),
+    );
+  });
+
+  it("Việc 2: câu 'Tự tử do nợ nần, cờ bạc, chế độ chính trị' có AI_UNSUPPORTED_CLAIM + CNT-01 + CNT-08 → gộp thành 1 thẻ duy nhất", async () => {
+    const sentence = "Tự tử do nợ nần, cờ bạc, chế độ chính trị";
+    const fullDraft = `Mở đầu bài viết.\n${sentence}.\nKết thúc bài.`;
+    const codeCnt01 = {
+      rule_id: "CNT-01",
+      category: "content" as const,
+      severity: "review" as const,
+      evidence: '"tự tử"',
+      explanation: "Có từ thuộc nhóm nhạy cảm.",
+      suggestion: "Diễn đạt lại an toàn hơn.",
+      overridable: true,
+      detected_by: "code" as const,
+    };
+    const codeCnt08 = {
+      rule_id: "CNT-08",
+      category: "content" as const,
+      severity: "review" as const,
+      evidence: '"cờ bạc"',
+      explanation: "Nhắc tới nhóm hàng hoặc dịch vụ bị hạn chế.",
+      suggestion: "Bỏ phần này hoặc xác nhận pháp lý.",
+      overridable: true,
+      detected_by: "code" as const,
+    };
+    const aiUnsupported = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      type: "unsupported_claim",
+      severity: "block",
+      overridable: false,
+      rule_id: "AI_UNSUPPORTED_CLAIM",
+      excerpt: "Tự tử do nợ nần ... chế độ chính trị",
+      explanation: "Chi tiết này không có trong nguồn.",
+      suggestion: "Bỏ chi tiết không có trong nguồn.",
+    });
+    const standaloneFlag = {
+      rule_id: "IG_HASHTAG_COUNT",
+      category: "platform_spec" as const,
+      severity: "review" as const,
+      evidence: "8 hashtag",
+      explanation: "Quá 5 hashtag.",
+      suggestion: "Giảm còn 5 hashtag.",
+      overridable: true,
+      detected_by: "code" as const,
+    };
+
+    const merged = mergeFlags([codeCnt01, codeCnt08, standaloneFlag], [aiUnsupported], [], fullDraft);
+    // 1 thẻ gộp cho câu + 1 cờ quy cách không định vị được câu giữ nguyên
+    expect(merged).toHaveLength(2);
+
+    const grouped = merged.find((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM")!;
+    expect(grouped).toBeDefined();
+    expect(grouped.severity).toBe("block");
+    expect(grouped.overridable).toBe(false);
+    expect(grouped.has_sensitive_terms).toBe(true);
+    expect(grouped.evidence).toBe(`${sentence}.`);
+    expect(grouped.suggestion).toContain("nghĩ quẩn");
+    expect(grouped.merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["AI_UNSUPPORTED_CLAIM", "CNT-01", "CNT-08"]),
+    );
+
+    // Cờ không định vị được câu giữ nguyên
+    expect(merged.some((f) => f.rule_id === "IG_HASHTAG_COUNT")).toBe(true);
+  });
+
+  it("chế độ ý tưởng (inputMode idea): unsupported_claim đổi thành AI_NEEDS_VERIFICATION (review, overridable: true); NUMBER_NOT_IN_SOURCES vẫn block", async () => {
+    const rawAiCheck = {
+      variant_ref: "facebook:public",
+      type: "unsupported_claim" as const,
+      severity: "block" as const,
+      overridable: false,
+      rule_id: "AI_UNSUPPORTED_CLAIM",
+      excerpt: "Nghiên cứu của Đại học ABC chỉ ra điều này",
+      explanation: "Tên nghiên cứu chưa có nguồn kiểm chứng.",
+      suggestion: "Kiểm chứng hoặc bỏ tên nghiên cứu cụ thể.",
+    };
+
+    // Chế độ ý tưởng: review + overridable + AI_NEEDS_VERIFICATION
+    const ideaFlag = aiCheckToFlag(rawAiCheck, "idea");
+    expect(ideaFlag.rule_id).toBe("AI_NEEDS_VERIFICATION");
+    expect(ideaFlag.severity).toBe("review");
+    expect(ideaFlag.overridable).toBe(true);
+
+    // Chế độ có nguồn: giữ nguyên block + overridable false + AI_UNSUPPORTED_CLAIM
+    const sourceFlag = aiCheckToFlag(rawAiCheck, "source_text");
+    expect(sourceFlag.rule_id).toBe("AI_UNSUPPORTED_CLAIM");
+    expect(sourceFlag.severity).toBe("block");
+    expect(sourceFlag.overridable).toBe(false);
+
+    // Chạy reviewDrafts đầy đủ ở chế độ ý tưởng: AI_NEEDS_VERIFICATION là review, nhưng số bịa (87%) vẫn block!
+    const reviews = await reviewDrafts(
+      {
+        drafts: [
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "Nghiên cứu của Đại học ABC chỉ ra điều này.\n\nGiúp giảm 87% căng thẳng mỗi ngày.",
+            hashtags: ["#SucKhoeTinhThan", "#CanBang", "#NghiNgoi"],
+          },
+        ],
+        brand: ECOMDY_DEMO_BRAND,
+        mode: "update",
+        facts: [],
+        chunks: [],
+        inputMode: "idea",
+        userBrief: "Viết lời khuyên giữ cân bằng công việc và nghỉ ngơi.",
+      },
+      {},
+      {
+        generate: async () => JSON.stringify({ checks: [rawAiCheck] }),
+        sleep: async () => {},
+        cache: false,
+      },
+    );
+
+    expect(reviews).toHaveLength(1);
+    const numFlag = reviews[0].flags.find((f) => f.rule_id === "NUMBER_NOT_IN_SOURCES");
+    const verifyFlag = reviews[0].flags.find((f) => f.rule_id === "AI_NEEDS_VERIFICATION");
+    expect(numFlag).toBeDefined();
+    expect(numFlag?.severity).toBe("block");
+    expect(numFlag?.overridable).toBe(false);
+    expect(verifyFlag).toBeDefined();
+    expect(verifyFlag?.severity).toBe("review");
+    expect(verifyFlag?.overridable).toBe(true);
+    expect(reviews[0].blocking).toBe(true);
   });
 });

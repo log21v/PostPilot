@@ -39,10 +39,25 @@ describe("flagHighlightLogic", () => {
 
   it("flagTitle đổi mã luật sang lời thường và fallback về câu đầu của explanation", () => {
     expect(flagTitle(makeFlag({ rule_id: "AI_OVERGENERALIZATION" }))).toBe("Số liệu bị khái quát hóa");
+    expect(flagTitle(makeFlag({ rule_id: "AI_NEEDS_VERIFICATION" }))).toBe("Cần kiểm chứng");
     expect(flagTitle(makeFlag({ rule_id: "IG_CAPTION_LENGTH" }))).toBe("Chưa đúng quy cách Instagram");
     expect(
       flagTitle(makeFlag({ rule_id: "CUSTOM_UNKNOWN", explanation: "Cần xem lại cấu trúc câu. Chi tiết thêm." })),
     ).toBe("Cần xem lại cấu trúc câu");
+
+    // Thẻ gộp nhiều vấn đề cùng câu nối tiêu đề bằng " · "
+    expect(
+      flagTitle(
+        makeFlag({
+          rule_id: "AI_UNSUPPORTED_CLAIM",
+          merged_sources: [
+            { rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "x", explanation: "Không có trong nguồn." },
+            { rule_id: "CNT-01", evidence: '"tự tử"', explanation: "Từ nhạy cảm." },
+            { rule_id: "CNT-08", evidence: '"cờ bạc"', explanation: "Nhóm hàng hạn chế." },
+          ],
+        }),
+      ),
+    ).toBe("Thông tin không có trong nguồn · Từ ngữ nhạy cảm · Nhóm hàng bị hạn chế");
   });
 
   it("findExcerptRanges chuẩn hóa khoảng trắng, giữ dấu tiếng Việt và không phân biệt hoa thường", () => {
