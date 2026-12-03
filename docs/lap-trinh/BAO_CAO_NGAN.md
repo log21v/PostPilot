@@ -237,3 +237,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: chưa đủ “Xong khi” Vercel và chi phí AI; ảnh test local chưa chứng minh Gemini có chạy/đã trả cờ.
 - Câu hỏi cho luồng Lập trình: Q-AG-28: Long cung cấp ảnh chụp ba trạng thái tiến độ và cảnh báo sau xử lý (nếu có), xác nhận ảnh thử không có người và key Gemini phù hợp; sau đó kiểm Vercel bằng ảnh đã soát.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 17:14 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## MT-P3 — Xác minh ba bước và cờ ảnh local — 03/12/2026 17:18 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong kiểm giao diện local cho ảnh thử; chưa thử Vercel/chốt chi phí Gemini.
+- File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại; code trước đó đạt 654/654 test, build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": ảnh chụp người giao gửi hiển thị thông báo thành công; ba ô “Kiểm nội dung”, “Giảm dung lượng”, “Cắt tỷ lệ 4:5” đều ✓; cờ “Ảnh có logo hoặc hình mờ của thương hiệu khác.” được hiển thị. Kết quả này cùng DB 2 ảnh xác nhận luồng local chạy hết ba bước và có đầu ra kiểm ảnh, không phải chỉ thông báo thành công giả. Cờ loại `review` cần người xem quyền sử dụng trước khi dùng ảnh cho bài; ảnh thử chưa được nối vào bài. Không tự suy ra model, số lượt gọi hay chi phí từ ảnh chụp; chưa thử Vercel.
+- Lệch so với giấy 2.1: cờ ảnh hiện tại ở Kho ảnh, chưa đi vào `imageFlags` của bài do Thùy giữ.
+- Câu hỏi cho luồng Lập trình: Q-AG-28 vẫn cần xác nhận key trả phí Vercel và số lượt gọi/chi phí bằng log an toàn, rồi thử trên Vercel với ảnh đã soát.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:18 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
