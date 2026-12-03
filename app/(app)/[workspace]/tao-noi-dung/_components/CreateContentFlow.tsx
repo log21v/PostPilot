@@ -714,17 +714,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
-    const skipSegments = skipsSegmentStep(workspace, chosenMode);
+    const skipSegments = skipsSegmentStep(workspace);
     setSegmentStepSkipped(skipSegments);
     try {
       setAssessError(null);
       if (skipSegments) {
-        // D58: chiến dịch của thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
+        // D58, D59: thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
         setSegmentRows([]);
         setSegmentFlags([]);
         setStage("assess_segments", {
           status: "done",
-          summary: "Bỏ qua: chiến dịch này viết bài chung, không chia nhóm khách.",
+          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
         });
         await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
         return;
@@ -1647,7 +1647,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
               {segmentStepSkipped && (
                 <p className="border-t border-border pt-3 text-caption text-muted-foreground">
-                  Chiến dịch này viết bài chung, không chia nhóm khách.
+                  Thương hiệu này viết bài chung, không chia nhóm khách.
                 </p>
               )}
 

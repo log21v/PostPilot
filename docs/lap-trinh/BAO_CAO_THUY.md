@@ -924,3 +924,22 @@ feat/mt-p3a-analyze-image
   - `hasCitableSource` (`generateVariants.ts`): có nguồn để ghi khi có link, **hoặc** có cả nơi đăng lẫn ngày đăng. Lý do: nếu chỉ bỏ đoán ngày, bài như lần chạy trên sẽ thành "Nguồn: Nắng Sân Trường Studio, chưa rõ ngày.". Bài đọc từ link giữ luật cũ (vẫn đòi dòng nguồn, thiếu ngày vẫn bị `SOURCE_DATE_MISSING`).
   - Phương án (b) (bỏ dòng nguồn khi nơi đăng là chính thương hiệu, kể cả khi có ngày) chưa làm, chờ Long.
   - Test +4. `npm run check` xanh (804 test), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp #52.
+
+## D59 + đối chiếu 5 tài liệu chính sách — 04/12/2026 (giờ VN)
+- Người giao: Long (tin nhắn 04/12, sau khi gộp #52 và đẩy 5 file `docs/chinh-sach/`). Nhánh: `feat/d59-doi-chieu-chinh-sach` · PR: #53 · Trạng thái: **Xong phần code và đối chiếu**, chờ Long gộp. Chạy lại trên Vercel sau khi gộp.
+- **Đối chiếu (giấy 2.12 mục 8, hạn trước 05/12):** bảng đầy đủ ở `docs/lap-trinh/DOI_CHIEU_CHINH_SACH_THUY.md`. Tóm tắt:
+  - Tên mục ghi trong thẻ cảnh báo: 21/22 khớp. Sai 1 (`fbCircumvention`); **đã sửa nhãn**, không đổi luật.
+  - Từ trong code đều có trong tài liệu; danh sách email spam khớp 22/22.
+  - Tài liệu có nhiều từ mà code chưa có (đánh bạc, cá độ, xổ số, cầm đồ, nâng mũi…). **Chưa thêm** vì thêm từ là đổi luật.
+  - Nhiều cặp thay từ Tầng 1 là suy ra theo công thức, không có nguyên văn trong tài liệu.
+  - Sửa chú thích nguồn của `CIRCUMVENTION_TARGET_TERMS`.
+  - Câu hỏi: **Q-AG-35a/b/c** (trong file đối chiếu, mục 7).
+- **D59:**
+  - **CNT-06** (đòi mật khẩu/OTP): giữ Chặn, không bỏ qua được. Code đã đúng sẵn; thêm test (cả dòng DB lưu `false`).
+  - **2 lời giải thích** bỏ ý "giảm phân phối / bóp tương tác":
+    - Thẻ gộp từ nhạy cảm (`sentence.ts`): "Bài có từ ngữ nhạy cảm, kể cả khi đúng ngữ cảnh. Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa." Khi có lời của AI thì nối thêm câu "Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa."
+    - `SENSITIVE_CONTEXT_FRAMING` (`policyChecks.ts`): "…Đóng khung ngữ cảnh đầy đủ giúp người đọc và người duyệt hiểu đúng mục đích hỗ trợ của bài."
+  - **Bỏ dòng nguồn khi tự giới thiệu:** `isSelfPublishedSource` so nơi đăng với tên thương hiệu (không phân biệt hoa thường, dấu; "Fanpage Ecomdy" cũng tính). Trùng thì không ghi "Nguồn:", kể cả khi có ngày hay link; không gắn cờ thiếu nguồn. Nguồn bên ngoài (ví dụ TikTok Newsroom) giữ luật cũ.
+  - **Nắng Sân Trường Studio tắt bước nhóm khách ở cả chế độ Cập nhật** (D58 mới tắt ở Chiến dịch). `skipsSegmentStep(workspace)`; chữ trên màn hình đổi thành "Thương hiệu này viết bài chung, không chia nhóm khách."
+- Test: thêm `lib/checks/d59.test.ts` (7 test), sửa `d58.test.ts` (nhóm khách) và 1 test cũ đang chờ chữ "hạn chế". `npm run check` xanh (809 test), `npm run build` xanh.
+- Gọi Gemini thật: 0 lần.

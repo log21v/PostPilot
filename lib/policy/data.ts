@@ -73,7 +73,7 @@ export const POLICY_SOURCES = {
   },
   fbCircumvention: {
     file: "CHINH_SACH_FACEBOOK_2026.md",
-    section: "Mục 3 (Chống lách chính sách)",
+    section: "Mục 3, ý 3 (Quy trình kháng nghị — Cố tình lách chính sách)",
     note: POLICY_SOURCE_NOTE,
   },
   igRecommendation: {
@@ -433,7 +433,11 @@ export const EMAIL_SPAM_TRIGGER_TERMS: readonly string[] = [
   "bạn đã được chọn",
 ];
 
-/** Từ nhạy cảm hay bị cố tình chèn dấu/ký tự để lách kiểm duyệt (CHU_DE_TU_NGU_NHAY_CAM.md §Nguyên tắc 3). */
+/**
+ * Từ nhạy cảm hay bị cố tình chèn dấu/ký tự để lách kiểm duyệt. Nguyên tắc 3 của CHU_DE_TU_NGU_NHAY_CAM.md chỉ nêu ví dụ
+ * (giảm cân, trị mụn, vay tiền, sex); các từ còn lại lấy từ các nhóm từ nhạy cảm ở trên và HUONG_DAN_VIET_LACH_ALGOSPEAK.md Mục 5
+ * (đối chiếu 04/12/2026, xem docs/lap-trinh/DOI_CHIEU_CHINH_SACH_THUY.md).
+ */
 export const CIRCUMVENTION_TARGET_TERMS: readonly string[] = [
   "giảm cân",
   "trị mụn",
