@@ -797,7 +797,7 @@ feat/mt-p3a-analyze-image
 - `npm run check`: xanh (**629 test**). Gọi Gemini: 0 lần.
 
 ## D56 — Link chính thức và ngày xem cho 4 tài liệu chính sách — 04/12/2026 (giờ VN)
-- Người giao: Long (giấy GIAO_VIEC_THUY 2.8, "Việc còn của bạn") · Nhánh: `feat/d56-link-chinh-sach` · PR: (điền sau khi mở)
+- Người giao: Long (giấy GIAO_VIEC_THUY 2.8, "Việc còn của bạn") · Nhánh: `feat/d56-link-chinh-sach` · PR: #49
 - Trạng thái: **Xong phần code**, chờ Long gộp. Hạn D56: trước 05/12.
 - Trước khi làm: kéo `main` ad0b90b (đã có #43–#48).
 - 4 tài liệu và trang chính thức (Thùy mở từng trang ngày **04/12/2026**, đều mở được):
