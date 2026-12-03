@@ -202,7 +202,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [reviewError, setReviewError] = useState<StepError | null>(null);
   const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
   const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
-  const [knowledgeSource, setKnowledgeSource] = useState<"demo">("demo");
+  const [knowledgeSource, setKnowledgeSource] = useState<"db" | "demo">("demo");
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
@@ -423,7 +423,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     setStage("retrieve_rag", {
       status: "done",
-      summary: `Đã tra ${writeRes.knowledgeUsed.length} đoạn tri thức (dữ liệu mẫu).`,
+      summary: `Đã tra ${writeRes.knowledgeUsed.length} đoạn tri thức${writeRes.knowledgeSource === "demo" ? " (dữ liệu mẫu)" : ""}.`,
     });
     setStage("write_captions", {
       status: "done",
