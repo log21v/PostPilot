@@ -874,3 +874,25 @@ feat/mt-p3a-analyze-image
 - **Q-AG-32:** người dùng dán nguyên văn thông báo chính thức mà không kèm link thì bài sẽ không có dòng nguồn. Long muốn khác (ví dụ hỏi nơi đăng) thì Thùy sửa tiếp.
 - `CreateContentFlow.tsx`: bỏ "(dữ liệu mẫu)" ở 2 dòng chữ lúc bước tra kho đang chờ hoặc đang chạy. Dòng kết quả cuối vẫn ghi đúng khi là dữ liệu mẫu.
 - Test +4. `npm run check` xanh (770 test trên nhánh này), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp.
+
+## D58 (giấy 2.12) — 10 luật bỏ qua được, lời giải thích uyển ngữ, NST Chiến dịch bỏ bước nhóm khách — 04/12/2026 (giờ VN)
+- Người giao: Long (giấy 2.12, D58 chốt 04/12 01:57, trả lời Q-AG-29/30/31/32). Nhánh: `feat/d58-luat-bo-qua` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp.
+- **Mục 1, 10 luật đổi sang bỏ qua được, giữ mức Chặn:**
+  - `lib/checks/draftChecks.ts`: `RAG_UNKNOWN_FACT_ID`, `RAG_UNKNOWN_CHUNK_ID`, `RAG_SAMPLE_AS_EVIDENCE`, `SOURCE_DATE_MISSING`, `NUMBER_NOT_IN_SOURCES` (cả 2 chỗ tạo cờ), `VAR_NOT_IN_MATRIX`.
+  - `lib/checks/reviewDrafts.ts`: `AI_UNSUPPORTED_CLAIM`, `AI_OVERGENERALIZATION`.
+  - `lib/checks/content.ts`: `CNT-03` (số CCCD).
+  - `IMG-SENSITIVE`: Long đã đổi ở PR #51 (commit 15cf509), Thùy không sửa thêm.
+  - DB: `toCheckRows` (`persist.ts`) lưu đúng `overridable` của cờ, nên từ nay bảng `checks` lưu `true` cho 10 mã này. Riêng 6 mã quy cách API Instagram vẫn ép `false`.
+  - Sửa 5 test cũ đang chờ giá trị `false`.
+- **Mục 2, lời giải thích `REACH_SENSITIVE_WORDING`:** bỏ "dễ bị bộ lọc tự động bóp tương tác" và "an toàn phân phối". Lời mới: "Bài đúng ngữ cảnh nhưng vẫn dùng từ gốc nhạy cảm. Nên thay bằng cách nói trang trọng hơn, giữ nguyên nghĩa." Cặp thay từ giữ nguyên.
+- **Mục 4, NST chế độ Chiến dịch tắt bước nhóm khách:**
+  - Thêm `skipsSegmentStep(workspace, mode)` ở `lib/pipeline/segments.ts`. Chỉ áp dụng cho `nang-san-truong-studio` ở chế độ Chiến dịch; chế độ Cập nhật và Ecomdy giữ nguyên.
+  - `CreateContentFlow.tsx`: khi bỏ qua thì không gọi bước nhóm khách (đỡ 1 lần gọi Gemini). Vạch "Xác định tệp khách hàng" ghi "Bỏ qua: chiến dịch này viết bài chung, không chia nhóm khách.", rồi đi thẳng sang viết bài với danh sách nhóm rỗng. Khi đó chỉ có bài Facebook/Instagram công khai, không có email hay tin nhắn riêng theo nhóm. Khung tóm tắt hiện 1 dòng giải thích thay cho danh sách nhóm.
+  - Không seed nhóm khách NST (đúng giấy).
+- **Mục 3 (giữ như PR #50):** không sửa gì.
+- **Mục 5, cờ ảnh:** chưa làm. Đọc DB 04/12 02:35: bảng `assets` **chưa có** cột `image_flags`. Chờ Ngân báo xong migration rồi Thùy nối `reviewDraftsAction`.
+- Test: thêm `lib/checks/d58.test.ts` (9 test: đủ 10 mã, mức Chặn + bỏ qua được, dòng DB, mã cứng vẫn không bỏ qua được, lời giải thích mới, `skipsSegmentStep`). `npm run check` xanh (800 test), `npm run build` xanh.
+- Gọi Gemini thật: 0 lần.
+- **Q-AG-33 (Long xem):**
+  - `CNT-06` (bài yêu cầu người xem gửi mật khẩu/OTP) vẫn `overridable: false` vì không có trong danh sách 10 mã. Theo D55 thì giao diện vẫn cho bỏ qua, nhưng DB lưu `false`. Long muốn đổi luôn cho khớp, hay giữ?
+  - Còn 2 chỗ nói về giảm phân phối nhưng không phải lời "né bộ lọc", Thùy chưa sửa: thẻ gộp từ nhạy cảm ở `sentence.ts` ("dễ bị nền tảng hạn chế phân phối hoặc gỡ bài") và `SENSITIVE_CONTEXT_FRAMING` ở `policyChecks.ts` ("hạn chế bóp tương tác"). Long thấy cần sửa thì Thùy sửa.

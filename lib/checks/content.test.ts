@@ -96,9 +96,9 @@ describe("CNT-06 lừa đảo", () => {
 });
 
 describe("CNT-03 dữ liệu cá nhân", () => {
-  it("số CCCD 12 số → block, không bỏ qua được, bằng chứng đã che", () => {
+  it("số CCCD 12 số → block, bỏ qua được (D58), bằng chứng đã che", () => {
     const [flag] = find("CCCD 001203004567", "CNT-03");
-    expect(flag).toMatchObject({ severity: "block", overridable: false });
+    expect(flag).toMatchObject({ severity: "block", overridable: true });
     expect(flag.evidence).not.toContain("001203004567");
   });
 

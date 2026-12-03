@@ -256,7 +256,7 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
       evidence: ids.map(maskValue).join(", "),
       explanation: "Có chuỗi giống số CCCD (12 số): dữ liệu định danh nhạy cảm.",
       suggestion: "Bỏ số định danh khỏi bài.",
-      overridable: false,
+      overridable: true,
     });
   }
 

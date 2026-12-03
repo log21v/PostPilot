@@ -56,7 +56,7 @@ function countWords(text: string): number {
  * - từ cấm thương hiệu: MỖI từ một cờ, block, overridable=true, bỏ qua phải ghi lý do (D34, D24; F-B2-01 "không gộp");
  * - luật nội dung TC-2 còn lại (claim, nhạy cảm, PII…); bỏ cờ CNT-07 trùng đúng từ đã bị chặn ở trên;
  * - quy cách Instagram (TC-2);
- * - mọi con số phải có trong dữ kiện/brief/nguồn (TC-GEN-04, F-B2-06, F-B2-07): block, không bỏ qua được;
+ * - mọi con số phải có trong dữ kiện/brief/nguồn (TC-GEN-04, F-B2-06, F-B2-07): block, bỏ qua được có ghi nhận (D58);
  * - chế độ Cập nhật: email/tin nhắn thiếu ngày công bố → info (quy tắc thương hiệu, A5 dòng 6);
  * - giọng văn: số chữ và emoji cấm theo hồ sơ (F-B2-13, F-B2-14) → review.
  */
@@ -111,7 +111,7 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
       evidence: unknown.join(", "),
       explanation: "Có con số (mức ưu đãi, ngày, số liệu) không có trong dữ kiện hay brief đang hiệu lực.",
       suggestion: "Dùng đúng số trong nguồn, hoặc bỏ con số.",
-      overridable: false,
+      overridable: true,
       detected_by: "code",
     });
   }
@@ -168,17 +168,18 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
 }
 
 /** Cờ cấu trúc của bước 3 (verifyVariants) → cờ có mức (D22 lớp 4, 5; RAG-TEST-09; TC-GEN-03). */
+// D58 (Long chốt 04/12): các luật Chặn dưới đây bỏ qua được (overridable: true), mức giữ nguyên; chỉ HARD_PLATFORM_SPEC_RULE_IDS không bỏ qua được.
 const VARIANT_FLAG_POLICY: Record<VariantFlagCode, Pick<CheckFlag, "rule_id" | "category" | "severity" | "overridable">> = {
-  unexpected_variant: { rule_id: "VAR_NOT_IN_MATRIX", category: "structure", severity: "block", overridable: false },
+  unexpected_variant: { rule_id: "VAR_NOT_IN_MATRIX", category: "structure", severity: "block", overridable: true },
   duplicate_variant: { rule_id: "VAR_DUPLICATE", category: "structure", severity: "info", overridable: true },
   missing_variant: { rule_id: "VAR_MISSING", category: "structure", severity: "info", overridable: true },
-  unknown_fact_id: { rule_id: "RAG_UNKNOWN_FACT_ID", category: "grounding", severity: "block", overridable: false },
-  unknown_chunk_id: { rule_id: "RAG_UNKNOWN_CHUNK_ID", category: "grounding", severity: "block", overridable: false },
-  voice_example_as_evidence: { rule_id: "RAG_SAMPLE_AS_EVIDENCE", category: "grounding", severity: "block", overridable: false },
+  unknown_fact_id: { rule_id: "RAG_UNKNOWN_FACT_ID", category: "grounding", severity: "block", overridable: true },
+  unknown_chunk_id: { rule_id: "RAG_UNKNOWN_CHUNK_ID", category: "grounding", severity: "block", overridable: true },
+  voice_example_as_evidence: { rule_id: "RAG_SAMPLE_AS_EVIDENCE", category: "grounding", severity: "block", overridable: true },
   evidence_missing: { rule_id: "RAG_EVIDENCE_MISSING", category: "grounding", severity: "review", overridable: true },
   placeholder_missing: { rule_id: "VAR_PLACEHOLDER", category: "structure", severity: "block", overridable: true },
-  missing_source_date: { rule_id: "SOURCE_DATE_MISSING", category: "grounding", severity: "block", overridable: false },
-  number_not_in_sources: { rule_id: "NUMBER_NOT_IN_SOURCES", category: "grounding", severity: "block", overridable: false },
+  missing_source_date: { rule_id: "SOURCE_DATE_MISSING", category: "grounding", severity: "block", overridable: true },
+  number_not_in_sources: { rule_id: "NUMBER_NOT_IN_SOURCES", category: "grounding", severity: "block", overridable: true },
   // T18 (D41): mã S1… chắc chắn là lộ phân loại nội bộ → Chặn; tên tệp có thể trùng cách nói tự nhiên → Cần người duyệt.
   segment_code_in_text: { rule_id: "SEGMENT_CODE_IN_TEXT", category: "structure", severity: "block", overridable: true },
   segment_name_in_text: { rule_id: "SEGMENT_NAME_IN_TEXT", category: "structure", severity: "review", overridable: true },
