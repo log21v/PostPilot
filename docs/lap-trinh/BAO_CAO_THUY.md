@@ -784,7 +784,7 @@ main
 main
 
 ## D52 — Sửa luật mở đầu và bố cục theo đề xuất PR #41 — 03/12/2026 (giờ VN)
-- Người giao: Long (tin nhắn 03/12, D52) · Nhánh: `feat/d52-sua-luat` · PR: (điền sau khi mở)
+- Người giao: Long (tin nhắn 03/12, D52) · Nhánh: `feat/d52-sua-luat` · PR: #42
 - Trạng thái: **Xong**, chờ Long gộp.
 - `lib/checks/opening.ts` (luật mở đầu kiểu trò chuyện):
   - "mình sẽ", "mình xin": chỉ bắt khi **đứng đầu câu** (bỏ qua emoji/ký hiệu đầu câu). "Tụi mình sẽ…", "Shop mình sẽ…" không còn bị báo.
