@@ -846,3 +846,20 @@ feat/mt-p3a-analyze-image
   3. `reviewDraftsAction` (Thùy sửa) đọc cờ ảnh ở server theo `workspace_id` của Membership, rồi truyền `imageFlags`.
   4. Ảnh chưa kiểm được (ảnh có người, hoặc AI lỗi) thì thêm 1 cờ "Cần người duyệt": "Chưa kiểm được nội dung ảnh". Như vậy không tự cho qua (D51).
 - Cần Ngân và Long xác nhận (1) cột lưu và (2) thứ tự làm với nút "Thêm ảnh" của Long.
+
+## RAG-SQL — Chạy trên Vercel 1 lần — 04/12/2026 khoảng 00:45 (giờ VN)
+- Người giao: Long (giấy 2.8, "RAG-SQL chạy Vercel 1 lần"). Code RAG-SQL là PR #39, đã gộp; bản deploy là `main` ad0b90b.
+- Trạng thái: **Đạt.**
+- Cách chạy: Thùy tự đăng nhập tài khoản thử Vy (Nắng Sân Trường Studio). Claude điều khiển trình duyệt: dán mô tả ngắn về mở lịch kỷ yếu 2027, bấm Viết bài, chọn chủ đề "Ưu đãi đặt cọc sớm mùa kỷ yếu 2027", tiếp tục tới bản nháp. Không bấm Gửi duyệt; database chỉ có bản nháp (`content_items.status = draft`).
+- Kết quả:
+  - Vạch tra kho xong, **không có chữ "dữ liệu mẫu"**.
+  - "Tài liệu tri thức đã tra (4)": Giữ nắng sớm — Mở lịch kỷ yếu mùa 2027 (tài liệu chiến dịch); Giọng văn Nắng Sân Trường Studio (hướng dẫn thương hiệu); Bài mẫu NST 1 và NST 2 (đã ẩn danh, chỉ tham khảo giọng văn).
+  - Khớp 4/4 tài liệu của workspace NST trong database. Không có tài liệu của Ecomdy.
+  - Model viết `gemini-3.8-flash`, model kiểm `gemini-4-hydrogen` (không phải dự phòng).
+  - Thời gian gọi Gemini: bước 1 13,4 giây, bước 2 24,2 giây, bước 3 18,5 giây, bước 4 2,9 giây.
+- Gọi Gemini thật: **8 lần** (2 lượt × 4 bước). Lượt thứ hai chạy ngoài ý muốn: một cú bấm của Claude rơi vào nút chạy lại. Chi phí ước ~0,11 USD (theo số B09, ~0,053 USD mỗi lượt).
+- Lưu ý: ô nhập đã có sẵn chữ trước khi Claude gõ, nên chữ Claude gõ chen vào giữa. Nội dung vẫn cùng chủ đề kỷ yếu NST.
+- Phát hiện thêm (chưa sửa, cần Long/Ngân xem):
+  1. **Workspace NST chưa có nhóm khách trong database**: `audience_segments` chỉ có S1–S5 của Ecomdy. Bước 2 của NST dùng 5 nhóm của Ecomdy (người bán TikTok Shop, nhà phát hành game…), nên ra "5 chưa rõ". Cần Ngân seed nhóm khách cho NST, hoặc Long quyết NST bỏ bước nhóm khách.
+  2. Bài Facebook có dòng "Nguồn: nguồn chính thức, 08/12/2026." Bài viết từ mô tả, không có nguồn bài gốc; tên nguồn chung chung và ngày là ngày bắt đầu ưu đãi. Thùy sẽ xem lại chỉ dẫn bước 3 cho bài viết từ mô tả.
+  3. Trên màn Tạo nội dung, 2 dòng chữ lúc bước tra kho đang chờ hoặc đang chạy vẫn ghi "(dữ liệu mẫu)" dù đã đọc database; dòng kết quả thì đúng. Thùy đề xuất sửa.
