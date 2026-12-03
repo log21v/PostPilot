@@ -1,0 +1,194 @@
+// Logic thuần cho luồng đính kèm 1 ảnh ở màn Tạo bài mới (MT-P3).
+// Không đụng thư mục của Ngân; chỉ đọc/chuẩn hóa dữ liệu giữa UI, route kho-media và pipeline 9 bước.
+import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import type { CheckFlag } from "@/lib/checks/types";
+import type { VariantDraft } from "@/lib/pipeline/generateVariants";
+import { draftRefOf } from "./draftEditLogic";
+
+export const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"] as const);
+export type AllowedImageMime = "image/jpeg" | "image/png" | "image/webp";
+
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+export const MISSING_SOCIAL_IMAGE_ERROR =
+  "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
+
+export type ImageProcessStep = "check" | "resize" | "crop";
+
+export interface ProcessImageResult {
+  assetId: string;
+  padded: boolean;
+  flags: CheckFlag[];
+  warning: string | null;
+  model?: string | null;
+  usedFallback?: boolean;
+  calls?: number;
+}
+
+export interface AttachedImageState {
+  originalAssetId: string;
+  editedAssetId: string;
+  fileName: string;
+  previewUrl: string | null;
+  padded: boolean;
+  flags: CheckFlag[];
+  warning: string | null;
+  hasIdentifiablePeople: boolean;
+}
+
+export type ProcessNdjsonEvent =
+  | { kind: "step"; step: ImageProcessStep }
+  | { kind: "success"; result: ProcessImageResult }
+  | { kind: "error"; message: string }
+  | { kind: "ignore" };
+
+export function isAllowedImageMime(mime: string): mime is AllowedImageMime {
+  return ALLOWED_IMAGE_MIMES.has(mime as AllowedImageMime);
+}
+
+/** Kiểm tra file ảnh và xác nhận quyền trước khi tải lên. Trả null nếu hợp lệ. */
+export function validateSelectedImageFile(
+  file: { type: string; size: number } | null,
+  rightsConfirmed: boolean,
+): string | null {
+  if (!file) return "Hãy chọn 1 ảnh JPEG, PNG hoặc WebP từ máy.";
+  if (file.type.startsWith("video/")) {
+    return "Chưa hỗ trợ video. Hãy chọn ảnh JPEG, PNG hoặc WebP.";
+  }
+  if (!isAllowedImageMime(file.type)) {
+    return "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP (không nhận định dạng khác).";
+  }
+  if (!Number.isFinite(file.size) || file.size < 1 || file.size > MAX_IMAGE_BYTES) {
+    return "Ảnh cần có dung lượng không quá 20 MB.";
+  }
+  if (!rightsConfirmed) {
+    return "Hãy tích xác nhận bạn có quyền sử dụng ảnh này cho thương hiệu.";
+  }
+  return null;
+}
+
+/** Chỉ Facebook và Instagram gắn ảnh (dùng chung bản 4:5); Email/Tin nhắn không gắn ảnh. */
+export function isSocialImageChannel(channel: string): boolean {
+  return channel === "facebook" || channel === "instagram";
+}
+
+export function assetIdsForChannel(channel: string, editedAssetId: string | null | undefined): string[] {
+  if (!isSocialImageChannel(channel)) return [];
+  const id = editedAssetId?.trim();
+  return id ? [id] : [];
+}
+
+/** Kiểm tra bài có kênh FB/IG nhưng chưa đính kèm ảnh 4:5. */
+export function hasSocialChannelMissingImage(
+  drafts: readonly Pick<VariantDraft, "channel">[] | null | undefined,
+  editedAssetId: string | null | undefined,
+): boolean {
+  if (!drafts || drafts.length === 0) return false;
+  const hasSocial = drafts.some((d) => isSocialImageChannel(d.channel));
+  if (!hasSocial) return false;
+  return !editedAssetId || !editedAssetId.trim();
+}
+
+export function isImageFlag(flag: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "detected_by">>): boolean {
+  return flag.detected_by === "image" || flag.rule_id.startsWith("IMG-");
+}
+
+/** Dựng map imageFlags theo ref cho bước 4: chỉ gắn cho variant Facebook và Instagram. */
+export function buildImageFlagsByRef(
+  drafts: readonly Pick<VariantDraft, "channel" | "segment_id">[],
+  imageFlags: readonly CheckFlag[],
+): Record<string, CheckFlag[]> {
+  if (imageFlags.length === 0) return {};
+  const map: Record<string, CheckFlag[]> = {};
+  for (const d of drafts) {
+    if (!isSocialImageChannel(d.channel)) continue;
+    const ref = draftRefOf(d);
+    map[ref] = imageFlags.map((f) => ({ ...f, detected_by: "image" }));
+  }
+  return map;
+}
+
+/**
+ * Cập nhật cờ ảnh vào danh sách DraftReview hiện có khi người dùng thêm/đổi/gỡ ảnh sau bước 4
+ * mà không gọi lại Gemini cho phần chữ.
+ */
+export function mergeImageFlagsIntoReviews(
+  reviews: readonly DraftReview[] | null,
+  drafts: readonly Pick<VariantDraft, "channel" | "segment_id">[] | null,
+  nextImageFlags: readonly CheckFlag[],
+): DraftReview[] | null {
+  if (!reviews || !drafts) return reviews ? [...reviews] : null;
+  const socialRefs = new Set(
+    drafts.filter((d) => isSocialImageChannel(d.channel)).map((d) => draftRefOf(d)),
+  );
+  const normalizedFlags: CheckFlag[] = nextImageFlags.map((f) => ({
+    ...f,
+    detected_by: "image",
+  }));
+
+  return reviews.map((review) => {
+    if (!socialRefs.has(review.ref)) return review;
+    const textFlags = review.flags.filter((f) => !isImageFlag(f));
+    const combined = [...textFlags, ...normalizedFlags];
+    return {
+      ref: review.ref,
+      flags: combined,
+      blocking: combined.some((f) => f.severity === "block" || f.overridable === false),
+      needs_review: combined.some((f) => f.severity === "review"),
+    };
+  });
+}
+
+/** Giải mã 1 dòng NDJSON từ POST /[workspace]/kho-media/process. */
+export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
+  const trimmed = line.trim();
+  if (!trimmed) return { kind: "ignore" };
+  let raw: unknown;
+  try {
+    raw = JSON.parse(trimmed);
+  } catch {
+    return { kind: "ignore" };
+  }
+  if (!raw || typeof raw !== "object") return { kind: "ignore" };
+  const event = raw as {
+    step?: string;
+    status?: string;
+    message?: string;
+    result?: ProcessImageResult;
+  };
+  if (
+    event.status === "done" &&
+    (event.step === "check" || event.step === "resize" || event.step === "crop")
+  ) {
+    return { kind: "step", step: event.step };
+  }
+  if (event.status === "error") {
+    return { kind: "error", message: event.message || "Không xử lý được ảnh. Vui lòng thử lại." };
+  }
+  if (event.status === "success" && event.result && typeof event.result.assetId === "string") {
+    return {
+      kind: "success",
+      result: {
+        assetId: event.result.assetId,
+        padded: Boolean(event.result.padded),
+        flags: Array.isArray(event.result.flags) ? event.result.flags : [],
+        warning: typeof event.result.warning === "string" ? event.result.warning : null,
+        model: event.result.model ?? null,
+        usedFallback: Boolean(event.result.usedFallback),
+        calls: typeof event.result.calls === "number" ? event.result.calls : undefined,
+      },
+    };
+  }
+  return { kind: "ignore" };
+}
+
+export function formatProcessPaddedNotice(padded: boolean): string | null {
+  return padded
+    ? "Ảnh gốc không vừa khung 4:5 nên hệ thống đã thêm viền trắng để giữ trọn phần quan trọng."
+    : null;
+}
+
+export function formatProcessWarningNotice(warning: string | null | undefined): string | null {
+  const text = warning?.trim();
+  return text ? text : null;
+}

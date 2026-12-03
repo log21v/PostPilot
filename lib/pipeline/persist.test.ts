@@ -16,6 +16,7 @@ import {
 } from "@/lib/checks/circumvention";
 import {
   DEFAULT_DISMISS_REASON,
+  MISSING_SOCIAL_IMAGE_ERROR,
   SubmitValidationError,
   saveChecks,
   saveDraftItem,
@@ -277,6 +278,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     item: { id: string; status: string } | null;
     variants: {
       id: string;
+      channel?: string;
       body: string;
       hashtags: string[];
       subject: string;
@@ -296,6 +298,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       overridable: boolean;
       overridden_at: string | null;
     }[];
+    assets?: { id: string }[];
   }) {
     const calls: SubmitCall[] = [];
     const from = (table: string) => ({
@@ -306,6 +309,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
           if (table === "content_items") return { data: opts.item, error: null };
           if (table === "variants") return { data: opts.variants, error: null };
           if (table === "checks") return { data: opts.checks, error: null };
+          if (table === "assets") return { data: opts.assets ?? [], error: null };
           return { data: [], error: null };
         };
         const chain = {
@@ -616,6 +620,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     expect(requiresSelfResponsibility({ rule_id: "CNT-08", evidence: '"vay nóng"' })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "REACH_SENSITIVE_WORDING", evidence: '"lừa đảo"' })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "POL_PERSONAL_ATTRIBUTE", evidence: '"bạn đang bị béo phì"' })).toBe(true);
+    expect(requiresSelfResponsibility({ rule_id: "IMG-SENSITIVE", evidence: "" })).toBe(true);
     expect(requiresSelfResponsibility({ rule_id: "AI_UNSUPPORTED_CLAIM", evidence: "tăng 52% ROAS" })).toBe(false);
 
     // Chưa xác nhận -> từ chối
@@ -871,5 +876,228 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
         }),
       ]),
     );
+  });
+
+  it("MT-P3: toVariantRows gắn socialAssetId cho FB/IG và tính lại content_hash, email không gắn ảnh", () => {
+    const assetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const rows = toVariantRows(
+      MEMBER,
+      ITEM_ID,
+      [
+        {
+          channel: "facebook",
+          segment_id: null,
+          subject: "",
+          text: "Bài FB",
+          hashtags: ["#fb"],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+        {
+          channel: "instagram",
+          segment_id: null,
+          subject: "",
+          text: "Bài IG",
+          hashtags: ["#ig"],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+        {
+          channel: "email",
+          segment_id: "S1",
+          subject: "Tiêu đề",
+          text: "Nội dung email",
+          hashtags: [],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+      ],
+      new Map(),
+      assetId,
+    );
+
+    expect(rows[0].asset_ids).toEqual([assetId]);
+    expect(rows[0].content_hash).toBe(variantContentHash("Bài FB", [assetId], ["#fb"]));
+    expect(rows[1].asset_ids).toEqual([assetId]);
+    expect(rows[1].content_hash).toBe(variantContentHash("Bài IG", [assetId], ["#ig"]));
+    expect(rows[2].asset_ids).toEqual([]);
+    expect(rows[2].content_hash).toBe(variantContentHash("Nội dung email", [], []));
+  });
+
+  it("MT-P3: chặn gửi duyệt bài FB/IG khi chưa có ảnh bằng thông báo dễ hiểu", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(MISSING_SOCIAL_IMAGE_ERROR);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("MT-P3: bài chỉ có Email không bị chặn khi không có ảnh", async () => {
+    const { db } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "email", asset_ids: [] }],
+      checks: [],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [] }],
+      dismissedFlags: [],
+    });
+    expect(res.status).toBe("pending_review");
+  });
+
+  it("MT-P3: thêm/đổi ảnh sau bước 3 → xác thực asset thuộc workspace, lưu asset_ids mới và tính lại content_hash", async () => {
+    const newAssetId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [] }],
+      checks: [],
+      assets: [{ id: newAssetId }],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [
+        {
+          variantId: VAR_ID,
+          body: baseVariant.body,
+          hashtags: baseVariant.hashtags,
+          assetIds: [newAssetId],
+        },
+      ],
+      dismissedFlags: [],
+    });
+
+    expect(res.status).toBe("pending_review");
+    const variantUpdate = calls.find((c) => c.table === "variants" && c.op === "update");
+    expect(variantUpdate?.payload).toMatchObject({
+      asset_ids: [newAssetId],
+      content_hash: variantContentHash(baseVariant.body, [newAssetId], baseVariant.hashtags),
+      version: baseVariant.version + 1,
+    });
+  });
+
+  it("MT-P3: từ chối gửi duyệt khi assetId không thuộc workspace", async () => {
+    const foreignAssetId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: [],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [
+          {
+            variantId: VAR_ID,
+            body: baseVariant.body,
+            hashtags: baseVariant.hashtags,
+            assetIds: [foreignAssetId],
+          },
+        ],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/không thuộc thương hiệu/);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("D58: từ chối bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server khi thiếu xác nhận tự chịu trách nhiệm", async () => {
+    const assetId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { db } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [assetId] }],
+      checks: [
+        {
+          id: "chk-img-sens",
+          variant_id: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          severity: "block",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+      assets: [{ id: assetId }],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [assetId] }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "IMG-SENSITIVE",
+            evidence: "",
+            explanation: "Ảnh có nội dung nhạy cảm.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(/tự chịu trách nhiệm/);
+  });
+
+  it("D58: cho phép bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server khi có xác nhận tự chịu trách nhiệm và ghi override_reason", async () => {
+    const assetId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [assetId] }],
+      checks: [
+        {
+          id: "chk-img-sens",
+          variant_id: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          severity: "block",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          overridable: true,
+          overridden_at: null,
+        },
+      ],
+      assets: [{ id: assetId }],
+    });
+
+    const result = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [assetId] }],
+      dismissedFlags: [
+        {
+          variantId: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          selfResponsibilityAcknowledged: true,
+        },
+      ],
+    });
+
+    expect(result.dismissedCount).toBe(1);
+    const checkUpdate = calls.find((c) => c.table === "checks" && c.op === "update");
+    expect(checkUpdate?.payload).toMatchObject({
+      overridden_by: MEMBER.user_id,
+      override_reason: SENSITIVE_DISMISS_REASON,
+    });
+    const eventInsert = calls.find((c) => c.table === "approval_events" && c.op === "insert");
+    const insertedEvents = Array.isArray(eventInsert?.payload)
+      ? (eventInsert.payload as Record<string, unknown>[])
+      : [];
+    expect(
+      insertedEvents.some((e) => e.action === "override_check" && e.comment === SENSITIVE_DISMISS_REASON),
+    ).toBe(true);
   });
 });

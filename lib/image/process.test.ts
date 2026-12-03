@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 
 const { membership, admin } = vi.hoisted(() => ({ membership: vi.fn(), admin: vi.fn() }));
@@ -16,6 +16,7 @@ let uploaded: { path: string; bytes: Buffer } | null;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  vi.stubEnv("GEMINI_PAID_KEY", "");
   source = await sharp({ create: { width: 1000, height: 1000, channels: 3, background: "#224466" } })
     .png().toBuffer();
   original = {
@@ -53,6 +54,10 @@ beforeEach(async () => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("xử lý ảnh sau signed upload", () => {
   it("mock Gemini, lưu bản 4:5 riêng và giữ ảnh gốc", async () => {
     const analyze = vi.fn().mockResolvedValue({
@@ -84,6 +89,36 @@ describe("xử lý ảnh sau signed upload", () => {
     expect(result.calls).toBe(0);
     expect(result.warning).toContain("key trả phí");
     expect(inserted).toMatchObject({ has_identifiable_people: true, kind: "edited" });
+  });
+
+  it("key trả phí: vẫn gửi ảnh có người lên Gemini, trả cờ IMG-MINOR-FACE và dùng vùng crop", async () => {
+    original.has_identifiable_people = true;
+    const analyze = vi.fn().mockResolvedValue({
+      regions: [{ label: "subject", x: 0.7, y: 0.1, w: 0.25, h: 0.3, must_keep: true }],
+      flags: [{
+        rule_id: "IMG-MINOR-FACE", category: "image", severity: "review",
+        explanation: "Ảnh có trẻ em hoặc học sinh nhìn rõ mặt.", evidence: "học sinh ở giữa ảnh",
+        suggestion: "Chỉ đăng khi đã có đồng ý của phụ huynh/nhà trường.", overridable: true, detected_by: "gemini",
+      }],
+      model: "mock-review-model", usedFallback: false,
+    });
+    const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze, { paidKey: true });
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(analyze).toHaveBeenCalledWith(expect.objectContaining({ channel: "instagram", mimeType: "image/jpeg" }));
+    expect(result).toMatchObject({ calls: 1, warning: null, model: "mock-review-model" });
+    expect(result.flags.map(f => f.rule_id)).toContain("IMG-MINOR-FACE");
+    expect(inserted).toMatchObject({ has_identifiable_people: true, kind: "edited", width: 1080, height: 1350 });
+  });
+
+  it("key trả phí nhưng Gemini lỗi với ảnh có người: vẫn cắt giữa và báo chưa kiểm", async () => {
+    original.has_identifiable_people = true;
+    const analyze = vi.fn().mockRejectedValue(new Error("mock failure"));
+    const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze, { paidKey: true });
+    expect(analyze).toHaveBeenCalledTimes(1);
+    expect(result.flags).toEqual([]);
+    expect(result.warning).toContain("Chưa kiểm được");
+    expect(result.calls).toBe(0);
+    expect(inserted).toMatchObject({ has_identifiable_people: true, kind: "edited", width: 1080, height: 1350 });
   });
 
   it("Gemini lỗi: không tự cho qua, vẫn cắt giữa và báo chưa kiểm", async () => {

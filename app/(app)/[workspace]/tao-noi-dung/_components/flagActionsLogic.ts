@@ -53,7 +53,7 @@ export function flagKeyOf(flag: Pick<CheckFlag, "rule_id" | "severity" | "eviden
 }
 
 /**
- * D53: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
+ * D53 + D58: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
  * NGOẠI TRỪ nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối (kể cả khi nằm trong thẻ gộp).
  */
 export function canDismissFlag(

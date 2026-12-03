@@ -133,6 +133,15 @@ export interface DraftItemInput {
   /** Source của bước 1 (T3); chỉ gắn nếu thuộc đúng workspace. */
   sourceId: string | null;
   title: string;
+  /** MT-P3: assetId bản 4:5 dùng chung cho Facebook và Instagram; email/tin nhắn không gắn ảnh. */
+  socialAssetId?: string | null;
+}
+
+export const MISSING_SOCIAL_IMAGE_ERROR =
+  "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
+
+function isSocialChannel(channel?: string): boolean {
+  return channel === "facebook" || channel === "instagram";
 }
 
 type VariantInsert = Pick<
@@ -161,27 +170,31 @@ export function toVariantRows(
   contentItemId: string,
   variants: readonly VariantDraft[],
   segmentIdByCode: ReadonlyMap<string, string>,
+  socialAssetId: string | null = null,
 ): VariantInsert[] {
-  return variants.map((v) => ({
-    workspace_id: membership.workspace_id,
-    content_item_id: contentItemId,
-    channel: v.channel,
-    segment_id: v.segment_id ? (segmentIdByCode.get(v.segment_id) ?? null) : null,
-    body: v.text,
-    subject: v.subject,
-    cta: v.cta,
-    fact_ids_used: v.fact_ids_used,
-    hashtags: v.hashtags,
-    asset_ids: [],
-    // Kiểu DB (`lib/types/db.ts`) dùng trường tùy chọn thay cho null: bỏ trường null, không sửa kiểu dùng chung.
-    evidence: v.evidence.map((e) => ({
-      claim: e.claim,
-      ...(e.fact_id ? { fact_id: e.fact_id } : {}),
-      ...(e.chunk_id ? { chunk_id: e.chunk_id } : {}),
-    })),
-    content_hash: variantContentHash(v.text, [], v.hashtags),
-    status: "draft",
-  }));
+  return variants.map((v) => {
+    const assetIds = socialAssetId && isSocialChannel(v.channel) ? [socialAssetId] : [];
+    return {
+      workspace_id: membership.workspace_id,
+      content_item_id: contentItemId,
+      channel: v.channel,
+      segment_id: v.segment_id ? (segmentIdByCode.get(v.segment_id) ?? null) : null,
+      body: v.text,
+      subject: v.subject,
+      cta: v.cta,
+      fact_ids_used: v.fact_ids_used,
+      hashtags: v.hashtags,
+      asset_ids: assetIds,
+      // Kiểu DB (`lib/types/db.ts`) dùng trường tùy chọn thay cho null: bỏ trường null, không sửa kiểu dùng chung.
+      evidence: v.evidence.map((e) => ({
+        claim: e.claim,
+        ...(e.fact_id ? { fact_id: e.fact_id } : {}),
+        ...(e.chunk_id ? { chunk_id: e.chunk_id } : {}),
+      })),
+      content_hash: variantContentHash(v.text, assetIds, v.hashtags),
+      status: "draft",
+    };
+  });
 }
 
 /**
@@ -202,6 +215,17 @@ export async function saveDraftItem(
     sourceId = data ? item.sourceId : null;
   }
 
+  let verifiedAssetId: string | null = null;
+  if (item.socialAssetId) {
+    const { data } = await db
+      .from("assets")
+      .select("id")
+      .eq("id", item.socialAssetId)
+      .eq("workspace_id", ws)
+      .maybeSingle();
+    verifiedAssetId = data ? item.socialAssetId : null;
+  }
+
   const codes = [...new Set(variants.map((v) => v.segment_id).filter((c): c is string => !!c))];
   const segmentIdByCode = new Map<string, string>();
   if (codes.length) {
@@ -218,7 +242,7 @@ export async function saveDraftItem(
   const contentItemId = (created as { id: string }).id;
 
   if (variants.length === 0) return { contentItemId, variantIds: [] };
-  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode);
+  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode, verifiedAssetId);
   // RETURNING của một lệnh INSERT nhiều dòng trả theo thứ tự VALUES; vẫn kiểm số dòng để chắc.
   const { data: inserted, error: vErr } = await db.from("variants").insert(rows).select("id");
   const ids = ((inserted ?? []) as { id: string }[]).map((r) => r.id);
@@ -276,6 +300,44 @@ export async function saveChecks(
   return rows.length;
 }
 
+/**
+ * MT-P3: cập nhật riêng cờ ảnh (`detected_by = 'image'`) khi người dùng thêm/đổi/gỡ ảnh sau bước 4
+ * mà không xóa hay chạy lại cờ kiểm chữ.
+ */
+export async function replaceImageChecks(
+  db: SupabaseClient,
+  membership: Membership,
+  items: readonly { variantId: string; flags: readonly CheckFlag[] }[],
+): Promise<number> {
+  const ws = membership.workspace_id;
+  const ids = items.map((i) => i.variantId);
+  if (ids.length === 0) return 0;
+  const { data, error } = await db.from("variants").select("id").eq("workspace_id", ws).in("id", ids);
+  if (error) throw new Error(`Không đọc được bản nháp: ${error.message}`);
+  const owned = new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+  if (ids.some((id) => !owned.has(id))) throw new Error("Bản nháp không thuộc thương hiệu này.");
+
+  const { error: delErr } = await db
+    .from("checks")
+    .delete()
+    .eq("workspace_id", ws)
+    .in("variant_id", ids)
+    .eq("detected_by", "image");
+  if (delErr) throw new Error(`Không xóa được cờ ảnh cũ: ${delErr.message}`);
+
+  const rows = items.flatMap((i) =>
+    toCheckRows(
+      membership,
+      i.variantId,
+      i.flags.map((f) => ({ ...f, detected_by: "image" })),
+    ),
+  );
+  if (rows.length === 0) return 0;
+  const { error: insErr } = await db.from("checks").insert(rows);
+  if (insErr) throw new Error(`Không lưu được cờ ảnh: ${insErr.message}`);
+  return rows.length;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // C13 bổ sung: Gửi duyệt thật — lưu nội dung đã sửa, lưu cảnh báo người viết bỏ qua, chuyển trạng thái chờ duyệt.
 
@@ -295,6 +357,8 @@ export interface SubmitVariantInput {
   hashtags: readonly string[];
   subject?: string;
   cta?: string;
+  /** MT-P3: danh sách assetId mới nếu người dùng thêm/đổi/gỡ ảnh sau bước 3. */
+  assetIds?: readonly string[];
 }
 
 export interface SubmitDismissedFlagInput {
@@ -323,6 +387,7 @@ export interface SubmitDraftResult {
 
 interface ExistingVariantRow {
   id: string;
+  channel?: string;
   body: string;
   hashtags: string[];
   subject: string;
@@ -447,7 +512,7 @@ export async function submitDraftForApproval(
 
   const { data: existingVariantsData, error: variantsErr } = await db
     .from("variants")
-    .select("id, body, hashtags, subject, cta, asset_ids, content_hash, status, version")
+    .select("id, channel, body, hashtags, subject, cta, asset_ids, content_hash, status, version")
     .eq("workspace_id", ws)
     .eq("content_item_id", input.contentItemId);
   if (variantsErr) throw new Error(`Không đọc được phiên bản của bài: ${variantsErr.message}`);
@@ -533,18 +598,60 @@ export async function submitDraftForApproval(
     }
   }
 
+  const requestedAssetIds = [
+    ...new Set(
+      input.variants.flatMap((v) => {
+        const existing = existingById.get(v.variantId);
+        if (!v.assetIds || (existing?.channel && !isSocialChannel(existing.channel))) return [];
+        return v.assetIds;
+      }),
+    ),
+  ];
+  if (requestedAssetIds.length > 0) {
+    const { data: ownedAssets, error: assetsErr } = await db
+      .from("assets")
+      .select("id")
+      .eq("workspace_id", ws)
+      .in("id", requestedAssetIds);
+    if (assetsErr) throw new Error(`Không kiểm tra được ảnh đính kèm: ${assetsErr.message}`);
+    const ownedAssetIds = new Set(((ownedAssets ?? []) as { id: string }[]).map((r) => r.id));
+    if (requestedAssetIds.some((id) => !ownedAssetIds.has(id))) {
+      throw new SubmitValidationError("Ảnh đính kèm không thuộc thương hiệu này. Hãy tải lại ảnh.");
+    }
+  }
+
   const preparedVariants = input.variants.map((v) => {
     const existing = existingById.get(v.variantId)!;
+    const isSocial = isSocialChannel(existing.channel);
+    const nextAssetIds =
+      v.assetIds !== undefined
+        ? existing.channel && !isSocial
+          ? []
+          : [...v.assetIds]
+        : [...(existing.asset_ids ?? [])];
+    if (isSocial && nextAssetIds.length !== 1) {
+      throw new SubmitValidationError(MISSING_SOCIAL_IMAGE_ERROR);
+    }
     const nextHashtags = [...v.hashtags];
     const nextSubject = v.subject !== undefined ? v.subject : existing.subject;
     const nextCta = v.cta !== undefined ? v.cta : existing.cta;
-    const nextHash = variantContentHash(v.body, existing.asset_ids ?? [], nextHashtags);
+    const nextHash = variantContentHash(v.body, nextAssetIds, nextHashtags);
     const changed =
       v.body !== existing.body ||
+      !sameStringArray(nextAssetIds, existing.asset_ids ?? []) ||
       !sameStringArray(nextHashtags, existing.hashtags ?? []) ||
       nextSubject !== existing.subject ||
       nextCta !== existing.cta;
-    return { existing, body: v.body, hashtags: nextHashtags, subject: nextSubject, cta: nextCta, nextHash, changed };
+    return {
+      existing,
+      body: v.body,
+      hashtags: nextHashtags,
+      subject: nextSubject,
+      cta: nextCta,
+      assetIds: nextAssetIds,
+      nextHash,
+      changed,
+    };
   });
 
   if (itemStatus === "pending_review") {
@@ -578,6 +685,7 @@ export async function submitDraftForApproval(
         hashtags: v.hashtags,
         subject: v.subject,
         cta: v.cta,
+        asset_ids: v.assetIds,
         content_hash: v.nextHash,
         status: "pending_review",
         version: v.changed ? v.existing.version + 1 : v.existing.version,

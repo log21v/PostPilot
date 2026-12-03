@@ -222,7 +222,9 @@ export function FlagCard({
           )}
         </div>
         {!dismissible && (
-          <span className="font-semibold text-state-action">Cần sửa mới gửi được</span>
+          <span className="font-semibold text-state-action">
+            Cần sửa mới gửi được
+          </span>
         )}
       </div>
     </div>

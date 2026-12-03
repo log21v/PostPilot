@@ -13,13 +13,14 @@ export const CIRCUMVENTION_DISMISS_REASON =
 export const CIRCUMVENTION_ACK_REQUIRED_ERROR =
   "Cảnh báo cách viết lách kiểm duyệt cần người viết tích xác nhận tự chịu trách nhiệm trước khi bỏ qua.";
 
-/** Các mã luật thuộc nhóm từ ngữ/chủ đề nhạy cảm yêu cầu hộp xác nhận tự chịu trách nhiệm khi bấm ✕. */
+/** Các mã luật thuộc nhóm từ ngữ/chủ đề/ảnh nhạy cảm yêu cầu hộp xác nhận tự chịu trách nhiệm khi bấm ✕. */
 export const SENSITIVE_SELF_RESPONSIBILITY_RULE_IDS: ReadonlySet<string> = new Set([
   "CNT-01",
   "CNT-08",
   "AI_SENSITIVE_TOPIC",
   "REACH_SENSITIVE_WORDING",
   "POL_PERSONAL_ATTRIBUTE",
+  "IMG-SENSITIVE",
 ]);
 
 export const SENSITIVE_DISMISS_REASON =
@@ -66,7 +67,7 @@ export function isCircumventionFlag(
 /**
  * Phân loại cảnh báo cần xác nhận tự chịu trách nhiệm khi bỏ qua (dùng chung client + server):
  * - "circumvention": POL_CIRCUMVENTION (ưu tiên nội dung cảnh báo lách kiểm duyệt riêng).
- * - "sensitive": CNT-01, CNT-08, AI_SENSITIVE_TOPIC, REACH_SENSITIVE_WORDING, POL_PERSONAL_ATTRIBUTE,
+ * - "sensitive": CNT-01, CNT-08, AI_SENSITIVE_TOPIC, REACH_SENSITIVE_WORDING, POL_PERSONAL_ATTRIBUTE, IMG-SENSITIVE,
  *   thẻ gộp chứa một trong các mã trên, hoặc thẻ có `has_sensitive_terms` / đoạn bằng chứng chứa từ nhạy cảm theo lib/policy.
  */
 export function getSelfResponsibilityKind(
