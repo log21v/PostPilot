@@ -896,3 +896,6 @@ feat/mt-p3a-analyze-image
 - **Q-AG-33 (Long xem):**
   - `CNT-06` (bài yêu cầu người xem gửi mật khẩu/OTP) vẫn `overridable: false` vì không có trong danh sách 10 mã. Theo D55 thì giao diện vẫn cho bỏ qua, nhưng DB lưu `false`. Long muốn đổi luôn cho khớp, hay giữ?
   - Còn 2 chỗ nói về giảm phân phối nhưng không phải lời "né bộ lọc", Thùy chưa sửa: thẻ gộp từ nhạy cảm ở `sentence.ts` ("dễ bị nền tảng hạn chế phân phối hoặc gỡ bài") và `SENSITIVE_CONTEXT_FRAMING` ở `policyChecks.ts` ("hạn chế bóp tương tác"). Long thấy cần sửa thì Thùy sửa.
+
+- **Mục 6 (chạy lại trên Vercel sau khi gộp #49, #50):** chưa chạy. Trình duyệt mới mở đang ở trang đăng nhập; Thùy tự đăng nhập rồi chạy (ghi số liệu sau).
+- **Mục 8 (đối chiếu từng dòng 4 tài liệu chính sách với trang chính thức, hạn trước 05/12):** chưa làm được. 4 file `CHINH_SACH_FACEBOOK_2026.md`, `CHINH_SACH_INSTAGRAM_2026.md`, `CHINH_SACH_EMAIL_MARKETING.md`, `CHU_DE_TU_NGU_NHAY_CAM.md` không có trong repo và không tìm thấy trên Drive của Thùy (tìm 04/12 02:40). Nhờ Long gửi file hoặc chỉ chỗ để.
