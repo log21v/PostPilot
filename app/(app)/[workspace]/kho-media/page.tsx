@@ -1,0 +1,53 @@
+import { Suspense } from "react";
+import Image from "next/image";
+import { requireWorkspace } from "@/lib/auth/workspaces";
+import { createAdminClient } from "@/lib/supabase/server";
+import { getSignedMediaUrl } from "@/lib/media/signed";
+import { Card } from "@/components/ui";
+import { ImageUpload } from "./_components/ImageUpload";
+
+async function MediaBody({ params }: { params: Promise<{ workspace: string }> }) {
+  const { workspace: slug } = await params;
+  const member = await requireWorkspace(slug);
+  const db = createAdminClient();
+  const { data: assets, error } = await db.from("assets")
+    .select("id,mime_type,created_at")
+    .eq("workspace_id", member.workspace_id).eq("kind", "original")
+    .order("created_at", { ascending: false }).limit(30);
+  if (error) throw new Error("Không đọc được kho ảnh.");
+  const pictures = await Promise.all((assets ?? []).map(async asset => {
+    try {
+      const { signedUrl } = await getSignedMediaUrl(member.user_id, asset.id, 3600);
+      return { ...asset, signedUrl };
+    } catch {
+      return null;
+    }
+  }));
+  return (
+    <div className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-page font-semibold text-foreground">Kho ảnh</h1>
+        <p className="mt-2 text-body text-muted-foreground">Ảnh gốc lưu riêng theo thương hiệu; chỉ thành viên mới xem được.</p>
+      </header>
+      <Card title="Tải ảnh lên"><ImageUpload slug={slug} /></Card>
+      <Card title="Ảnh gốc đã lưu">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {pictures.filter(p => p !== null).map(p => (
+            <div key={p.id} className="overflow-hidden rounded-control border border-border">
+              <Image src={p.signedUrl} alt="Ảnh trong kho riêng" width={400} height={400}
+                unoptimized className="h-48 w-full object-cover" />
+              <p className="px-4 py-3 text-body text-muted-foreground">{p.mime_type.replace("image/", "").toUpperCase()} · Ảnh gốc</p>
+            </div>
+          ))}
+          {pictures.every(p => p === null) && <p className="text-body text-muted-foreground">Chưa có ảnh nào.</p>}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+export default function MediaPage({ params }: PageProps<"/[workspace]/kho-media">) {
+  return <Suspense fallback={<div className="min-h-[200px] rounded-card bg-surface" />}>
+    <MediaBody params={params} />
+  </Suspense>;
+}

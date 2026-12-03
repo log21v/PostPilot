@@ -177,3 +177,27 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 1.7: giấy yêu cầu hiện ID bài, nhưng rules D21 cấm hiện mã kỹ thuật. Người giao xác nhận phương án Q-AG-4: ẩn ID trên giao diện, giữ trong DB. Không sửa giấy giao việc.
 - Câu hỏi cho luồng Lập trình: Q-AG-5 vẫn cần Long/Thùy rà và ghi nhận thay đổi hợp đồng `publish_records.status` có `publishing` (đã nằm trong nhánh C15 trước lượt sửa này). Chưa xác minh `.env.local` trên máy dùng nhập token đã xóa giá trị token.
 - Giờ push cuối cùng lên GitHub: chưa push; người giao yêu cầu cung cấp lệnh để tự push sau khi hoàn tất.
+
+## MT-P3 phần 1 — Upload ảnh vào kho riêng — 03/12/2026 01:12 (giờ VN)
+- Người giao: Ngân · Nhánh: `feat/mt-p3-signed-upload` từ `origin/main` `6ea3e30` · PR: chưa mở.
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.9 (bản đính kèm).
+- Trạng thái: Xong phần code upload; chờ Long kiểm thực tế trên Vercel bằng ảnh đã soát D04.
+- File đã thêm/sửa/xóa: thêm `lib/media/upload.ts`, `lib/media/upload.test.ts`, `app/(app)/[workspace]/kho-media/page.tsx`, `_components/ImageUpload.tsx`, `upload/route.ts`, `complete/route.ts`, báo cáo này.
+- Thay đổi hợp đồng: có — thêm POST `/{workspace}/kho-media/upload` (cấp URL ký, fileName/mime/size/quyền ảnh) và POST `/{workspace}/kho-media/complete` (xác nhận assetId/mime/người trong ảnh/quyền ảnh). Không thay schema DB, `lib/types`, env, RLS hay thêm thư viện.
+- `npm run check`: xanh (typecheck, lint, 37 file/499 test); `npm run build`: xanh (13/13 trang).
+- Cách tự kiểm "Xong khi": đăng nhập thành viên thương hiệu → vào Kho ảnh → chọn JPEG/PNG/WebP ≤ 20 MB, xác nhận quyền → browser PUT bytes thẳng lên URL ký bucket riêng tư → server download, kiểm MIME thật, giải mã bằng sharp, lưu asset `kind=original` với width/height/size/rights/people; ảnh xuất hiện trong lưới bằng URL xem ký tạm. Không nhận video, chặn upload khi không thuộc workspace, xác nhận lại không tạo trùng. Test mock bao gồm trường hợp PNG đội lốt JPEG, không Membership, size sai, ảnh hợp lệ. **Chưa thử Vercel/Supabase Storage thật**; không đưa ảnh thật hay ảnh học sinh vào repo.
+- Lệch so với giấy: giới hạn ảnh gốc 20 MB để giảm rủi ro tải xuống/xử lý server; không gửi bytes qua Server Action. Chưa làm bước AI, giảm dung lượng, cắt ảnh hoặc ba thanh tiến độ (các phần sau của MT-P3).
+- Câu hỏi cho luồng Lập trình: Long kiểm upload thật trên Vercel; Thùy/Long rà hợp đồng route khi gắn ảnh vào Tạo nội dung. Nếu bucket Storage có giới hạn thấp hơn 20 MB, áp dụng mức thấp hơn và báo lại.
+- Giờ push cuối cùng lên GitHub: chưa push.
+
+## MT-P3 phần 1 — Đối chiếu và đẩy upload trên main mới — 03/12/2026 15:44 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-upload-main` từ `origin/main` `f53c168` · PR: chưa mở (máy không có GitHub CLI).
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong phần code upload và kiểm tra local; chưa nghiệm thu upload thật trên Vercel/Storage.
+- File đã thêm/sửa/xóa: mang phần upload đã làm ở `feat/mt-p3-signed-upload` lên `main` mới: `lib/media/upload.ts`, `upload.test.ts`, `app/(app)/[workspace]/kho-media/page.tsx`, `_components/ImageUpload.tsx`, `upload/route.ts`, `complete/route.ts`; thêm mục báo cáo này. Không chạm worktree upload cũ đang có báo cáo chưa commit của người khác.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có 2 route POST upload/complete cho kho ảnh theo mục báo cáo MT-P3 phần 1 ở trên; không đổi schema/env/kiểu chung.
+- Kết quả `npm run check` và `npm run build`: xanh trên `origin/main` `f53c168`; typecheck/lint đạt, 53 file / 645 test qua, Turbopack build 13/13 trang.
+- Cách tự kiểm theo cột "Xong khi": kiểm mock quyền thành viên, giới hạn ảnh, bytes/MIME thật, ảnh gốc không bị ghi đè. Chưa chạy ảnh thật trên Vercel hoặc DB; Long cần thử JPEG/PNG/WebP đã soát khi PR được gộp. Chưa làm AI, nén, crop 4:5 hoặc tiến độ 3 bước.
+- Lệch so với giấy 2.1: nhánh upload cũ chưa đẩy và xuất phát từ main cũ; tách nhánh mới từ main đã gộp C13 gửi duyệt thật, giữ nguyên các thay đổi khác. Chưa mở được PR tự động vì thiếu `gh`.
+- Câu hỏi cho luồng Lập trình: Q-AG-25: rules còn yêu cầu nút cao ≥52px, giấy 2.1 đổi quy ước khoảng 37px; lượt upload giữ mức tối thiểu 52px theo rules, chờ Long đồng bộ quy tắc trước khi đổi token giao diện.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 15:44 (giờ VN), nhánh `feat/mt-p3-upload-main`; không push `main`.
