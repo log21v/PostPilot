@@ -61,4 +61,12 @@ const variants = [
   };
 });
 await requireResult(client.from("variants").upsert(variants, insertOnly));
+const savedVariants = await requireResult(client.from("variants")
+  .select("id, channel, content_item_id").eq("content_item_id", itemId));
+for (const expected of variants) {
+  if (!savedVariants?.some(row => row.id === expected.id
+    && row.channel === expected.channel && row.content_item_id === itemId)) {
+    throw new Error(`Seed C13 thiếu phiên bản ${expected.channel}; không thể xác nhận bài demo đã đủ hai kênh.`);
+  }
+}
 console.log("Đã chuẩn bị bài demo C13 với hai phiên bản và một ảnh riêng tư.");

@@ -177,3 +177,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 1.7: giấy yêu cầu hiện ID bài, nhưng rules D21 cấm hiện mã kỹ thuật. Người giao xác nhận phương án Q-AG-4: ẩn ID trên giao diện, giữ trong DB. Không sửa giấy giao việc.
 - Câu hỏi cho luồng Lập trình: Q-AG-5 vẫn cần Long/Thùy rà và ghi nhận thay đổi hợp đồng `publish_records.status` có `publishing` (đã nằm trong nhánh C15 trước lượt sửa này). Chưa xác minh `.env.local` trên máy dùng nhập token đã xóa giá trị token.
 - Giờ push cuối cùng lên GitHub: chưa push; người giao yêu cầu cung cấp lệnh để tự push sau khi hoàn tất.
+
+## C13/G0.5 — Kiểm tra seed thiếu phiên bản Instagram — 03/12/2026 11:40 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c13-seed-ig-verify` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Làm một phần — code/test xong, chưa áp dụng seed lên DB chung và chưa kiểm đăng IG thật.
+- File đã thêm/sửa/xóa: `supabase/seed-c13.mjs` kiểm tra sau khi upsert rằng đúng hai phiên bản Facebook/Instagram của bài demo tồn tại; `supabase/seed-c13.test.ts` kiểm trường hợp bài cũ chỉ có Facebook đã duyệt: thêm Instagram chờ duyệt, giữ nguyên Facebook/hash và chạy lại không tạo trùng. Báo cáo này chỉ thêm mục cuối.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: xanh; typecheck/lint đạt, 48 file / 582 test qua; Turbopack build 12/12 trang.
+- Cách tự kiểm theo cột "Xong khi": DB do Long trả lời có `publish_records`: Facebook success 1, failed 1, Instagram 0; `ecomdy-demo` có đủ nhóm S1–S5. Đọc DB cho bài demo đang mở thấy chỉ có phiên bản Facebook đã duyệt, không có Instagram; seed hiện tại có cả hai phiên bản nhưng chưa được áp dụng đầy đủ cho bài cũ. Test mock xác nhận chạy lại seed bổ sung Instagram mà không thay đổi Facebook. **Chưa đạt G0.5:** cần Long xác nhận đúng project Supabase, chạy seed trên DB được phép, duyệt lại để cả hai phiên bản có snapshot hợp lệ, rồi người được phép đăng kiểm trên IG và `publish_records` (không bấm đăng lặp Facebook nếu hash/bản ghi đã đổi).
+- Lệch so với giấy 2.1: bổ sung kiểm tra seed C13 nhằm truy nguyên thiếu bản ghi IG, không sửa pipeline Thùy, không chạy Meta thật hay sửa dữ liệu chung.
+- Câu hỏi cho luồng Lập trình: Q-AG-24: Long xác nhận project Supabase chính thức và cho phép chạy `supabase/seed-c13.mjs` trên đó? Sau khi kiểm lại hash/bản ghi Facebook và snapshot duyệt, Long thực hiện E2E đăng IG theo quy trình G0.5.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 11:41 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
