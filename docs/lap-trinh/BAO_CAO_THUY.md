@@ -669,7 +669,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 - Gọi Gemini thật: 8 lần (4 mỗi lần chạy, Flash). Chi phí ước ~0,04–0,06 USD (D44: không mức trần).
 
 ## D50 — Lỗi 404 của Hydrogen cũng tự về Flash — 03/12/2026 (giờ VN)
-- Người giao: Thùy · Nhánh: `feat/d50-404-ve-flash` · PR: (điền khi mở)
+- Người giao: Thùy · Nhánh: `feat/d50-404-ve-flash` · PR: #37
 - Theo GIAO_VIEC_THUY phiên bản: 2.7 (Việc tiếp theo mục 2, D50)
 - Trạng thái: **Xong.**
 - Trước khi làm: kéo `main` e26a07a (đã có MT-P1 #36), `npm run check` xanh **581 test** trên máy Thùy.
