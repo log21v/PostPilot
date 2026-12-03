@@ -18,6 +18,8 @@ import type { Fact } from "./extractFacts";
 import type { GenerateFn } from "./gemini";
 import {
   buildGenerateVariantsPrompt,
+  buildGenerateVariantsSystemInstruction,
+  hasCitableSource,
   findSegmentLabels,
   generateVariants,
   sanitizeTopic,
@@ -415,5 +417,53 @@ describe("buildGenerateVariantsPrompt", () => {
 describe("extractNumbers", () => {
   it("bỏ ngăn cách hàng nghìn và số 0 đầu", () => {
     expect(extractNumbers("Giá 1.490.000đ, ngày 07/10/2024, tăng 52%, 2,5 lần")).toEqual(["1490000", "7", "10", "2024", "52", "2.5"]);
+  });
+});
+
+describe("Nội dung tự dán, không nơi đăng/link: không đòi dòng Nguồn", () => {
+  // Lỗi thấy trên Vercel 04/12: bài ra "Nguồn: nguồn chính thức, 08/12/2026." (tên nguồn giả, ngày lấy bừa trong bài).
+  const PASTED = { title: "", publisher: "", url: "", published_date: "2026-12-08" };
+  const pastedInput: GenerateVariantsInput = { ...INPUT, source: PASTED };
+
+  it("hasCitableSource: cần nơi đăng hoặc link", () => {
+    expect(hasCitableSource(SOURCE)).toBe(true);
+    expect(hasCitableSource(PASTED)).toBe(false);
+    expect(hasCitableSource({ ...PASTED, publisher: "  " })).toBe(false);
+    expect(hasCitableSource({ ...PASTED, url: "https://example.com/tin" })).toBe(true);
+    expect(hasCitableSource(undefined)).toBe(false);
+  });
+
+  it("prompt không có dòng nguồn giả và khối NGUỒN CÔNG BỐ, dặn không ghi Nguồn", () => {
+    const prompt = buildGenerateVariantsPrompt(pastedInput);
+    expect(prompt).not.toContain("nguồn chính thức");
+    expect(prompt).not.toContain("<<<NGUỒN CÔNG BỐ");
+    expect(prompt).toContain('KHÔNG ghi dòng "Nguồn:"');
+    const sys = buildGenerateVariantsSystemInstruction(pastedInput);
+    expect(sys).toContain('KHÔNG ghi dòng "Nguồn:" vì nội dung do người dùng tự dán');
+    expect(sys).not.toContain('dòng "Nguồn:" một dòng riêng cuối');
+  });
+
+  it("bài công khai không có dòng nguồn → không gắn cờ thiếu nguồn", () => {
+    const draft = { ...GOOD[0], text: "TikTok ra mắt Smart+ 🚀" };
+    const { flags } = verifyVariants([draft], {
+      facts: FACTS,
+      knowledge: KNOWLEDGE,
+      source: PASTED,
+      matrix: buildVariantMatrix([], ["facebook"]),
+    });
+    expect(flags.filter((f) => f.code === "missing_source_date")).toEqual([]);
+  });
+
+  it("nguồn có nơi đăng vẫn giữ luật cũ: prompt có dòng nguồn, thiếu thì gắn cờ", () => {
+    expect(buildGenerateVariantsPrompt(INPUT)).toContain(LINE);
+    expect(buildGenerateVariantsSystemInstruction(INPUT)).toContain('dòng "Nguồn:" một dòng riêng cuối');
+    const draft = { ...GOOD[0], text: "TikTok ra mắt Smart+ 🚀" };
+    const { flags } = verifyVariants([draft], {
+      facts: FACTS,
+      knowledge: KNOWLEDGE,
+      source: SOURCE,
+      matrix: buildVariantMatrix([], ["facebook"]),
+    });
+    expect(flags.map((f) => f.code)).toContain("missing_source_date");
   });
 });

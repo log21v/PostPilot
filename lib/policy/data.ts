@@ -1,15 +1,64 @@
 // Người giữ: Thùy (C12). Nguồn dữ liệu chính sách duy nhất (single source of truth) trích từ docs/chinh-sach/.
-// LƯU Ý NGUỒN: Tài liệu đội tổng hợp, Long cung cấp 03/12/2026, chưa kèm link chính thức của Meta/Google.
+// LƯU Ý NGUỒN: Tài liệu đội tổng hợp, Long cung cấp 03/12/2026. D56: link chính thức + ngày xem ở `POLICY_OFFICIAL_SOURCES`.
 import type {
   ChannelPolicySummary,
   PolicyChannel,
+  PolicyFileName,
+  PolicyOfficialSources,
   PolicySource,
   SensitiveTermGroup,
   Tier1EuphemismGroup,
 } from "./types";
 
-export const POLICY_SOURCE_NOTE =
-  "Tài liệu đội tổng hợp (Long cung cấp 03/12/2026, chưa kèm link Meta/Google)";
+export const POLICY_SOURCE_NOTE = "Tài liệu đội tổng hợp (Long cung cấp 03/12/2026)";
+
+/** Ngày đội mở xem các trang chính thức dưới đây (D56: trước 05/12/2026). */
+export const POLICY_OFFICIAL_VIEWED_ON = "04/12/2026";
+
+/**
+ * D56: trang chính thức cho 4 tài liệu chính sách. Mỗi link đã mở được ngày POLICY_OFFICIAL_VIEWED_ON.
+ * Đây là trang gốc mà tài liệu đội dựa theo, chưa đối chiếu từng dòng của tài liệu đội với trang.
+ * Hướng dẫn algospeak là tài liệu nội bộ của đội, không có trang chính thức tương ứng nên để null.
+ */
+export const POLICY_OFFICIAL_SOURCES: Readonly<Record<PolicyFileName, PolicyOfficialSources | null>> = {
+  "CHINH_SACH_FACEBOOK_2026.md": {
+    refs: [
+      { title: "Meta Community Standards", url: "https://transparency.meta.com/policies/community-standards/" },
+      { title: "Meta Advertising Standards", url: "https://transparency.meta.com/policies/ad-standards/" },
+      { title: "Meta Community Standards: Spam", url: "https://transparency.meta.com/policies/community-standards/spam/" },
+    ],
+    viewedOn: POLICY_OFFICIAL_VIEWED_ON,
+  },
+  "CHINH_SACH_INSTAGRAM_2026.md": {
+    refs: [
+      { title: "Meta Community Standards (áp dụng cho Instagram)", url: "https://transparency.meta.com/policies/community-standards/" },
+      { title: "Instagram Help Center: Recommendations on Instagram", url: "https://help.instagram.com/313829416281232" },
+      {
+        title: "Instagram Platform: Content Publishing",
+        url: "https://developers.facebook.com/docs/instagram-platform/content-publishing",
+      },
+    ],
+    viewedOn: POLICY_OFFICIAL_VIEWED_ON,
+  },
+  "CHINH_SACH_EMAIL_MARKETING.md": {
+    refs: [
+      {
+        title: "FTC: CAN-SPAM Act, A Compliance Guide for Business",
+        url: "https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business",
+      },
+      { title: "Gmail Help: Email sender guidelines", url: "https://support.google.com/mail/answer/81126" },
+    ],
+    viewedOn: POLICY_OFFICIAL_VIEWED_ON,
+  },
+  "CHU_DE_TU_NGU_NHAY_CAM.md": {
+    refs: [
+      { title: "Meta Advertising Standards", url: "https://transparency.meta.com/policies/ad-standards/" },
+      { title: "Meta Community Standards", url: "https://transparency.meta.com/policies/community-standards/" },
+    ],
+    viewedOn: POLICY_OFFICIAL_VIEWED_ON,
+  },
+  "HUONG_DAN_VIET_LACH_ALGOSPEAK.md": null,
+};
 
 export const POLICY_SOURCES = {
   fbCommunity: {
