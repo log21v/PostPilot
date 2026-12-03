@@ -53,13 +53,16 @@ export function flagKeyOf(flag: Pick<CheckFlag, "rule_id" | "severity" | "eviden
 }
 
 /**
- * D53: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
- * NGOẠI TRỪ nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối (kể cả khi nằm trong thẻ gộp).
+ * D53 + MT-P3: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
+ * NGOẠI TRỪ nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối và cờ ảnh nhạy cảm `IMG-SENSITIVE`
+ * (kể cả khi nằm trong thẻ gộp).
  */
 export function canDismissFlag(
   flag?: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "overridable" | "merged_sources">>,
 ): boolean {
   if (!flag) return true;
+  if (flag.rule_id === "IMG-SENSITIVE") return false;
+  if (flag.merged_sources?.some((s) => s.rule_id === "IMG-SENSITIVE")) return false;
   return !isHardPlatformSpecFlag(flag);
 }
 

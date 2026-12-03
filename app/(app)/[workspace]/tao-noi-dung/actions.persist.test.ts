@@ -281,4 +281,110 @@ describe("C13 bổ sung: submitForApprovalAction", () => {
       expect(r2.error).not.toMatch(/constraint/);
     }
   });
+
+  it("MT-P3: truyền socialAssetId ở bước 3, imageFlags ở bước 4 và assetIds khi gửi duyệt", async () => {
+    const ASSET_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    mocks.requireWorkspace.mockResolvedValue(MEMBER);
+    mocks.generateVariants.mockResolvedValue({
+      variants: [draft("facebook", null), draft("instagram", null)],
+      flags: [],
+    });
+    mocks.saveDraftItem.mockResolvedValue({ contentItemId: ITEM_ID, variantIds: [V1, V2] });
+
+    const w = await generateVariantsAction({
+      workspace: "ecomdy-demo",
+      facts: [FACT],
+      segments: [{ segment_id: "S1", status: "applies", reason: "ok", fact_ids: ["F1"], conditions: [], open_questions: [] }],
+      channels: ["facebook", "instagram"],
+      source: SRC,
+      sourceText: "Nội dung.",
+      sourceId: SRC_ID,
+      socialAssetId: ASSET_ID,
+    });
+    expect(w.ok).toBe(true);
+    expect(mocks.saveDraftItem).toHaveBeenCalledWith(
+      { fake: "db" },
+      MEMBER,
+      { sourceId: SRC_ID, title: SRC.title, socialAssetId: ASSET_ID },
+      expect.any(Array),
+    );
+
+    const imgFlag = {
+      rule_id: "IMG-MINOR-FACE",
+      category: "image" as const,
+      severity: "review" as const,
+      overridable: true,
+      evidence: "",
+      explanation: "Ảnh có học sinh nhìn rõ mặt.",
+      suggestion: "Kiểm tra đồng ý.",
+      detected_by: "image" as const,
+    };
+    mocks.reviewDraftsDetailed.mockResolvedValue({
+      reviews: [
+        { ref: "facebook:public", flags: [imgFlag], blocking: false, needs_review: true },
+        { ref: "instagram:public", flags: [imgFlag], blocking: false, needs_review: true },
+      ],
+      model: "gemini-4-hydrogen",
+      usedFallback: false,
+    });
+    mocks.saveChecks.mockResolvedValue(2);
+
+    const rev = await reviewDraftsAction({
+      workspace: "ecomdy-demo",
+      facts: [FACT],
+      source: SRC,
+      sourceText: "Nội dung.",
+      variants: [draft("facebook", null), draft("instagram", null)],
+      variantFlags: [],
+      variantIds: [V1, V2],
+      imageFlags: {
+        "facebook:public": [imgFlag],
+        "instagram:public": [imgFlag],
+      },
+    });
+    expect(rev.ok).toBe(true);
+    expect(mocks.reviewDraftsDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imageFlags: {
+          "facebook:public": [imgFlag],
+          "instagram:public": [imgFlag],
+        },
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    mocks.submitDraftForApproval.mockResolvedValue({
+      contentItemId: ITEM_ID,
+      status: "pending_review",
+      alreadySubmitted: false,
+      updatedVariants: 1,
+      dismissedCount: 0,
+    });
+    const sub = await submitForApprovalAction({
+      ...VALID_SUBMIT,
+      variants: [
+        {
+          variantId: V1,
+          ref: "facebook:public",
+          body: "Bài Facebook đã sửa",
+          hashtags: ["#Ecomdy"],
+          assetIds: [ASSET_ID],
+        },
+      ],
+    });
+    expect(sub.ok).toBe(true);
+    expect(mocks.submitDraftForApproval).toHaveBeenCalledWith(
+      { fake: "db" },
+      MEMBER,
+      expect.objectContaining({
+        variants: [
+          expect.objectContaining({
+            variantId: V1,
+            assetIds: [ASSET_ID],
+          }),
+        ],
+      }),
+    );
+  });
 });

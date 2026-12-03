@@ -15,6 +15,8 @@ const ServerEnv = z.object({
   GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
   // MT-P2 (D47): model rà soát cho bước 4 và đọc ảnh; gặp 503/429 tự về gemini-3.8-flash (lib/pipeline/gemini.ts).
   GEMINI_REVIEW_MODEL: z.string().min(1).default("gemini-4-hydrogen"),
+  // Chỉ đặt "true" khi GEMINI_API_KEY là key trả phí (D36); mặc định "false" để chặn gửi ảnh có người lên key miễn phí.
+  GEMINI_PAID_KEY: z.enum(["true", "false"]).catch("false"),
   META_GRAPH_VERSION: z.string().default("v27.0"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
@@ -46,4 +48,13 @@ export function requireGeminiKey(): string {
     throw new Error("Thiếu biến môi trường GEMINI_API_KEY nên chưa gọi được Gemini. Thêm vào .env.local (và Vercel), xem .env.example");
   }
   return key;
+}
+
+/** Trả true chỉ khi GEMINI_PAID_KEY="true" (key trả phí, D36); thiếu hoặc giá trị lạ đều trả false. */
+export function isGeminiPaidKey(): boolean {
+  try {
+    return serverEnv().GEMINI_PAID_KEY === "true";
+  } catch {
+    return process.env.GEMINI_PAID_KEY === "true";
+  }
 }

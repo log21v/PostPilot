@@ -25,9 +25,21 @@ import {
   generateVariantsAction,
   reviewDraftsAction,
   submitForApprovalAction,
+  syncImageChecksAction,
   type AiEditDraftActionResult,
   type KnowledgeReference,
 } from "../actions";
+import { AttachImagePanel } from "./AttachImagePanel";
+import {
+  assetIdsForChannel,
+  buildImageFlagsByRef,
+  hasSocialChannelMissingImage,
+  isImageFlag,
+  isSocialImageChannel,
+  mergeImageFlagsIntoReviews,
+  MISSING_SOCIAL_IMAGE_ERROR,
+  type AttachedImageState,
+} from "./attachImageLogic";
 import { ChannelListBox } from "./ChannelListBox";
 import {
   DEFAULT_CHANNEL_SELECTION,
@@ -115,25 +127,6 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
   };
 }
 
-function ImagePlaceholderIcon() {
-  return (
-    <svg
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.7}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="h-4.5 w-4.5 shrink-0"
-    >
-      <rect x="3" y="4" width="14" height="12" rx="2" />
-      <circle cx="7.5" cy="8.5" r="1.2" />
-      <path d="m17 13-3.8-3.8a1 1 0 0 0-1.4 0L6 15" />
-    </svg>
-  );
-}
-
 function buildSegmentSummary(rows: readonly SegmentRow[]): { short: string; full: string } {
   const counts = new Map<SegmentStatus, number>();
   for (const row of rows) {
@@ -161,6 +154,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [activeMode, setActiveMode] = useState<SuggestedMode>("update");
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
   const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
+  const [attachedImage, setAttachedImage] = useState<AttachedImageState | null>(null);
+  const attachedImageRef = useRef<AttachedImageState | null>(null);
 
   // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng (sau bước 2: chủ đề + ý chính; sau bước 4: nhóm khách).
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -323,6 +318,45 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setChannels((prev) => toggleChannelSelection(prev, key));
   }
 
+  function handleAttachedImageChange(next: AttachedImageState | null) {
+    attachedImageRef.current = next;
+    setAttachedImage(next);
+    setSubmitError(null);
+
+    // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
+    if (drafts && drafts.length > 0 && reviews) {
+      const nextFlags = next?.flags ?? [];
+      setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
+      setFlagStatesByRef((prev) => {
+        const cleaned: Record<string, DraftFlagState> = {};
+        for (const [ref, st] of Object.entries(prev)) {
+          cleaned[ref] = {
+            resolvedKeys: st.resolvedKeys.filter((k) => !k.startsWith("IMG-")),
+            dismissedKeys: st.dismissedKeys.filter((k) => !k.startsWith("IMG-")),
+            dismissedRecords: st.dismissedRecords.filter((rec) => !isImageFlag(rec)),
+          };
+        }
+        return cleaned;
+      });
+
+      const variantIds = savedVariantIds.current;
+      if (variantIds && variantIds.length === drafts.length) {
+        const socialItems = drafts
+          .map((d, idx) =>
+            isSocialImageChannel(d.channel)
+              ? { variantId: variantIds[idx], flags: nextFlags }
+              : null,
+          )
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+        if (socialItems.length > 0) {
+          void syncImageChecksAction({ workspace, items: socialItems }).then((res) => {
+            if (!res.ok) setDraftSaveWarning(res.error);
+          });
+        }
+      }
+    }
+  }
+
   async function runReviewStep(
     run: number,
     src: SourceDraft,
@@ -341,6 +375,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
 
+    const imageFlags = buildImageFlagsByRef(list, attachedImageRef.current?.flags ?? []);
     const res = await reviewDraftsAction({
       workspace,
       mode: pipelineMode,
@@ -356,6 +391,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       variantFlags: flags,
       inputMode: currentInputMode,
       userBrief: currentUserBrief || undefined,
+      ...(Object.keys(imageFlags).length > 0 ? { imageFlags } : {}),
       ...(variantIds ? { variantIds } : {}),
     });
 
@@ -446,6 +482,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       userBrief: userBrief || undefined,
       inputMode,
       sourceId: srcId,
+      socialAssetId: attachedImageRef.current?.editedAssetId ?? null,
     });
 
     if (run !== pipelineRun.current) return;
@@ -854,6 +891,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("deliver_drafts", { status: "pending", summary: "" });
 
     try {
+      const singleImageFlags = buildImageFlagsByRef(
+        [editedDraft],
+        attachedImageRef.current?.flags ?? [],
+      );
       const res = await reviewDraftsAction({
         workspace,
         mode: activeMode,
@@ -867,6 +908,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         sourceText: source.text,
         variants: [editedDraft],
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
+        ...(Object.keys(singleImageFlags).length > 0 ? { imageFlags: singleImageFlags } : {}),
         ...(variantId ? { variantIds: [variantId] } : {}),
         inputMode,
         userBrief: userBrief || undefined,
@@ -1039,6 +1081,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   async function handleSubmitForApproval() {
     if (!effectiveDrafts || !canSubmit || isSubmitting) return;
+    if (hasSocialChannelMissingImage(effectiveDrafts, attachedImage?.editedAssetId)) {
+      setSubmitError(MISSING_SOCIAL_IMAGE_ERROR);
+      return;
+    }
     const variantIds = savedVariantIds.current;
     if (!savedContentItemId || !variantIds || variantIds.length !== effectiveDrafts.length) {
       setSubmitError("Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.");
@@ -1057,6 +1103,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         hashtags: d.hashtags,
         subject: d.subject,
         cta: d.cta,
+        assetIds: assetIdsForChannel(d.channel, attachedImage?.editedAssetId),
       };
     });
 
@@ -1168,6 +1215,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
   const needsRecheckCount = dirtyRecheckRefs.size;
   const isEditingAnyDraft = editingDraftRefs.size > 0;
+  const missingSocialImage = hasSocialChannelMissingImage(
+    effectiveDrafts,
+    attachedImage?.editedAssetId,
+  );
   const draftNotPersisted = Boolean(
     drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
   );
@@ -1176,6 +1227,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     !isSubmitting &&
     !isEditingAnyDraft &&
     !draftNotPersisted &&
+    !missingSocialImage &&
     !!effectiveReviews &&
     blockingCount === 0 &&
     needsRecheckCount === 0 &&
@@ -1237,24 +1289,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             />
           </div>
 
-          {/* Mục Ảnh: chưa có xử lý ảnh trong luồng (MT-P3), vô hiệu hóa rõ ràng */}
-          <div className="flex flex-col gap-1">
-            <span className="text-caption font-semibold text-foreground">Ảnh</span>
-            <div className="flex min-h-[2.5rem] items-center justify-between gap-2 rounded-control border border-dashed border-input bg-background px-2.5 py-1.5">
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                className="inline-flex cursor-not-allowed items-center gap-1.5 text-body font-medium text-muted-foreground opacity-75"
-              >
-                <ImagePlaceholderIcon />
-                <span>Thêm ảnh</span>
-              </button>
-              <span className="rounded-full bg-state-draft-bg px-2 py-0.5 text-[11px] font-semibold leading-none text-state-draft">
-                Sắp có
-              </span>
-            </div>
-          </div>
+          <AttachImagePanel
+            workspace={workspace}
+            attached={attachedImage}
+            onChange={handleAttachedImageChange}
+            disabled={submittedForApproval}
+            missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
+          />
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Button
@@ -1547,6 +1588,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
+              attachedImage={
+                attachedImage
+                  ? {
+                      previewUrl: attachedImage.previewUrl,
+                      fileName: attachedImage.fileName,
+                      padded: attachedImage.padded,
+                    }
+                  : null
+              }
             />
           )}
         </div>
@@ -1614,6 +1664,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               {!isChecking && !isWriting && draftNotPersisted && (
                 <p role="alert" className="text-caption text-state-action">
                   Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.
+                </p>
+              )}
+
+              {!isChecking && !isWriting && !submittedForApproval && missingSocialImage && (
+                <p role="status" className="text-caption text-state-action">
+                  {MISSING_SOCIAL_IMAGE_ERROR}
                 </p>
               )}
 

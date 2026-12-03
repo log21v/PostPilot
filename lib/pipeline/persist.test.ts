@@ -16,6 +16,7 @@ import {
 } from "@/lib/checks/circumvention";
 import {
   DEFAULT_DISMISS_REASON,
+  MISSING_SOCIAL_IMAGE_ERROR,
   SubmitValidationError,
   saveChecks,
   saveDraftItem,
@@ -277,6 +278,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     item: { id: string; status: string } | null;
     variants: {
       id: string;
+      channel?: string;
       body: string;
       hashtags: string[];
       subject: string;
@@ -296,6 +298,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       overridable: boolean;
       overridden_at: string | null;
     }[];
+    assets?: { id: string }[];
   }) {
     const calls: SubmitCall[] = [];
     const from = (table: string) => ({
@@ -306,6 +309,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
           if (table === "content_items") return { data: opts.item, error: null };
           if (table === "variants") return { data: opts.variants, error: null };
           if (table === "checks") return { data: opts.checks, error: null };
+          if (table === "assets") return { data: opts.assets ?? [], error: null };
           return { data: [], error: null };
         };
         const chain = {
@@ -871,5 +875,179 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
         }),
       ]),
     );
+  });
+
+  it("MT-P3: toVariantRows gắn socialAssetId cho FB/IG và tính lại content_hash, email không gắn ảnh", () => {
+    const assetId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    const rows = toVariantRows(
+      MEMBER,
+      ITEM_ID,
+      [
+        {
+          channel: "facebook",
+          segment_id: null,
+          subject: "",
+          text: "Bài FB",
+          hashtags: ["#fb"],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+        {
+          channel: "instagram",
+          segment_id: null,
+          subject: "",
+          text: "Bài IG",
+          hashtags: ["#ig"],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+        {
+          channel: "email",
+          segment_id: "S1",
+          subject: "Tiêu đề",
+          text: "Nội dung email",
+          hashtags: [],
+          cta: "",
+          fact_ids_used: ["F1"],
+          evidence: [],
+        },
+      ],
+      new Map(),
+      assetId,
+    );
+
+    expect(rows[0].asset_ids).toEqual([assetId]);
+    expect(rows[0].content_hash).toBe(variantContentHash("Bài FB", [assetId], ["#fb"]));
+    expect(rows[1].asset_ids).toEqual([assetId]);
+    expect(rows[1].content_hash).toBe(variantContentHash("Bài IG", [assetId], ["#ig"]));
+    expect(rows[2].asset_ids).toEqual([]);
+    expect(rows[2].content_hash).toBe(variantContentHash("Nội dung email", [], []));
+  });
+
+  it("MT-P3: chặn gửi duyệt bài FB/IG khi chưa có ảnh bằng thông báo dễ hiểu", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(MISSING_SOCIAL_IMAGE_ERROR);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("MT-P3: bài chỉ có Email không bị chặn khi không có ảnh", async () => {
+    const { db } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "email", asset_ids: [] }],
+      checks: [],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [] }],
+      dismissedFlags: [],
+    });
+    expect(res.status).toBe("pending_review");
+  });
+
+  it("MT-P3: thêm/đổi ảnh sau bước 3 → xác thực asset thuộc workspace, lưu asset_ids mới và tính lại content_hash", async () => {
+    const newAssetId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [] }],
+      checks: [],
+      assets: [{ id: newAssetId }],
+    });
+
+    const res = await submitDraftForApproval(db, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [
+        {
+          variantId: VAR_ID,
+          body: baseVariant.body,
+          hashtags: baseVariant.hashtags,
+          assetIds: [newAssetId],
+        },
+      ],
+      dismissedFlags: [],
+    });
+
+    expect(res.status).toBe("pending_review");
+    const variantUpdate = calls.find((c) => c.table === "variants" && c.op === "update");
+    expect(variantUpdate?.payload).toMatchObject({
+      asset_ids: [newAssetId],
+      content_hash: variantContentHash(baseVariant.body, [newAssetId], baseVariant.hashtags),
+      version: baseVariant.version + 1,
+    });
+  });
+
+  it("MT-P3: từ chối gửi duyệt khi assetId không thuộc workspace", async () => {
+    const foreignAssetId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: [],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [
+          {
+            variantId: VAR_ID,
+            body: baseVariant.body,
+            hashtags: baseVariant.hashtags,
+            assetIds: [foreignAssetId],
+          },
+        ],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/không thuộc thương hiệu/);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+  });
+
+  it("MT-P3: từ chối bỏ qua cờ ảnh nhạy cảm IMG-SENSITIVE ở server", async () => {
+    const assetId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const { db } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [assetId] }],
+      checks: [
+        {
+          id: "chk-img-sens",
+          variant_id: VAR_ID,
+          rule_id: "IMG-SENSITIVE",
+          severity: "block",
+          evidence: "",
+          explanation: "Ảnh có nội dung nhạy cảm.",
+          overridable: false,
+          overridden_at: null,
+        },
+      ],
+      assets: [{ id: assetId }],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [assetId] }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "IMG-SENSITIVE",
+            evidence: "",
+            explanation: "Ảnh có nội dung nhạy cảm.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(/nhạy cảm không thể bỏ qua/);
   });
 });

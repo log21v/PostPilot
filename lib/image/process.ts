@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { requireMembership } from "@/lib/auth/membership";
+import { isGeminiPaidKey } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { analyzeImage } from "@/lib/pipeline/analyzeImage";
 import type { ImageAnalysis } from "@/lib/types/image";
@@ -12,10 +13,11 @@ import { MEDIA_BUCKET, MediaValidationError } from "@/lib/media/signed";
 type Step = "check" | "resize" | "crop";
 type Progress = (step: Step) => void;
 type Analyzer = typeof analyzeImage;
+type ProcessOptions = { paidKey?: boolean };
 
 /**
  * Xử lý ảnh gốc đã xác nhận trong kho riêng. Không nhận bytes/path từ client.
- * Ảnh có người được giữ khỏi Gemini cho tới khi có xác nhận key trả phí.
+ * Ảnh có người chỉ gửi qua Gemini khi GEMINI_PAID_KEY=true (key trả phí, D36); mặc định bỏ qua AI.
  */
 export async function processOriginalImage(
   userId: string,
@@ -23,6 +25,7 @@ export async function processOriginalImage(
   originalId: string,
   onProgress: Progress = () => {},
   analyzer: Analyzer = analyzeImage,
+  options: ProcessOptions = {},
 ) {
   await requireMembership(userId, workspaceId);
   const db = createAdminClient();
@@ -44,11 +47,12 @@ export async function processOriginalImage(
   onProgress("check");
   let analysis: ImageAnalysis | null = null;
   let warning: string | null = null;
-  if (original.has_identifiable_people) {
+  const paidKey = options.paidKey ?? isGeminiPaidKey();
+  if (original.has_identifiable_people && !paidKey) {
     warning = "Chưa kiểm được nội dung ảnh có người: cần xác nhận key trả phí trước khi dùng AI.";
   } else {
     try {
-      // Ảnh đưa vào AI đã xoay theo EXIF và giảm kích thước, không đưa ảnh học sinh lên key Free.
+      // Ảnh đưa vào AI đã xoay theo EXIF, giảm kích thước và bỏ metadata gốc; ảnh có người chỉ gửi khi key trả phí (D36).
       const prepared = await sharp(bytes, { limitInputPixels: 40_000_000 })
         .rotate().resize({ width: 1080, withoutEnlargement: true })
         .flatten({ background: "#ffffff" }).jpeg({ quality: 78 }).toBuffer();

@@ -1,6 +1,7 @@
 "use client";
 // Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { SelfResponsibilityKind } from "@/lib/checks/circumvention";
@@ -86,6 +87,7 @@ import {
   useTextareaSelectionRect,
 } from "./useTextareaSelectionRect";
 import { WritingPenAnimation } from "./WritingPenAnimation";
+import { isImageFlag, isSocialImageChannel } from "./attachImageLogic";
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
@@ -183,6 +185,12 @@ export interface DraftsReviewProps {
   onEditingStateChange?: (ref: string, active: boolean) => void;
   /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
   onOpenSummary?: () => void;
+  /** MT-P3: ảnh 4:5 đính kèm để hiện thumbnail cạnh bản nháp FB/IG. */
+  attachedImage?: {
+    previewUrl: string | null;
+    fileName: string;
+    padded: boolean;
+  } | null;
 }
 
 function SparkleSendIcon() {
@@ -551,6 +559,7 @@ function DraftCard({
   onRestoreDismissed,
   onRecheckDraft,
   onEditingStateChange,
+  attachedImage = null,
 }: {
   draft: VariantDraft;
   review?: DraftReview;
@@ -577,6 +586,11 @@ function DraftCard({
   onRestoreDismissed?: (ref: string) => void;
   onRecheckDraft?: (ref: string) => void;
   onEditingStateChange?: (ref: string, active: boolean) => void;
+  attachedImage?: {
+    previewUrl: string | null;
+    fileName: string;
+    padded: boolean;
+  } | null;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
@@ -1020,11 +1034,12 @@ function DraftCard({
   }
 
   function handleAcceptAllFlagFixes() {
-    if (!onAiEdit || !canEdit || editing || sortedFlags.length === 0) return;
+    const textFixableFlags = sortedFlags.filter((f) => !isImageFlag(f));
+    if (!onAiEdit || !canEdit || editing || textFixableFlags.length === 0) return;
     setAiError("");
     setAiNotice("");
     const currentRaw = formatDraftForEditing(draft);
-    setFixQueue((prev) => enqueueBatchFlagFix(prev, sortedFlags, currentRaw));
+    setFixQueue((prev) => enqueueBatchFlagFix(prev, textFixableFlags, currentRaw));
   }
 
   function handleDismissFlagCard(flag: CheckFlag) {
@@ -1066,6 +1081,7 @@ function DraftCard({
 
   const canUseFlagActions = canEdit && !editing;
   const remainingBatchFlagsCount = sortedFlags.filter((f) => {
+    if (isImageFlag(f)) return false;
     const st = getFlagQueueStatus(fixQueue, flagKeyOf(f));
     return st === null || st.kind === "error";
   }).length;
@@ -1170,6 +1186,30 @@ function DraftCard({
 
         {draft.subject && (
           <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
+        )}
+
+        {!editing && isSocialImageChannel(draft.channel) && attachedImage?.previewUrl && (
+          <div className="mt-2 flex items-center gap-2.5 rounded-control border border-border bg-background/60 p-2">
+            <Image
+              src={attachedImage.previewUrl}
+              alt="Ảnh đính kèm tỷ lệ 4:5"
+              width={56}
+              height={70}
+              unoptimized
+              className="h-[70px] w-14 shrink-0 rounded-control border border-border object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="text-caption font-medium text-foreground">Ảnh đính kèm (bản 4:5)</p>
+              <p className="truncate text-[12px] text-muted-foreground" title={attachedImage.fileName}>
+                {attachedImage.fileName}
+              </p>
+              {attachedImage.padded && (
+                <p className="text-[12px] text-muted-foreground">
+                  Đã thêm viền trắng để giữ trọn phần quan trọng.
+                </p>
+              )}
+            </div>
+          </div>
         )}
 
         {editing ? (
@@ -1498,19 +1538,20 @@ function DraftCard({
 
             <ol className="flex flex-col gap-2">
               {textLocated.items.map((item, idx) => {
+                const isImgFlag = isImageFlag(item.flag);
                 const tagRanges = hashtagLocated?.items[idx]?.ranges ?? [];
-                const isLocated = item.ranges.length > 0 || tagRanges.length > 0;
+                const isLocated = !isImgFlag && (item.ranges.length > 0 || tagRanges.length > 0);
                 const flagStatus = getFlagQueueStatus(fixQueue, flagKeyOf(item.flag));
                 return (
                   <li key={`${item.flag.rule_id}-${idx}`}>
                     <FlagCard
                       flag={item.flag}
                       number={item.number}
-                      located={isLocated}
+                      located={isImgFlag ? undefined : isLocated}
                       highlighted={flashNumber === item.number}
                       onSelect={isLocated ? () => handleSelectFlag(item.number) : undefined}
                       onAcceptFix={
-                        canUseFlagActions && onAiEdit
+                        !isImgFlag && canUseFlagActions && onAiEdit
                           ? () => handleAcceptFlagFix(item.flag)
                           : undefined
                       }
@@ -1615,6 +1656,7 @@ export function DraftsReview({
   onRecheckDraft,
   onEditingStateChange,
   onOpenSummary,
+  attachedImage = null,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
   const [openWarningRefs, setOpenWarningRefs] = useState<Set<string>>(() => new Set());
@@ -1812,6 +1854,7 @@ export function DraftsReview({
               onRestoreDismissed={onRestoreDismissed}
               onRecheckDraft={onRecheckDraft}
               onEditingStateChange={onEditingStateChange}
+              attachedImage={attachedImage}
             />
           );
         })}

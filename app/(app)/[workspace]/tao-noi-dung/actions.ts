@@ -15,9 +15,11 @@ import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { serverEnv } from "@/lib/env";
+import { getSignedMediaUrl, MediaNotFoundError, MediaValidationError } from "@/lib/media/signed";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership, MembershipRole } from "@/lib/types/db";
 import {
+  replaceImageChecks,
   saveChecks,
   saveDraftItem,
   saveSourceAndFacts,
@@ -312,6 +314,8 @@ const WriteInputSchema = z.object({
   sourceUrls: z.array(z.string().max(2048)).max(MAX_INPUT_URLS).optional(),
   /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
   sourceId: z.string().uuid().nullable().optional(),
+  /** MT-P3: assetId bản 4:5 dùng chung cho FB/IG; email/tin nhắn không gắn ảnh. */
+  socialAssetId: z.string().uuid().nullable().optional(),
 });
 
 const VariantDraftSchema = z.object({
@@ -352,11 +356,31 @@ const VariantFlagSchema = z.object({
   message: z.string().max(500),
 });
 
-const ReviewInputSchema = WriteInputSchema.omit({ segments: true, channels: true, expertNote: true, topic: true }).extend({
+const ImageCheckFlagSchema = z.object({
+  rule_id: z.string().min(1).max(100),
+  category: z.enum(["platform_spec", "content", "grounding", "structure", "voice", "image"]),
+  severity: z.enum(["block", "review", "info"]),
+  overridable: z.boolean(),
+  evidence: z.string().max(1000),
+  explanation: z.string().max(1000),
+  suggestion: z.string().max(1000),
+  detected_by: z.enum(["code", "gemini", "image"]).optional(),
+  policy_source: z.string().max(500).optional(),
+});
+
+const ReviewInputSchema = WriteInputSchema.omit({
+  segments: true,
+  channels: true,
+  expertNote: true,
+  topic: true,
+  socialAssetId: true,
+}).extend({
   variants: z.array(VariantDraftSchema).min(1).max(20),
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
   variantIds: z.array(z.string().uuid()).max(20).optional(),
+  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram. */
+  imageFlags: z.record(z.string().max(60), z.array(ImageCheckFlagSchema).max(20)).optional(),
   /** Đợt B1: bản nháp do người dùng sửa tay hoặc nhờ AI sửa → nhắc prompt chỉ góp ý nhẹ về giọng văn. */
   userEdited: z.boolean().optional(),
 });
@@ -446,6 +470,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     inputMode = "source_text",
     sourceUrls,
     sourceId,
+    socialAssetId,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
@@ -490,7 +515,12 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     );
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
-      const r = await saveDraftItem(createAdminClient(), member, { sourceId: sourceId ?? null, title: source.title }, result.variants);
+      const r = await saveDraftItem(
+        createAdminClient(),
+        member,
+        { sourceId: sourceId ?? null, title: source.title, ...(socialAssetId ? { socialAssetId } : {}) },
+        result.variants,
+      );
       saved = r;
     } catch (err) {
       console.error("[db] lưu bản nháp lỗi", err instanceof Error ? err.message : err);
@@ -539,6 +569,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     variants,
     variantFlags,
     variantIds,
+    imageFlags,
     userEdited,
     inputMode = "source_text",
     userBrief,
@@ -563,6 +594,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         facts,
         chunks: (await knowledgeFor(member, workspace, source.title)).result.chunks,
         variantFlags,
+        ...(imageFlags ? { imageFlags } : {}),
         ...(userEdited ? { userEdited: true } : {}),
         inputMode,
         userBrief: sanitizeUserBrief(userBrief) || undefined,
@@ -703,6 +735,8 @@ const SubmitVariantSchema = z.object({
   hashtags: z.array(z.string().max(100)).max(60),
   subject: z.string().max(500).optional(),
   cta: z.string().max(1000).optional(),
+  /** MT-P3: assetId bản 4:5 (tối đa 1 ảnh) cho FB/IG. */
+  assetIds: z.array(z.string().uuid()).max(1).optional(),
 });
 
 const SubmitDismissedFlagSchema = z.object({
@@ -756,6 +790,7 @@ export async function submitForApprovalAction(input: unknown): Promise<SubmitFor
         hashtags: v.hashtags,
         subject: v.subject,
         cta: v.cta,
+        ...(v.assetIds !== undefined ? { assetIds: v.assetIds } : {}),
       })),
       dismissedFlags,
     });
@@ -774,5 +809,58 @@ export async function submitForApprovalAction(input: unknown): Promise<SubmitFor
     }
     console.error("[db] gửi duyệt lỗi", err instanceof Error ? err.message : err);
     return { ok: false, error: "Chưa gửi duyệt được. Vui lòng thử lại sau." };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// MT-P3: Lấy signed URL xem trước ảnh 4:5 & đồng bộ cờ ảnh sau bước 4 (không gọi lại Gemini phần chữ).
+
+const AssetIdSchema = z.string().uuid();
+
+export async function getAttachedImagePreviewAction(
+  workspace: string,
+  assetId: string,
+): Promise<{ ok: true; signedUrl: string } | { ok: false; error: string }> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  if (!AssetIdSchema.safeParse(assetId).success) {
+    return { ok: false, error: "Mã ảnh không hợp lệ." };
+  }
+  try {
+    const { signedUrl } = await getSignedMediaUrl(member.user_id, assetId, 3600);
+    return { ok: true, signedUrl };
+  } catch (err) {
+    if (err instanceof MediaNotFoundError || err instanceof MediaValidationError) {
+      return { ok: false, error: err.message };
+    }
+    return { ok: false, error: "Chưa tải được ảnh xem trước." };
+  }
+}
+
+const SyncImageChecksInputSchema = z.object({
+  workspace: z.string().max(100),
+  items: z
+    .array(
+      z.object({
+        variantId: z.string().uuid(),
+        flags: z.array(ImageCheckFlagSchema).max(20),
+      }),
+    )
+    .max(20),
+});
+
+export async function syncImageChecksAction(
+  input: unknown,
+): Promise<{ ok: true; saved: number } | { ok: false; error: string }> {
+  const member = await guard((input as { workspace?: unknown } | null)?.workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  const parsed = SyncImageChecksInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Dữ liệu cờ ảnh không hợp lệ." };
+  try {
+    const saved = await replaceImageChecks(createAdminClient(), member, parsed.data.items);
+    return { ok: true, saved };
+  } catch (err) {
+    console.error("[db] lưu cờ ảnh lỗi", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Chưa cập nhật được cảnh báo ảnh vào hệ thống." };
   }
 }
