@@ -201,3 +201,15 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: bổ sung chạy lại seed C13 để phục hồi dữ liệu demo cũ thiếu IG; không chạy migration, không gọi Meta.
 - Câu hỏi cho luồng Lập trình: Q-AG-24 phần project DB đã được Long xác nhận; còn cần Long/Ngân kiểm duyệt snapshot Instagram và E2E G0.5. Nếu giao diện không hiện Instagram sau khi tải lại, kiểm deployment/ảnh và trạng thái phiên đăng nhập trước khi bấm đăng.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 11:47 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
+
+## C15/G0.5 — Đối chiếu bản ghi đăng Instagram thật — 03/12/2026 15:21 (giờ VN)
+- Người giao: Long · Nhánh: `feat/c13-seed-ig-verify` · PR: chưa mở
+- Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
+- Trạng thái: Xong phần xác minh bản ghi IG; chưa tự kiểm URL bài trên Instagram.
+- File đã thêm/sửa/xóa: chỉ thêm mục này vào `docs/lap-trinh/BAO_CAO_NGAN.md`; không sửa code, DB hay đăng bài trong lượt đối chiếu.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): không.
+- Kết quả `npm run check` và `npm run build`: không chạy lại vì chỉ đọc DB và ghi báo cáo; lần code trước đã xanh (48 file / 582 test, build 12/12 trang).
+- Cách tự kiểm theo cột "Xong khi": Long báo đã tạo bài và đăng IG thành công. Truy vấn read-only trên project chính thức `kyjiehjmhreykfkgdein` cho thấy `publish_records` có Instagram `success` 1 dòng, `platform_post_id` có giá trị, `published_at` 03/12/2026 11:49:10 giờ VN, khớp variant IG seed `f7680940-...`; Facebook vẫn success 1, failed 1. Trước khi seed/đăng, DB có 0 dòng IG. Chưa nhận URL bài để đối chiếu trực tiếp trên Instagram; chưa xác nhận trạng thái UI hiển thị kết quả sau tải lại hoặc bấm lặp không sinh bài trùng.
+- Lệch so với giấy 2.1: không; đã xác nhận lý do thiếu IG trước đó là dữ liệu bài demo chỉ có FB, bổ sung IG rồi đối chiếu DB sau khi người dùng đăng.
+- Câu hỏi cho luồng Lập trình: không; nếu cần chốt đủ G0.5, Long gửi link bài IG hoặc xác nhận đã thấy bài trên tài khoản đúng.
+- Giờ push cuối cùng lên GitHub: 03/12/2026 15:21 (giờ VN), nhánh `feat/c13-seed-ig-verify`; không push `main`.
