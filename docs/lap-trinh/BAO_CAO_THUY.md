@@ -782,3 +782,20 @@ main
 main
 main
 main
+
+## D52 — Sửa luật mở đầu và bố cục theo đề xuất PR #41 — 03/12/2026 (giờ VN)
+- Người giao: Long (tin nhắn 03/12, D52) · Nhánh: `feat/d52-sua-luat` · PR: (điền sau khi mở)
+- Trạng thái: **Xong**, chờ Long gộp.
+- `lib/checks/opening.ts` (luật mở đầu kiểu trò chuyện):
+  - "mình sẽ", "mình xin": chỉ bắt khi **đứng đầu câu** (bỏ qua emoji/ký hiệu đầu câu). "Tụi mình sẽ…", "Shop mình sẽ…" không còn bị báo.
+  - "theo yêu cầu" đổi thành "**theo yêu cầu của bạn**". "Theo yêu cầu (mới) của TikTok…" không còn bị báo.
+  - "hello": chỉ bắt khi kèm **dấu phẩy hoặc chấm than** ("Hello, …", "Hello!"). "Hello Kitty" không còn bị báo.
+  - Các cụm khác giữ nguyên (chào bạn, xin chào, dưới đây là, như yêu cầu, tôi sẽ…). Thùy hiểu D52 là chỉ thu hẹp 3 cụm trên, không bỏ các cụm còn lại; Long xem lại giúp nếu ý khác.
+  - Chuẩn hóa NFC trước khi so.
+- `lib/checks/layout.ts`:
+  - Đoạn quá dài: bỏ qua dòng chỉ gồm hashtag và/hoặc link.
+  - Dòng nguồn: chỉ nhận "**Nguồn:**" viết hoa chữ N; "nguồn:" viết thường chỉ tính khi theo sau có **tên và ngày** (ví dụ "nguồn: TikTok Newsroom, 07/10/2024"). "Đa dạng nguồn: khách mới…" không còn bị báo.
+  - Chuẩn hóa NFC trước khi so.
+- Mức cờ, lời giải thích, chỗ gọi (`draftChecks.ts`, kiểm lại khi sửa tay) không đổi.
+- Test (+6 nhóm ca trong `lib/checks/rules-b1.extra.test.ts`): mọi ca bắt nhầm trong bảng PR #41 nay không bị báo; ca đúng vẫn bị báo; chữ NFD bị bắt ở cả hai luật. Test cũ của Long giữ nguyên, vẫn qua.
+- `npm run check`: xanh (**629 test**). Gọi Gemini: 0 lần.

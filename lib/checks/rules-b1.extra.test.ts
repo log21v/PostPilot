@@ -1,5 +1,5 @@
 // Người giữ: Thùy (giấy 2.7: thêm test cho luật mới của Long). Biên của opening.ts, layout.ts và so khớp có dấu ở text.ts.
-// Chỉ ghi hành vi ĐÚNG hiện có. Các ca bắt nhầm/bỏ sót ghi ở BAO_CAO_THUY mục "Test luật mới", chờ Long quyết.
+// Các ca bắt nhầm/bỏ sót ghi ở BAO_CAO_THUY mục "Test luật mới"; Long chốt sửa ở D52 (test cuối file).
 import { describe, expect, it } from "vitest";
 import { checkConversationalOpening, findConversationalOpeningMatches } from "./opening";
 import { checkSocialLayout, MAX_SOCIAL_PARAGRAPH_CHARS } from "./layout";
@@ -84,5 +84,53 @@ describe("text.findTerms: so khớp có dấu", () => {
   it("cụm có ký tự đặc biệt (Smart+) và khoảng trắng thừa", () => {
     expect(findTerms("Bật  Smart+   ngay", ["Smart+"])).toEqual(["Smart+"]);
     expect(findTerms("Bật tốt   nhất thị trường", ["tốt nhất thị trường"])).toEqual(["tốt nhất thị trường"]);
+  });
+});
+
+describe("D52: thu hẹp luật mở đầu và bố cục", () => {
+  it('"mình sẽ"/"mình xin" chỉ bắt khi đứng đầu câu', () => {
+    expect(findConversationalOpeningMatches("Tụi mình sẽ giữ nắng sớm cho lớp bạn 🌞 Đặt cọc từ 08/12.")).toEqual([]);
+    expect(findConversationalOpeningMatches("Shop mình sẽ được hoàn 60% chi phí ads.")).toEqual([]);
+    expect(findConversationalOpeningMatches("Mình sẽ chia sẻ nhanh cách bật Smart+.")).toEqual(["Mình sẽ"]);
+    expect(findConversationalOpeningMatches("Smart+ đã có. 👉 Mình xin tóm tắt 3 điểm.")).toEqual(["Mình xin"]);
+  });
+
+  it('chỉ bắt "theo yêu cầu của bạn", không bắt câu tin chính sách', () => {
+    expect(findConversationalOpeningMatches("Theo yêu cầu mới của TikTok, shop phải xác minh tài khoản.")).toEqual([]);
+    expect(findConversationalOpeningMatches("Theo yêu cầu của TikTok, shop phải xác minh.")).toEqual([]);
+    expect(findConversationalOpeningMatches("Theo yêu cầu của bạn, đây là tóm tắt.")).toEqual(["Theo yêu cầu của bạn"]);
+  });
+
+  it('"hello" chỉ bắt khi kèm dấu phẩy hoặc chấm than', () => {
+    expect(findConversationalOpeningMatches("Hello Kitty x TikTok Shop: bộ sưu tập mới.")).toEqual([]);
+    expect(findConversationalOpeningMatches("Hello, Smart+ đã có.")).toEqual(["Hello"]);
+    expect(findConversationalOpeningMatches("HELLO ! Tin mới đây.")).toEqual(["HELLO"]);
+  });
+
+  it("chữ NFD (dán từ máy Mac) vẫn bị bắt", () => {
+    expect(findConversationalOpeningMatches("Chào bạn, hôm nay có tin mới.".normalize("NFD"))).toEqual(["Chào bạn"]);
+    expect(
+      checkSocialLayout("facebook", "Tin mới. Nguồn: TikTok, 07/10/2024.".normalize("NFD")).map((f) => f.rule_id),
+    ).toEqual(["LAYOUT_SOURCE_LINE"]);
+  });
+
+  it("dòng chỉ có hashtag hoặc link không tính đoạn quá dài; đoạn văn dài vẫn báo", () => {
+    const tags = Array.from({ length: 30 }, (_, i) => `#TikTokShopViet${i}`).join(" ");
+    expect(checkSocialLayout("instagram", `Bài ngắn.\n\n${tags}`)).toEqual([]);
+    expect(checkSocialLayout("facebook", `Xem thêm:\nhttps://example.com/${"a".repeat(420)}`)).toEqual([]);
+    expect(checkSocialLayout("facebook", `${"chữ ".repeat(110)}#tag`).map((f) => f.rule_id)).toEqual([
+      "LAYOUT_LONG_PARAGRAPH",
+    ]);
+  });
+
+  it('dòng nguồn: "Nguồn:" viết hoa N, hoặc "nguồn:" kèm tên và ngày', () => {
+    expect(checkSocialLayout("facebook", "Đa dạng nguồn: khách mới từ Live.")).toEqual([]);
+    expect(checkSocialLayout("facebook", "Tăng nguồn: 07/10/2024.")).toEqual([]); // chỉ ngày, không tên
+    expect(checkSocialLayout("facebook", "Smart+ đã có, nguồn: TikTok Newsroom, 07/10/2024.").map((f) => f.rule_id)).toEqual([
+      "LAYOUT_SOURCE_LINE",
+    ]);
+    expect(checkSocialLayout("facebook", "Smart+ đã có. Nguồn: TikTok Newsroom.").map((f) => f.rule_id)).toEqual([
+      "LAYOUT_SOURCE_LINE",
+    ]);
   });
 });
