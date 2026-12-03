@@ -15,7 +15,7 @@ export interface DraftReportProps {
   draft: VariantDraft;
   facts: readonly Fact[];
   knowledgeUsed: readonly KnowledgeReference[];
-  knowledgeSource: "demo";
+  knowledgeSource: "db" | "demo";
   review?: DraftReview;
   model: string;
   reviewModel?: string;

@@ -249,7 +249,7 @@ describe("MT-P2 (D47): bước 4 dùng model rà soát, 503/429 tự về Flash"
     expect(r.reviews).toHaveLength(1);
   });
 
-  for (const status of [503, 429]) {
+  for (const status of [503, 429, 404]) {
     it(`${status} → chuyển ngay sang gemini-3.8-flash (không thử lại Hydrogen), đánh dấu dự phòng`, async () => {
       const generate = vi.fn<GenerateFn>().mockRejectedValueOnce(httpError(status)).mockResolvedValueOnce(ok);
       const onAttempt = vi.fn();
@@ -261,11 +261,20 @@ describe("MT-P2 (D47): bước 4 dùng model rà soát, 503/429 tự về Flash"
       expect(generate.mock.calls.map((c) => c[0].model)).toEqual(["gemini-4-hydrogen", "gemini-3.8-flash"]);
       expect(r).toMatchObject({ model: "gemini-3.8-flash", usedFallback: true, fallbackStatus: status });
       expect(onAttempt.mock.calls.map((c) => [c[0].model, c[0].outcome])).toEqual([
-        ["gemini-4-hydrogen", `http_${status}`],
+        ["gemini-4-hydrogen", status === 404 ? "error" : `http_${status}`],
         ["gemini-3.8-flash", "ok"],
       ]);
     });
   }
+
+  it("D50: Flash dự phòng cũng 404 → báo lỗi, không thử lại thêm (2 lần gọi)", async () => {
+    const generate = vi.fn<GenerateFn>().mockRejectedValue(httpError(404));
+    const err = await reviewDraftsDetailed({ ...SMART_PLUS, drafts: [draft] }, {}, { generate, sleep: async () => {}, cache: false }).catch(
+      (e) => e,
+    );
+    expect(generate.mock.calls.map((c) => c[0].model)).toEqual(["gemini-4-hydrogen", "gemini-3.8-flash"]);
+    expect(err).toMatchObject({ kind: "api_error", status: 404 });
+  });
 
   it("Flash dự phòng cũng 503 → thử lại theo luật cũ (tối đa 4 lần) rồi báo quá tải", async () => {
     const generate = vi.fn<GenerateFn>().mockRejectedValue(httpError(503));
