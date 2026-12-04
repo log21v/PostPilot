@@ -39,6 +39,7 @@ import {
   isSocialImageChannel,
   mergeImageFlagsIntoReviews,
   MISSING_SOCIAL_IMAGE_ERROR,
+  reviewFlagsForAttachedImage,
   type AttachedImageState,
 } from "./attachImageLogic";
 import { ChannelListBox } from "./ChannelListBox";
@@ -329,7 +330,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
     if (drafts && drafts.length > 0 && reviews) {
-      const nextFlags = next?.flags ?? [];
+      const nextFlags = reviewFlagsForAttachedImage(next);
       setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
       setFlagStatesByRef((prev) => {
         const cleaned: Record<string, DraftFlagState> = {};
@@ -379,7 +380,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
 
-    const imageFlags = buildImageFlagsByRef(list, attachedImageRef.current?.flags ?? []);
+    const imageFlags = buildImageFlagsByRef(list, reviewFlagsForAttachedImage(attachedImageRef.current));
     const res = await reviewDraftsAction({
       workspace,
       mode: pipelineMode,
@@ -910,7 +911,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     try {
       const singleImageFlags = buildImageFlagsByRef(
         [editedDraft],
-        attachedImageRef.current?.flags ?? [],
+        reviewFlagsForAttachedImage(attachedImageRef.current),
       );
       const res = await reviewDraftsAction({
         workspace,
