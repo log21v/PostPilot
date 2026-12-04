@@ -135,7 +135,7 @@ describe("POL_ENGAGEMENT_BAIT", () => {
   it("ca dương trên Facebook và Instagram: tag N người bạn, comment để nhận, like nếu", () => {
     const [fbFlag] = checkEngagementBait("facebook", "Tag 5 người bạn và comment QUÀ để nhận ưu đãi!");
     expect(fbFlag).toMatchObject({ rule_id: "POL_ENGAGEMENT_BAIT", severity: "review", overridable: true });
-    expect(fbFlag.policy_source).toContain("CHINH_SACH_FACEBOOK_2026.md");
+    expect(fbFlag.policy_source).toContain("CHINH_SACH_INSTAGRAM_2026.md"); // D60: nguồn ghi Instagram §2.3 cho cả Facebook
 
     const [igFlag] = checkEngagementBait("instagram", "Like nếu bạn cũng thích phong cách này!");
     expect(igFlag).toMatchObject({ rule_id: "POL_ENGAGEMENT_BAIT", severity: "review", overridable: true });
@@ -319,8 +319,8 @@ describe("tích hợp bước 4: từ điển mở rộng + tin tức 'phòng ch
 });
 
 describe("Uyển ngữ Tầng 1, REACH_SENSITIVE_WORDING, SENSITIVE_CONTEXT_FRAMING & nâng cấp POL_CIRCUMVENTION", () => {
-  it("lib/policy có đủ 7 nhóm ánh xạ uyển ngữ Tầng 1 kèm nguồn HUONG_DAN_VIET_LACH_ALGOSPEAK.md và không chứa Tầng 2–4", () => {
-    expect(TIER1_EUPHEMISM_GROUPS).toHaveLength(7);
+  it("lib/policy có đủ 6 nhóm ánh xạ uyển ngữ Tầng 1 (D60 bỏ nhóm bóp tương tác) kèm nguồn HUONG_DAN_VIET_LACH_ALGOSPEAK.md và không chứa Tầng 2–4", () => {
+    expect(TIER1_EUPHEMISM_GROUPS).toHaveLength(6);
     for (const group of TIER1_EUPHEMISM_GROUPS) {
       expect(group.source.file).toBe("HUONG_DAN_VIET_LACH_ALGOSPEAK.md");
       expect(group.source.section.length).toBeGreaterThan(0);

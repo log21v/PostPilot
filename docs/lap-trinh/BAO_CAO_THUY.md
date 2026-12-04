@@ -943,3 +943,19 @@ feat/mt-p3a-analyze-image
   - **Nắng Sân Trường Studio tắt bước nhóm khách ở cả chế độ Cập nhật** (D58 mới tắt ở Chiến dịch). `skipsSegmentStep(workspace)`; chữ trên màn hình đổi thành "Thương hiệu này viết bài chung, không chia nhóm khách."
 - Test: thêm `lib/checks/d59.test.ts` (7 test), sửa `d58.test.ts` (nhóm khách) và 1 test cũ đang chờ chữ "hạn chế". `npm run check` xanh (809 test), `npm run build` xanh.
 - Gọi Gemini thật: 0 lần.
+
+## D60 (giấy 2.16, Q-AG-35) — 04/12/2026 (giờ VN)
+- Người giao: Long (D60, GIC_01 §3). Nhánh: `feat/d60-tu-nhay-cam` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp, rồi chạy lại 1 lần trên Vercel.
+- **Q-AG-35a, câu tương tác:**
+  - Giữ ý "không câu tương tác" trong tóm tắt Facebook cho bước 4, ghi rõ "theo Instagram §2.3, Meta áp dụng chung".
+  - Thêm nguồn `igEngagementBait` (Instagram Mục 2, ý 3). Cờ `POL_ENGAGEMENT_BAIT` ở cả Facebook lẫn Instagram ghi nguồn này (trước là Tiêu chuẩn Cộng đồng Facebook, mục không có ý này).
+- **Q-AG-35b, thêm cụm nhiều chữ, chỉ cảnh báo, bỏ qua được:**
+  - Cờ "Hàng/dịch vụ hạn chế" (CNT-08, Cần người duyệt): đánh bạc, cá độ, xổ số, cầm đồ, nâng mũi, cắt mí, rụng tóc từng mảng, mua bán BM, bộ phận cơ thể người, động vật hoang dã quý hiếm.
+  - Cờ "Lời hứa tuyệt đối" (CNT-07, Cần người duyệt): lột xác, đánh bay.
+  - Cũng thêm vào các nhóm từ nhạy cảm tương ứng trong `data.ts`.
+  - **Không** thêm từ ngắn (trĩ, nấm, súng, đạn, chính phủ); có test khóa lại.
+- **Q-AG-35c:** bỏ nhóm gợi ý đổi tên nền tảng (giá, link, shopee, tiktok, youtube, zalo). Còn 6 nhóm thay từ Tầng 1.
+- Test: thêm `lib/checks/d60.test.ts` (21 test), sửa 2 test cũ (số nhóm Tầng 1 là 6; nguồn câu tương tác là file Instagram). `npm run check` xanh 2 lần liền (830 test), `npm run build` xanh.
+- Ghi chú: 1 lần chạy toàn bộ bị đỏ ở test A5-1 (`reviewDrafts.test.ts`) vì quá giờ 5 giây khi cả bộ test chạy song song. Chạy riêng mất khoảng 2 giây, cả trên `main`. Đây là test chậm do lần chạy đầu phải khởi động, không phải lỗi code; Thùy chưa sửa.
+- Cờ ảnh: đọc DB 04/12, `assets` vẫn **chưa có** cột `image_flags`. Chờ Ngân.
+- Gọi Gemini thật: 0 lần.

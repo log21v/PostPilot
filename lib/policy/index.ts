@@ -95,6 +95,9 @@ export const POLICY_CLAIM_TERMS: readonly string[] = [
   "đảm bảo đậu 100%",
   "học xong chắc chắn có việc",
   "thay đổi cuộc đời hoàn toàn",
+  // D60 (Long 04/12/2026): cụm hứa kết quả thêm từ đối chiếu tài liệu, chỉ cảnh báo.
+  "lột xác",
+  "đánh bay",
 ];
 
 /** Từ điển mở rộng cho CNT-01 (nhóm cấm tuyệt đối + chính trị/xã hội nhạy cảm). */
@@ -144,6 +147,18 @@ export const POLICY_RESTRICTED_GOODS_TERMS: readonly string[] = [
   "ưu tiên người độc thân",
   "không nhận người có con nhỏ",
   "ưu tiên hộ khẩu thành phố",
+  // D60 (Long 04/12/2026): cụm nhiều chữ thêm từ đối chiếu tài liệu (CHU_DE_TU_NGU_NHAY_CAM.md §1, §2, §4, §7).
+  // Chỉ cảnh báo (Cần người duyệt), bỏ qua được. KHÔNG thêm từ ngắn dễ bắt nhầm (trĩ, nấm, súng, đạn, chính phủ…).
+  "đánh bạc",
+  "cá độ",
+  "xổ số",
+  "cầm đồ",
+  "nâng mũi",
+  "cắt mí",
+  "rụng tóc từng mảng",
+  "mua bán bm",
+  "bộ phận cơ thể người",
+  "động vật hoang dã quý hiếm",
 ];
 
 /**
@@ -197,7 +212,7 @@ export function lookupTier1Euphemism(
 }
 
 /**
- * Toàn bộ từ ngữ nhạy cảm theo lib/policy (trừ nhóm reach_killers như "giá", "link", tên sàn)
+ * Toàn bộ từ ngữ nhạy cảm theo lib/policy
  * để phát hiện từ nhạy cảm nằm bên trong bằng chứng của các cờ khác và gợi ý uyển ngữ Tầng 1.
  */
 export const POLICY_SENSITIVE_TERMS: readonly string[] = (() => {
@@ -210,7 +225,6 @@ export const POLICY_SENSITIVE_TERMS: readonly string[] = (() => {
     out.push(term.normalize("NFC").trim());
   };
   for (const group of TIER1_EUPHEMISM_GROUPS) {
-    if (group.id === "reach_killers") continue;
     for (const entry of group.entries) add(entry.term);
   }
   for (const group of SENSITIVE_TERM_GROUPS) {
