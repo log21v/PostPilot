@@ -961,7 +961,7 @@ feat/mt-p3a-analyze-image
 - Gọi Gemini thật: 0 lần.
 
 ## Cờ ảnh: ảnh chưa kiểm được có cờ "Cần người duyệt" + trả lời Ngân về định dạng `image_flags` — 05/12/2026 (giờ VN)
-- Người giao: giấy 2.16 mục 5 (Q-AG-31). Nhánh: `feat/anh-chua-kiem-duoc` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần không cần DB**. Phần đọc cờ ở server chờ PR #55 của Ngân gộp, chạy migration và ghi cột.
+- Người giao: giấy 2.16 mục 5 (Q-AG-31). Nhánh: `feat/anh-chua-kiem-duoc` · PR: #56 (gộp sau #54) · Trạng thái: **Xong phần không cần DB**. Phần đọc cờ ở server chờ PR #55 của Ngân gộp, chạy migration và ghi cột.
 - **Lỗ hổng tìm thấy trên `main` d027645:**
   - Khi ảnh không qua được bước AI kiểm (ảnh có người mà không dùng key trả phí, hoặc AI lỗi), xử lý ảnh (`lib/image/process.ts`) chỉ trả dòng nhắc `warning`, danh sách cờ rỗng.
   - Màn Tạo nội dung chỉ hiện dòng nhắc ở khung ảnh; bước kiểm nhận 0 cờ ảnh, nên bài gửi duyệt như ảnh đã đạt. Trái D51 ("không tự cho qua") và giấy 2.16 mục 5.
