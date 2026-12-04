@@ -62,15 +62,17 @@ export interface ChannelPolicySummary {
   source: PolicySource;
 }
 
-/** 7 nhóm ngữ nghĩa gốc từ HUONG_DAN_VIET_LACH_ALGOSPEAK.md Mục 1.1 (chỉ dùng ánh xạ Tầng 1 an toàn). */
+/**
+ * Nhóm ngữ nghĩa gốc từ HUONG_DAN_VIET_LACH_ALGOSPEAK.md Mục 1.1 (chỉ dùng ánh xạ Tầng 1 an toàn).
+ * D60 (Long 04/12/2026): bỏ nhóm 7 "Tín hiệu bóp tương tác" (đổi tên nền tảng, giá, link), còn 6 nhóm.
+ */
 export type EuphemismGroupId =
   | "mental_health_self_harm"
   | "violence_crime_weapons"
   | "controlled_substances"
   | "health_medical_claims"
   | "finance_scam_gambling"
-  | "adult_hate_politics"
-  | "reach_killers";
+  | "adult_hate_politics";
 
 /** Một ánh xạ uyển ngữ Tầng 1: từ gốc → các cách diễn đạt an toàn, giữ nghĩa, trang trọng. */
 export interface Tier1EuphemismEntry {
