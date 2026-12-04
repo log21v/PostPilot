@@ -945,7 +945,7 @@ feat/mt-p3a-analyze-image
 - Gọi Gemini thật: 0 lần.
 
 ## D60 (giấy 2.16, Q-AG-35) — 04/12/2026 (giờ VN)
-- Người giao: Long (D60, GIC_01 §3). Nhánh: `feat/d60-tu-nhay-cam` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp, rồi chạy lại 1 lần trên Vercel.
+- Người giao: Long (D60, GIC_01 §3). Nhánh: `feat/d60-tu-nhay-cam` · PR: #54 · Trạng thái: **Xong phần code**, chờ Long gộp, rồi chạy lại 1 lần trên Vercel.
 - **Q-AG-35a, câu tương tác:**
   - Giữ ý "không câu tương tác" trong tóm tắt Facebook cho bước 4, ghi rõ "theo Instagram §2.3, Meta áp dụng chung".
   - Thêm nguồn `igEngagementBait` (Instagram Mục 2, ý 3). Cờ `POL_ENGAGEMENT_BAIT` ở cả Facebook lẫn Instagram ghi nguồn này (trước là Tiêu chuẩn Cộng đồng Facebook, mục không có ý này).
