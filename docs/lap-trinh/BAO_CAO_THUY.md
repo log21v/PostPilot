@@ -1045,4 +1045,24 @@ feat/mt-p3a-analyze-image
 - **M2 chưa làm:** TC-MEAS-04 yêu cầu viết định nghĩa "câu khớp dữ kiện" trước, và **người đếm không phải người viết prompt** (Thùy viết prompt). Thùy đề xuất chạy bước 3–4 trên 3 thông báo rồi Long đếm (**Q-AG-37**).
 
 ### Việc 3 — Chạy lại Vercel
-- D59, D60 đã lên `main`, chạy được ngay. Cần Thùy tự đăng nhập; ghi số liệu ở mục sau.
+- Đã chạy 05/12 khoảng 15:45, xem mục kế tiếp.
+
+
+## Chạy lại Vercel kiểm D59, D60 (giấy 2.17 việc 3) — 05/12/2026 khoảng 15:45 (giờ VN)
+- Bản deploy: `main` ff72ce4 (đã có #53 D59, #54 D60, #56, #59). Thùy tự đăng nhập tài khoản Vy (Nắng Sân Trường Studio). Không bấm Gửi duyệt; DB chỉ có bản nháp (`content_items.status = draft`).
+- Đầu vào: dán thông báo hư cấu của chính studio, **không link**: mở gói chụp ngoại cảnh buổi chiều từ 10/12/2026, đặt lịch trước 20/12/2026 tặng album 20 trang, có câu "Cả lớp lột xác…" và "Tag 3 người bạn cùng lớp để nhận quà". Chọn chủ đề "Ra mắt gói chụp kỷ yếu ngoại cảnh buổi chiều" (**Tin cập nhật**).
+- Kết quả:
+
+  | Kiểm | Kết quả |
+  |---|---|
+  | D59: bài tự giới thiệu không có dòng "Nguồn" | **Đạt.** DB `sources`: nơi đăng "Nắng Sân Trường Studio", ngày NULL, link NULL. Bài Facebook và Instagram không có dòng "Nguồn:" |
+  | D59: Nắng Sân Trường Studio chế độ Cập nhật bỏ bước nhóm khách | **Đạt.** Màn hình không còn dòng "Nhóm khách"; DB chỉ có 2 bản (facebook, instagram), không có bản theo nhóm |
+  | D60a: cờ câu tương tác ghi nguồn Instagram §2.3 | **Đạt.** Thẻ "Lời kêu gọi câu tương tác" (Cần người duyệt), icon "i" ghi `CHINH_SACH_INSTAGRAM_2026.md — Mục 2, ý 3` |
+  | D60b: cụm mới ("lột xác") có cờ cảnh báo | **Chưa kiểm được trên web:** bài Gemini viết không dùng cụm "lột xác". Đã có test `d60.test.ts` |
+  | D60c: không còn gợi ý đổi tên nền tảng | Không gặp trường hợp này trong bài; đã có test |
+  | Kho tri thức | Tra 3 tài liệu của thương hiệu |
+
+- Ghi chú:
+  - Bảng `checks` lưu 1 dòng mỗi bài, dạng thẻ gộp (`AI_PLATFORM_SPEC`, review, bỏ qua được); cờ code `POL_ENGAGEMENT_BAIT` nằm trong thẻ gộp, đúng cách gộp hiện có.
+  - Màn hình bản mới (sau MT-P4) không còn hiện dòng "Thời gian gọi Gemini", nên lần này không có số giây từng bước.
+- Gọi Gemini thật: **3 lần** (bước 1, 3, 4; bước 2 được bỏ qua), ước ~0,03 USD (bài ngắn, theo giá B09 hiện tại).
