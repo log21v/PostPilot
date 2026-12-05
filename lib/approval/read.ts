@@ -28,6 +28,7 @@ interface ContentItemRow {
 interface CheckRow {
   id: string;
   variant_id: string;
+  rule_id?: string | null;
   severity: string;
   evidence: string;
   explanation: string;
@@ -114,7 +115,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     variantIds.length
       ? db
           .from("checks")
-          .select("id,variant_id,severity,evidence,explanation,overridable,overridden_by,overridden_at,override_reason")
+          .select("id,variant_id,rule_id,severity,evidence,explanation,overridable,overridden_by,overridden_at,override_reason")
           .eq("workspace_id", workspace_id)
           .in("variant_id", variantIds)
           .order("created_at", { ascending: true })
@@ -125,6 +126,9 @@ export async function readReview(membership: Membership, requestedItemId?: strin
 
   const checkRows = (checksRes.data ?? []) as CheckRow[];
   const dismissedRows = checkRows.filter((row) => Boolean(row.overridden_at));
+  const openReviewRows = checkRows.filter(
+    (row) => row.severity === "review" && row.overridable && !row.overridden_at,
+  );
 
   const assetIds = [...new Set(versions.data.flatMap((row) => row.asset_ids as string[]))];
   const links = new Map<string, string>();
@@ -171,6 +175,20 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     };
   });
 
+  const openReviewChecks = openReviewRows.map((row) => {
+    const variant = variantById.get(String(row.variant_id));
+    const message = String(row.explanation ?? "").trim() || "Điểm cần người duyệt xem lại trước khi duyệt.";
+    const evidence = String(row.evidence ?? "").trim();
+    return {
+      id: String(row.id),
+      variantId: String(row.variant_id),
+      channel: variant ? String(variant.channel) : "",
+      ruleId: String(row.rule_id ?? ""),
+      message,
+      evidence: evidence || null,
+    };
+  });
+
   return {
     id: String(item.id),
     title: String(item.title || "Bài viết chưa đặt tiêu đề"),
@@ -193,6 +211,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     })),
     dismissedCount: dismissedChecks.length,
     dismissedChecks,
+    openReviewChecks,
     publishResults: publications.data.map((row) => ({
       channel: String(row.channel),
       status: String(row.status),

@@ -39,6 +39,7 @@ function makeFakeDb(opts: {
   checks?: {
     id: string;
     variant_id: string;
+    rule_id?: string | null;
     severity: string;
     evidence: string;
     explanation: string;
@@ -203,5 +204,119 @@ describe("readReview (C13 bổ sung)", () => {
     expect(review?.id).toBe(DEMO_ITEM_ID);
     expect(review?.dismissedCount).toBe(0);
     expect(review?.dismissedChecks).toEqual([]);
+    expect(review?.openReviewChecks).toEqual([]);
+  });
+
+  it("trả danh sách openReviewChecks chỉ gồm cờ review chưa xác nhận và bỏ qua được", async () => {
+    const db = makeFakeDb({
+      listItems: [{ id: NEW_ITEM_ID, title: "Bài có cờ review", status: "pending_review", created_by: "u-mai" }],
+      variants: [
+        {
+          id: V1,
+          channel: "instagram",
+          body: "Nội dung Instagram",
+          status: "pending_review",
+          content_hash: "b".repeat(64),
+          asset_ids: [],
+          hashtags: ["#a", "#b", "#c", "#d", "#e", "#f"],
+        },
+      ],
+      checks: [
+        {
+          id: "r1",
+          variant_id: V1,
+          rule_id: "IG_HASHTAG_COUNT",
+          severity: "review",
+          evidence: "#a #b #c #d #e #f",
+          explanation: "Bài đang có 6 hashtag, nên giữ từ 3–5 hashtag để gọn hơn.",
+          overridable: true,
+          overridden_by: null,
+          overridden_at: null,
+          override_reason: null,
+        },
+        {
+          id: "r2",
+          variant_id: V1,
+          rule_id: "TONE_CHECK",
+          severity: "review",
+          evidence: "   ",
+          explanation: "   ",
+          overridable: true,
+          overridden_by: null,
+          overridden_at: null,
+          override_reason: null,
+        },
+        {
+          id: "r-done",
+          variant_id: V1,
+          rule_id: "OLD_REVIEW",
+          severity: "review",
+          evidence: "câu cũ",
+          explanation: "Đã bỏ qua từ trước",
+          overridable: true,
+          overridden_by: "u-mai",
+          overridden_at: "2026-12-03T05:30:00.000Z",
+          override_reason: "Người viết bỏ qua khi gửi duyệt",
+        },
+        {
+          id: "r-hard",
+          variant_id: V1,
+          rule_id: "IMG_RATIO",
+          severity: "review",
+          evidence: "",
+          explanation: "Không cho bỏ qua",
+          overridable: false,
+          overridden_by: null,
+          overridden_at: null,
+          override_reason: null,
+        },
+        {
+          id: "b1",
+          variant_id: V1,
+          rule_id: "BLOCK_RULE",
+          severity: "block",
+          evidence: "câu chặn",
+          explanation: "Cờ chặn",
+          overridable: false,
+          overridden_by: null,
+          overridden_at: null,
+          override_reason: null,
+        },
+        {
+          id: "i1",
+          variant_id: V1,
+          rule_id: "INFO_RULE",
+          severity: "info",
+          evidence: "",
+          explanation: "Chỉ gợi ý",
+          overridable: true,
+          overridden_by: null,
+          overridden_at: null,
+          override_reason: null,
+        },
+      ],
+      users: { "u-mai": "Mai" },
+    });
+    mocks.createAdminClient.mockReturnValue(db);
+
+    const review = await readReview(MEMBER, NEW_ITEM_ID);
+    expect(review?.openReviewChecks).toEqual([
+      {
+        id: "r1",
+        variantId: V1,
+        channel: "instagram",
+        ruleId: "IG_HASHTAG_COUNT",
+        message: "Bài đang có 6 hashtag, nên giữ từ 3–5 hashtag để gọn hơn.",
+        evidence: "#a #b #c #d #e #f",
+      },
+      {
+        id: "r2",
+        variantId: V1,
+        channel: "instagram",
+        ruleId: "TONE_CHECK",
+        message: "Điểm cần người duyệt xem lại trước khi duyệt.",
+        evidence: null,
+      },
+    ]);
   });
 });
