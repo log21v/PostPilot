@@ -402,6 +402,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       inputMode: currentInputMode,
       userBrief: currentUserBrief || undefined,
       ...(Object.keys(imageFlags).length > 0 ? { imageFlags } : {}),
+      imageAssetId: attachedImageRef.current?.editedAssetId ?? null,
       ...(variantIds ? { variantIds } : {}),
     });
 
@@ -932,6 +933,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         variants: [editedDraft],
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
         ...(Object.keys(singleImageFlags).length > 0 ? { imageFlags: singleImageFlags } : {}),
+        imageAssetId: attachedImageRef.current?.editedAssetId ?? null,
         ...(variantId ? { variantIds: [variantId] } : {}),
         inputMode,
         userBrief: userBrief || undefined,

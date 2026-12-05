@@ -36,6 +36,7 @@ import {
   MAX_SELECTION_LENGTH,
   sanitizeEditInstruction,
 } from "@/lib/pipeline/aiEditDraft";
+import { loadAssetImageFlags, resolveImageFlagsByRef } from "@/lib/pipeline/assetImageFlags";
 import { DEMO_BRANDS } from "@/lib/pipeline/brand";
 import { generateVariants, sanitizeTopic, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
@@ -379,8 +380,10 @@ const ReviewInputSchema = WriteInputSchema.omit({
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
   variantIds: z.array(z.string().uuid()).max(20).optional(),
-  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram. */
+  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram. Chỉ dùng khi server chưa có `assets.image_flags`. */
   imageFlags: z.record(z.string().max(60), z.array(ImageCheckFlagSchema).max(20)).optional(),
+  /** Giấy 2.17 việc 2 (Q-AG-31): mã ảnh 4:5 đã chọn; server đọc `image_flags` theo workspace. */
+  imageAssetId: z.string().uuid().nullable().optional(),
   /** Đợt B1: bản nháp do người dùng sửa tay hoặc nhờ AI sửa → nhắc prompt chỉ góp ý nhẹ về giọng văn. */
   userEdited: z.boolean().optional(),
 });
@@ -569,13 +572,22 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     variants,
     variantFlags,
     variantIds,
-    imageFlags,
+    imageFlags: clientImageFlags,
+    imageAssetId,
     userEdited,
     inputMode = "source_text",
     userBrief,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const serverImageFlags = imageAssetId
+    ? await loadAssetImageFlags(createAdminClient(), member.workspace_id, imageAssetId)
+    : null;
+  const imageFlags = resolveImageFlagsByRef(
+    variants.map((v) => ({ ref: slotRef(v), channel: v.channel })),
+    serverImageFlags,
+    clientImageFlags,
+  );
   try {
     const detailed = await reviewDraftsDetailed(
       {
