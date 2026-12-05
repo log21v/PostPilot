@@ -978,7 +978,7 @@ feat/mt-p3a-analyze-image
   5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.
 
 ## Giấy 2.17 — server đọc `image_flags`, B09 theo giá mới, M1 trên bộ nhỏ — 05/12/2026 (giờ VN)
-- Người giao: Long (giấy 2.17, việc 2, 4, 5). Nhánh: `feat/doc-image-flags-server` · PR: (ghi sau khi mở) · Trạng thái: **việc 2 xong phần code; việc 4 chờ Long xác nhận; việc 5 có số M1, M2 chưa làm**.
+- Người giao: Long (giấy 2.17, việc 2, 4, 5). Nhánh: `feat/doc-image-flags-server` · PR: #60 · Trạng thái: **việc 2 xong phần code; việc 4 chờ Long xác nhận; việc 5 có số M1, M2 chưa làm**.
 - **Việc 1 (D60):** đã gộp ở PR #54, không làm lại.
 
 ### Việc 2 — Server đọc `assets.image_flags`
