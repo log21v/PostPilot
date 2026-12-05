@@ -959,3 +959,20 @@ feat/mt-p3a-analyze-image
 - Ghi chú: 1 lần chạy toàn bộ bị đỏ ở test A5-1 (`reviewDrafts.test.ts`) vì quá giờ 5 giây khi cả bộ test chạy song song. Chạy riêng mất khoảng 2 giây, cả trên `main`. Đây là test chậm do lần chạy đầu phải khởi động, không phải lỗi code; Thùy chưa sửa.
 - Cờ ảnh: đọc DB 04/12, `assets` vẫn **chưa có** cột `image_flags`. Chờ Ngân.
 - Gọi Gemini thật: 0 lần.
+
+## Cờ ảnh: ảnh chưa kiểm được có cờ "Cần người duyệt" + trả lời Ngân về định dạng `image_flags` — 05/12/2026 (giờ VN)
+- Người giao: giấy 2.16 mục 5 (Q-AG-31). Nhánh: `feat/anh-chua-kiem-duoc` · PR: #56 (gộp sau #54) · Trạng thái: **Xong phần không cần DB**. Phần đọc cờ ở server chờ PR #55 của Ngân gộp, chạy migration và ghi cột.
+- **Lỗ hổng tìm thấy trên `main` d027645:**
+  - Khi ảnh không qua được bước AI kiểm (ảnh có người mà không dùng key trả phí, hoặc AI lỗi), xử lý ảnh (`lib/image/process.ts`) chỉ trả dòng nhắc `warning`, danh sách cờ rỗng.
+  - Màn Tạo nội dung chỉ hiện dòng nhắc ở khung ảnh; bước kiểm nhận 0 cờ ảnh, nên bài gửi duyệt như ảnh đã đạt. Trái D51 ("không tự cho qua") và giấy 2.16 mục 5.
+- **Đã sửa** (thư mục `tao-noi-dung/`):
+  - `attachImageLogic.ts`: thêm `reviewFlagsForAttachedImage`. Có `warning` mà không có cờ AI thì thêm cờ `IMG-UNCHECKED` (ảnh, mức Cần người duyệt, bỏ qua được): "Chưa kiểm được nội dung ảnh. Người duyệt cần tự xem kỹ ảnh trước khi đăng."
+  - `CreateContentFlow.tsx`: 3 chỗ đưa cờ ảnh vào bước kiểm (kiểm lần đầu, kiểm lại 1 bản, đổi ảnh sau khi kiểm) dùng hàm này.
+  - `flagHighlightLogic.ts`: tiêu đề cho người dùng là "Chưa kiểm được nội dung ảnh" (không hiện mã).
+- Test: thêm `imageUnchecked.test.ts` (4 test). `npm run check` xanh (813 test), `npm run build` xanh. Gọi Gemini: 0 lần.
+- **PR #55 của Ngân** (chưa gộp, chưa chạy trên DB): thêm migration `0008_assets_image_flags.sql` (cột `jsonb`, cho phép NULL). Ngân hỏi định dạng JSON và ý nghĩa NULL. **Thùy đề xuất (Q-AG-31, chờ Ngân và Long xác nhận):**
+  1. `image_flags` = mảng `CheckFlag` đúng như `analyzeImage` trả (`rule_id` bắt đầu `IMG-`, `category: "image"`, `severity`, `evidence`, `explanation`, `suggestion`, `overridable`).
+  2. `[]` (mảng rỗng) = đã kiểm, không có vấn đề.
+  3. `NULL` = chưa kiểm được (ảnh có người mà không có key trả phí, AI lỗi, ảnh tải lên trước migration). Thùy đổi thành cờ `IMG-UNCHECKED`.
+  4. Ngân ghi cột lúc lưu ảnh đã cắt trong `processOriginalImage` (`lib/image/process.ts`, của Ngân), và thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts`.
+  5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.

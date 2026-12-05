@@ -93,6 +93,37 @@ export function isImageFlag(flag: Pick<CheckFlag, "rule_id"> & Partial<Pick<Chec
   return flag.detected_by === "image" || flag.rule_id.startsWith("IMG-");
 }
 
+/** Mã cờ khi ảnh chưa được AI kiểm (giấy 2.16 mục 5, D51: không tự cho qua). */
+export const IMAGE_UNCHECKED_RULE_ID = "IMG-UNCHECKED";
+
+/** Cờ "Cần người duyệt: chưa kiểm được nội dung ảnh". */
+export function imageUncheckedFlag(): CheckFlag {
+  return {
+    rule_id: IMAGE_UNCHECKED_RULE_ID,
+    category: "image",
+    severity: "review",
+    evidence: "Ảnh đính kèm",
+    explanation: "Chưa kiểm được nội dung ảnh. Người duyệt cần tự xem kỹ ảnh trước khi đăng.",
+    suggestion: "Xem kỹ ảnh (người trong ảnh, chữ, logo, nội dung nhạy cảm) hoặc đổi ảnh khác.",
+    overridable: true,
+    detected_by: "image",
+  };
+}
+
+/**
+ * Cờ ảnh đưa vào bước 4. Ảnh không qua được bước AI kiểm (có `warning` từ xử lý ảnh, không có cờ AI)
+ * thì thêm cờ "chưa kiểm được" thay vì để trống như ảnh đạt (giấy 2.16 mục 5, D51).
+ * Tạm lấy từ kết quả xử lý ảnh ở trình duyệt; khi có cột `assets.image_flags` (Q-AG-31) sẽ đọc ở server.
+ */
+export function reviewFlagsForAttachedImage(
+  attached: Pick<AttachedImageState, "flags" | "warning"> | null | undefined,
+): CheckFlag[] {
+  if (!attached) return [];
+  const flags = attached.flags.filter((f) => f.rule_id !== IMAGE_UNCHECKED_RULE_ID);
+  if (attached.warning?.trim() && flags.length === 0) return [imageUncheckedFlag()];
+  return flags;
+}
+
 /** Dựng map imageFlags theo ref cho bước 4: chỉ gắn cho variant Facebook và Instagram. */
 export function buildImageFlagsByRef(
   drafts: readonly Pick<VariantDraft, "channel" | "segment_id">[],
