@@ -5,7 +5,14 @@ import { connection } from "next/server";
 import { createAuthClient } from "@/lib/supabase/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { ForbiddenError, requireMembership } from "./membership";
-import type { MembershipRole } from "@/lib/types/db";
+import type { Membership, MembershipRole } from "@/lib/types/db";
+
+interface WorkspaceMembershipRow {
+  id: string;
+  slug: string;
+  name: string;
+  memberships?: Membership | Membership[] | null;
+}
 
 const currentUser = cache(async () => {
   await connection();
@@ -15,18 +22,51 @@ const currentUser = cache(async () => {
   return user;
 });
 
-export const myWorkspaces = cache(async () => {
+const myWorkspaceMemberships = cache(async () => {
   const user = await currentUser();
   const { data, error } = await createAdminClient().from("workspaces")
-    .select("id, slug, name, memberships!inner(user_id)")
+    .select("id, slug, name, memberships!inner(id, user_id, workspace_id, role, created_at)")
     .eq("memberships.user_id", user.id).order("name");
   if (error) throw new Error("Không tải được danh sách thương hiệu");
-  return data.map(({ id, name, slug }) => ({ id, name, slug }));
+  return (data as WorkspaceMembershipRow[]).map(({ id, name, slug, memberships }) => {
+    const list = Array.isArray(memberships) ? memberships : memberships ? [memberships] : [];
+    const membership = list.find(m => m.user_id === user.id) ?? list[0] ?? null;
+    return { id, name, slug, membership };
+  });
 });
 
-export async function requireWorkspace(slug: string, roles?: MembershipRole[]) {
-  const user = await currentUser();
-  const workspace = (await myWorkspaces()).find(item => item.slug === slug);
-  if (!workspace) throw new ForbiddenError();
-  return requireMembership(user.id, workspace.id, roles);
+export const myWorkspaces = cache(async () => {
+  const items = await myWorkspaceMemberships();
+  return items.map(({ id, name, slug }) => ({ id, name, slug }));
+});
+
+const cachedRequireMembership = cache(
+  async (userId: string, workspaceId: string, rolesKey: string): Promise<Membership> => {
+    const roles = rolesKey ? (rolesKey.split(",") as MembershipRole[]) : undefined;
+    return requireMembership(userId, workspaceId, roles);
+  }
+);
+
+const cachedRequireWorkspace = cache(
+  async (slug: string, rolesKey: string): Promise<Membership> => {
+    const user = await currentUser();
+    const workspace = (await myWorkspaceMemberships()).find(item => item.slug === slug);
+    if (!workspace) throw new ForbiddenError();
+
+    const roles = rolesKey ? (rolesKey.split(",") as MembershipRole[]) : undefined;
+    const embedded = workspace.membership;
+    if (embedded && embedded.user_id === user.id && embedded.workspace_id === workspace.id) {
+      if (roles !== undefined && !roles.includes(embedded.role)) {
+        throw new ForbiddenError("Vai trò của bạn không đủ quyền thực hiện thao tác này");
+      }
+      return embedded;
+    }
+
+    return cachedRequireMembership(user.id, workspace.id, rolesKey);
+  }
+);
+
+export function requireWorkspace(slug: string, roles?: MembershipRole[]): Promise<Membership> {
+  const rolesKey = roles ? roles.join(",") : "";
+  return cachedRequireWorkspace(slug, rolesKey);
 }

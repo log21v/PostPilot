@@ -4,11 +4,11 @@ vi.mock("server-only", () => ({}));
 
 const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
-  getSignedMediaUrl: vi.fn(),
+  getSignedMediaUrls: vi.fn(),
 }));
 
 vi.mock("@/lib/supabase/server", () => ({ createAdminClient: mocks.createAdminClient }));
-vi.mock("@/lib/media/signed", () => ({ getSignedMediaUrl: mocks.getSignedMediaUrl }));
+vi.mock("@/lib/media/signed", () => ({ getSignedMediaUrls: mocks.getSignedMediaUrls }));
 
 import type { Membership } from "@/lib/types/db";
 import { DEMO_ITEM_ID, readReview } from "./read";
@@ -317,6 +317,39 @@ describe("readReview (C13 bổ sung)", () => {
         message: "Điểm cần người duyệt xem lại trước khi duyệt.",
         evidence: null,
       },
+    ]);
+  });
+
+  it("lấy signed URL hàng loạt một lần cho toàn bộ ảnh của các phiên bản", async () => {
+    const db = makeFakeDb({
+      listItems: [{ id: NEW_ITEM_ID, title: "Bài có ảnh", status: "pending_review", created_by: "u-mai" }],
+      variants: [
+        {
+          id: V1,
+          channel: "instagram",
+          body: "Nội dung kèm ảnh",
+          status: "pending_review",
+          content_hash: "c".repeat(64),
+          asset_ids: ["asset-1", "asset-2"],
+          hashtags: [],
+        },
+      ],
+      users: { "u-mai": "Mai" },
+    });
+    mocks.createAdminClient.mockReturnValue(db);
+    mocks.getSignedMediaUrls.mockResolvedValue(
+      new Map([
+        ["asset-1", "https://example.supabase.co/sign/1"],
+        ["asset-2", "https://example.supabase.co/sign/2"],
+      ]),
+    );
+
+    const review = await readReview(MEMBER, NEW_ITEM_ID);
+    expect(mocks.getSignedMediaUrls).toHaveBeenCalledTimes(1);
+    expect(mocks.getSignedMediaUrls).toHaveBeenCalledWith("u-tuan", "ws-ecomdy", ["asset-1", "asset-2"]);
+    expect(review?.variants[0]?.images).toEqual([
+      "https://example.supabase.co/sign/1",
+      "https://example.supabase.co/sign/2",
     ]);
   });
 });

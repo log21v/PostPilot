@@ -1,6 +1,11 @@
 "use client";
 // Giữ tương thích ngược cho import cũ; nội dung dùng chung qua SensitiveKeepConfirmModal (kind="circumvention").
-import { SensitiveKeepConfirmModal } from "./SensitiveKeepConfirmModal";
+import dynamic from "next/dynamic";
+
+const SensitiveKeepConfirmModal = dynamic(
+  () => import("./SensitiveKeepConfirmModal").then((m) => m.SensitiveKeepConfirmModal),
+  { ssr: false }
+);
 
 export interface CircumventionConfirmModalProps {
   /** Đóng hộp xác nhận mà không bỏ qua cảnh báo. */

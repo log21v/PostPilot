@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Image from "next/image";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { createAdminClient } from "@/lib/supabase/server";
-import { getSignedMediaUrl } from "@/lib/media/signed";
+import { getSignedMediaUrls } from "@/lib/media/signed";
 import { Card, Notice } from "@/components/ui";
 import { ImageUpload } from "./_components/ImageUpload";
 
@@ -23,14 +23,24 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
       />
     );
   }
-  const pictures = await Promise.all((assets ?? []).map(async asset => {
+  const assetList = assets ?? [];
+  let signedUrls = new Map<string, string>();
+  if (assetList.length > 0) {
     try {
-      const { signedUrl } = await getSignedMediaUrl(member.user_id, asset.id, 3600);
-      return { ...asset, signedUrl };
+      signedUrls = await getSignedMediaUrls(
+        member.user_id,
+        member.workspace_id,
+        assetList.map((asset) => asset.id),
+        3600
+      );
     } catch {
-      return null;
+      signedUrls = new Map();
     }
-  }));
+  }
+  const pictures = assetList.map((asset) => {
+    const signedUrl = signedUrls.get(asset.id);
+    return signedUrl ? { ...asset, signedUrl } : null;
+  });
   return (
     <div className="flex flex-col gap-6">
       <header>
