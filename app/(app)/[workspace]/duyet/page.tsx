@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+import { Notice } from "@/components/ui";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { readReview } from "@/lib/approval/read";
@@ -16,7 +18,23 @@ async function ApprovalBody({ params, searchParams }: PageProps<"/[workspace]/du
   try {
     membership = await requireWorkspace(workspace);
   } catch (error) {
-    if (error instanceof ForbiddenError) return <p>Bạn không có quyền xem bài của thương hiệu này.</p>;
+    if (error instanceof ForbiddenError) {
+      return (
+        <Notice
+          tone="action"
+          title="Bạn chưa có quyền vào thương hiệu này"
+          description="Hãy chọn thương hiệu khác hoặc liên hệ quản trị viên để được cấp quyền."
+          action={
+            <Link
+              href="/dang-nhap"
+              className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Về trang chủ
+            </Link>
+          }
+        />
+      );
+    }
     throw error;
   }
   const workspaceName = (await myWorkspaces()).find((item) => item.slug === workspace)?.name ?? "thương hiệu này";
@@ -30,6 +48,14 @@ async function ApprovalBody({ params, searchParams }: PageProps<"/[workspace]/du
           <span className="text-caption text-muted-foreground">{workspaceName}</span>
         </header>
         <p className="text-body text-muted-foreground">Thương hiệu này chưa có bài để duyệt.</p>
+        <div>
+          <Link
+            href={`/${encodeURIComponent(workspace)}/tao-noi-dung`}
+            className="inline-flex min-h-touch items-center justify-center rounded-control bg-primary px-3.5 py-1.5 text-body font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            Tạo bài mới
+          </Link>
+        </div>
       </section>
     );
   }

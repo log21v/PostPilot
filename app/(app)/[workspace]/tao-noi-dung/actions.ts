@@ -473,7 +473,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     socialAssetId,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
   if (facts.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
@@ -575,7 +575,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     userBrief,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
   try {
     const detailed = await reviewDraftsDetailed(
       {
@@ -678,7 +678,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
   } = parsed.data;
 
   const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ thương hiệu của workspace này." };
+  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
 
   const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {

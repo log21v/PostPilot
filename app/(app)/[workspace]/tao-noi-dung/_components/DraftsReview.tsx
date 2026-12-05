@@ -1115,7 +1115,7 @@ function DraftCard({
   return (
     <article
       className="flex flex-col justify-between rounded-card border border-border bg-surface p-3.5"
-      aria-label={ref}
+      aria-label={`Bài ${CHANNEL_LABELS[draft.channel]}${segmentName ? ` · ${segmentName}` : ""}`}
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -1355,7 +1355,7 @@ function DraftCard({
                         disabled={aiBusy || versionHistory.index === 0}
                         aria-label="Phiên bản trước"
                         onClick={() => handleStepVersion(-1)}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         ‹
                       </button>
@@ -1367,7 +1367,7 @@ function DraftCard({
                         disabled={aiBusy || versionHistory.index >= versionHistory.versions.length - 1}
                         aria-label="Phiên bản sau"
                         onClick={() => handleStepVersion(1)}
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-input bg-surface text-foreground hover:border-primary disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
                         ›
                       </button>
@@ -1479,7 +1479,7 @@ function DraftCard({
               onClick={() => setFixQueue(cancelFixQueue)}
               className="inline-flex cursor-pointer items-center rounded-control border border-primary/40 bg-surface px-2 py-0.5 text-[12px] font-medium text-foreground hover:border-state-action hover:text-state-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              Hủy hàng đợi
+              Dừng sửa
             </button>
           </div>
         )}
@@ -1531,7 +1531,7 @@ function DraftCard({
                   onClick={() => setFixQueue(cancelFixQueue)}
                   className="inline-flex cursor-pointer items-center rounded-control border border-primary/40 bg-surface px-2 py-0.5 text-[12px] font-medium text-foreground hover:border-state-action hover:text-state-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  Hủy hàng đợi
+                  Dừng sửa
                 </button>
               </div>
             )}

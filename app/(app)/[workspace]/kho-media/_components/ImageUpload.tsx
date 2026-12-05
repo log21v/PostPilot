@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Notice } from "@/components/ui";
 import type { CheckFlag } from "@/lib/checks/types";
@@ -15,10 +15,12 @@ async function jsonPost(url: string, payload: unknown): Promise<Record<string, s
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const result: unknown = await response.json();
+  const result: unknown = await response.json().catch(() => null);
   if (!response.ok || !result || typeof result !== "object") {
-    const message = result && typeof result === "object" && "message" in result
-      ? String(result.message) : "Không hoàn tất được yêu cầu.";
+    const message =
+      result && typeof result === "object" && "message" in result && typeof result.message === "string"
+        ? result.message
+        : "Không hoàn tất được yêu cầu. Bạn thử lại sau ít phút.";
     throw new Error(message);
   }
   return result as Record<string, string>;
@@ -26,6 +28,8 @@ async function jsonPost(url: string, payload: unknown): Promise<Record<string, s
 
 export function ImageUpload({ slug }: { slug: string }) {
   const router = useRouter();
+  const fileInputId = useId();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [rights, setRights] = useState(false);
   const [people, setPeople] = useState(true);
@@ -50,10 +54,15 @@ export function ImageUpload({ slug }: { slug: string }) {
     let completed = false;
     function handle(line: string) {
       if (!line.trim()) return;
-      const event = JSON.parse(line) as {
+      let event: {
         step?: string; status: string; message?: string;
         result?: { flags: CheckFlag[]; warning: string | null; padded: boolean };
       };
+      try {
+        event = JSON.parse(line) as typeof event;
+      } catch {
+        throw new Error("Không đọc được kết quả xử lý ảnh. Bạn thử lại sau ít phút.");
+      }
       if (event.step && event.status === "done") {
         setSteps(previous => ({ ...previous, [event.step!]: true }));
       } else if (event.status === "error") {
@@ -112,10 +121,15 @@ export function ImageUpload({ slug }: { slug: string }) {
       setMessage("Đang kiểm nội dung, giảm dung lượng và cắt ảnh...");
       await process(ticket.assetId);
       setFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
       router.refresh();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Không tải được ảnh.";
-      setMessage(originalSaved ? `${message} Ảnh gốc vẫn còn trong kho.` : message);
+      const fallbackMsg = "Không tải được ảnh. Bạn thử lại sau ít phút.";
+      const rawMsg = error instanceof Error ? error.message : fallbackMsg;
+      const safeMsg = /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i.test(rawMsg)
+        ? rawMsg
+        : fallbackMsg;
+      setMessage(originalSaved ? `${safeMsg} Ảnh gốc vẫn còn trong kho.` : safeMsg);
     } finally {
       setBusy(false);
     }
@@ -123,33 +137,73 @@ export function ImageUpload({ slug }: { slug: string }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <label className="text-body font-semibold text-foreground">Chọn ảnh
-        <input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy}
-          className="mt-2 block w-full min-h-[52px] text-body text-foreground"
-          onChange={event => setFile(event.target.files?.[0] ?? null)} />
+      <div className="flex flex-col gap-1.5">
+        <span className="text-caption font-semibold text-foreground">Chọn ảnh</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            ref={fileInputRef}
+            id={fileInputId}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            className="peer sr-only"
+            onChange={event => setFile(event.target.files?.[0] ?? null)}
+          />
+          <label
+            htmlFor={fileInputId}
+            className={[
+              "inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors",
+              "hover:border-primary hover:bg-primary-soft",
+              "peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring",
+              busy ? "pointer-events-none opacity-50" : "",
+            ].filter(Boolean).join(" ")}
+          >
+            Chọn ảnh
+          </label>
+          <span className="min-w-0 truncate text-body text-muted-foreground">
+            {file ? file.name : "Chưa chọn ảnh nào"}
+          </span>
+        </div>
+      </div>
+      <p className="text-caption text-muted-foreground">Ảnh JPEG, PNG hoặc WebP; tối đa 20 MB. Không nhận video.</p>
+      <label className="flex min-h-touch cursor-pointer items-center gap-3 text-body">
+        <input
+          type="checkbox"
+          checked={rights}
+          onChange={event => setRights(event.target.checked)}
+          disabled={busy}
+          className="h-5 w-5 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        />
+        <span>Tôi có quyền sử dụng ảnh này cho thương hiệu.</span>
       </label>
-      <p className="text-body text-muted-foreground">Ảnh JPEG, PNG hoặc WebP; tối đa 20 MB. Không nhận video.</p>
-      <label className="flex items-center gap-3 text-body">
-        <input type="checkbox" checked={rights} onChange={event => setRights(event.target.checked)} disabled={busy} />
-        Tôi có quyền sử dụng ảnh này cho thương hiệu.
+      <label className="flex min-h-touch cursor-pointer items-center gap-3 text-body">
+        <input
+          type="checkbox"
+          checked={people}
+          onChange={event => setPeople(event.target.checked)}
+          disabled={busy}
+          className="h-5 w-5 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        />
+        <span>Ảnh có người nhìn rõ mặt (mặc định: có).</span>
       </label>
-      <label className="flex items-center gap-3 text-body">
-        <input type="checkbox" checked={people} onChange={event => setPeople(event.target.checked)} disabled={busy} />
-        Ảnh có người có thể nhận diện (mặc định: có).
-      </label>
-      {message && <Notice tone={success ? "ok" : "action"} title={message} />}
+      {message && <Notice tone={busy ? "waiting" : success ? "ok" : "action"} title={message} />}
       <ol className="grid gap-2 sm:grid-cols-3" aria-label="Tiến độ xử lý ảnh">
-        {([["check", "Kiểm nội dung"], ["resize", "Giảm dung lượng"], ["crop", "Cắt tỷ lệ 4:5"]] as const)
+        {([["check", "Kiểm nội dung"], ["resize", "Giảm dung lượng"], ["crop", "Cắt ảnh cho Instagram"]] as const)
           .map(([step, label]) => <li key={step} className="rounded-control border border-border p-3 text-body">
             {steps[step] ? "✓" : "…"} {label}
           </li>)}
       </ol>
-      {warning && <Notice tone="action" title={warning} />}
-      {flags.length > 0 && <div role="alert" className="text-body">
-        <p className="font-semibold">Cảnh báo khi kiểm ảnh:</p>
-        <ul>{flags.map(flag => <li key={flag.rule_id}>{flag.explanation}</li>)}</ul>
-      </div>}
-      <Button type="button" disabled={busy || !file || !rights} onClick={upload}>
+      {warning && <Notice tone="waiting" title={warning} />}
+      {flags.length > 0 && (
+        <Notice tone="waiting" title="Lưu ý khi kiểm ảnh">
+          <ul className="list-disc space-y-1 pl-4">
+            {flags.map((flag, idx) => (
+              <li key={`${flag.rule_id}-${idx}`}>{flag.explanation}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      <Button type="button" variant="primary" disabled={busy || !file || !rights} onClick={upload}>
         {busy ? "Đang tải ảnh..." : "Tải ảnh vào kho"}
       </Button>
     </div>

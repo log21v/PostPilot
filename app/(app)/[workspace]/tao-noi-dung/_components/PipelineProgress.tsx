@@ -207,7 +207,6 @@ export function PipelineProgress({
   pausePoint = "none",
   quickCheckNote,
   draftReviewState,
-  timingsText,
 }: PipelineProgressProps) {
   const [toggleOverride, setToggleOverride] = useState<{ forDone: boolean; open: boolean } | null>(
     null,
@@ -346,15 +345,6 @@ export function PipelineProgress({
               </li>
             )}
           </ol>
-
-          {timingsText && (
-            <p
-              className="mt-1.5 border-t border-border pt-1 text-[11px] leading-snug text-muted-foreground"
-              data-testid="gemini-timings"
-            >
-              Thời gian gọi Gemini: {timingsText}
-            </p>
-          )}
         </div>
       )}
     </section>

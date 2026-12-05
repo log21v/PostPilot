@@ -124,13 +124,13 @@ export function FlagCard({
             <button
               type="button"
               disabled={acceptDisabled}
-              aria-label={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý, nhờ AI sửa"}
-              title={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý, nhờ AI sửa"}
+              aria-label={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý sửa"}
+              title={queueStatus?.kind === "error" ? "Thử AI sửa lại" : "Đồng ý sửa"}
               onClick={(event) => {
                 event.stopPropagation();
                 onAcceptFix();
               }}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-caption font-semibold text-state-ok transition-colors hover:border-state-ok hover:bg-state-ok-bg disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-caption font-semibold text-state-ok transition-colors hover:border-state-ok hover:bg-state-ok-bg disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               ✓
             </button>
@@ -145,26 +145,20 @@ export function FlagCard({
                 event.stopPropagation();
                 onDismiss();
               }}
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-caption font-semibold text-muted-foreground transition-colors hover:border-state-action hover:bg-state-action-bg hover:text-state-action disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-control border border-border bg-surface text-caption font-semibold text-muted-foreground transition-colors hover:border-state-action hover:bg-state-action-bg hover:text-state-action disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               ✕
             </button>
           )}
           <InfoTooltip label="Thông tin chi tiết cảnh báo">
-            <span className="block text-caption text-foreground">
-              <span className="font-semibold">Nguồn kiểm: </span>
-              {sourceLabelOf(flag.detected_by)}
-            </span>
-            <span className="mt-1 block text-caption text-muted-foreground">
-              <span className="font-semibold text-foreground">Mã kiểm tra: </span>
-              {flag.merged_sources && flag.merged_sources.length > 1
-                ? [...new Set(flag.merged_sources.map((s) => s.rule_id))].join(", ")
-                : flag.rule_id}
-            </span>
-            {policySources.length > 0 && (
-              <span className="mt-1 block text-caption text-muted-foreground">
-                <span className="font-semibold text-foreground">Tài liệu chính sách: </span>
+            {policySources.length > 0 ? (
+              <span className="block text-caption text-muted-foreground">
+                <span className="font-semibold text-foreground">Căn cứ kiểm tra: </span>
                 {policySources.join(" · ")}
+              </span>
+            ) : (
+              <span className="block text-caption text-muted-foreground">
+                Do công cụ kiểm tra tự động
               </span>
             )}
           </InfoTooltip>

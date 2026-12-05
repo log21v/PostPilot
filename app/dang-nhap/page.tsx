@@ -49,14 +49,14 @@ export default function LoginPage() {
 
             {message && (
               <Notice
-                tone="draft"
-                title="Thông báo"
+                tone="action"
+                title="Đăng nhập chưa thành công"
                 description={message}
               />
             )}
 
             <Button disabled={pending} type="submit" variant="primary" fullWidth>
-              Đăng nhập
+              {pending ? "Đang đăng nhập…" : "Đăng nhập"}
             </Button>
           </form>
         </Card>

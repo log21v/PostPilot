@@ -31,6 +31,18 @@ function getDayTone(posts: readonly DemoScheduledPost[]): StatusTone | null {
   return null;
 }
 
+export function formatTimezoneLabel(timezone: string): string {
+  if (timezone === "Asia/Ho_Chi_Minh") return "Giờ Việt Nam (GMT+7)";
+  return timezone;
+}
+
+export function formatCustomDateTime(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(value.trim());
+  if (!match) return value.replace("T", " ");
+  const [, year, month, day, time] = match;
+  return `${time}, ${day}/${month}/${year}`;
+}
+
 export function ScheduleView({ data }: ScheduleViewProps) {
   const [selectedOption, setSelectedOption] =
     useState<ScheduleOption>("preferred");
@@ -45,20 +57,22 @@ export function ScheduleView({ data }: ScheduleViewProps) {
 
   const selectedDayPosts = data.posts.filter((post) => post.day === selectedDay);
 
+  const timezoneLabel = formatTimezoneLabel(data.timezone);
+
   function handleScheduleSubmit() {
     if (selectedOption === "preferred") {
       setScheduledNotice(
-        `Đã hẹn giờ đăng lúc ${data.suggestedSlotLabel} (${data.timezone}).`,
+        `Đã hẹn giờ đăng lúc ${data.suggestedSlotLabel} (${timezoneLabel}).`,
       );
       return;
     }
     if (selectedOption === "custom") {
       setScheduledNotice(
-        `Đã hẹn giờ đăng theo lựa chọn: ${customDateTime.replace("T", " ")} (${data.timezone}).`,
+        `Đã hẹn giờ đăng lúc ${formatCustomDateTime(customDateTime)} (${timezoneLabel}).`,
       );
       return;
     }
-    setScheduledNotice("Đã ghi nhận yêu cầu đăng ngay (mẫu giao diện).");
+    setScheduledNotice("Đã ghi nhận yêu cầu đăng ngay.");
   }
 
   const leadingBlanks = Array.from(
@@ -71,7 +85,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
     <div className="flex flex-col gap-6">
       <Card
         title="Chọn thời điểm đăng"
-        description={`Múi giờ hiển thị: ${data.timezone} · Khung giờ đã cấu hình: ${data.preferredHoursLabel}`}
+        description={`Múi giờ hiển thị: ${timezoneLabel} · Khung giờ đã cấu hình: ${data.preferredHoursLabel}`}
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <button
@@ -79,7 +93,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
             onClick={() => setSelectedOption("preferred")}
             aria-pressed={selectedOption === "preferred"}
             className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "flex min-h-touch cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               selectedOption === "preferred"
                 ? "border-primary bg-primary-soft text-brand-dark"
@@ -100,7 +114,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
             onClick={() => setSelectedOption("custom")}
             aria-pressed={selectedOption === "custom"}
             className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "flex min-h-touch cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               selectedOption === "custom"
                 ? "border-primary bg-primary-soft text-brand-dark"
@@ -118,7 +132,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
             onClick={() => setSelectedOption("now")}
             aria-pressed={selectedOption === "now"}
             className={[
-              "flex min-h-[52px] cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
+              "flex min-h-touch cursor-pointer flex-col items-start justify-center rounded-control border p-4 text-left transition-colors",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
               selectedOption === "now"
                 ? "border-primary bg-primary-soft text-brand-dark"
@@ -150,7 +164,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
           <label
             htmlFor="sync-channels"
             className={[
-              "flex min-h-[52px] cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+              "flex min-h-touch cursor-pointer items-center gap-3 rounded-control border px-4 py-3 text-body font-semibold transition-colors",
               syncChannels
                 ? "border-primary bg-primary-soft text-brand-dark"
                 : "border-input bg-surface text-foreground",
@@ -174,8 +188,8 @@ export function ScheduleView({ data }: ScheduleViewProps) {
               title={scheduledNotice}
               description={
                 syncChannels
-                  ? "Kênh áp dụng: Facebook và Instagram cùng lúc (mẫu giao diện)."
-                  : "Kênh áp dụng: từng kênh riêng lẻ (mẫu giao diện)."
+                  ? "Kênh áp dụng: Facebook và Instagram cùng lúc."
+                  : "Kênh áp dụng: từng kênh riêng lẻ."
               }
             />
           </div>
@@ -183,7 +197,7 @@ export function ScheduleView({ data }: ScheduleViewProps) {
 
         <div className="mt-6 flex justify-end">
           <Button variant="primary" onClick={handleScheduleSubmit}>
-            Hẹn giờ đăng
+            {selectedOption === "now" ? "Đăng ngay" : "Hẹn giờ đăng"}
           </Button>
         </div>
       </Card>

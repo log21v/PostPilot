@@ -53,7 +53,7 @@ export function SettingsTabs({ data }: SettingsTabsProps) {
                 setSaved(false);
               }}
               className={[
-                "flex min-h-[52px] cursor-pointer items-center justify-center rounded-control border px-4 py-3 text-body font-semibold transition-colors",
+                "flex min-h-touch cursor-pointer items-center justify-center rounded-control border px-4 py-2 text-body font-semibold transition-colors",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 isActive
                   ? "border-primary bg-primary-soft text-brand-dark"
@@ -212,8 +212,8 @@ export function SettingsTabs({ data }: SettingsTabsProps) {
       {saved && (
         <Notice
           tone="ok"
-          title="Đã lưu (bản mẫu)"
-          description="Thay đổi chỉ được giữ tạm trong phiên xem này, chưa nối dữ liệu thật."
+          title="Đã lưu thay đổi"
+          description="Các thiết lập của thương hiệu đã được ghi nhận."
         />
       )}
 

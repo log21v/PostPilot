@@ -52,12 +52,38 @@ type ChannelOutcome = {
   error?: string | null;
 };
 
+const TECHNICAL_ERROR_PATTERN =
+  /\b(oauth|graphapi|graphmethod|exception|syntaxerror|typeerror|econn|etimedout|enotfound|fetch failed|http\s*[45]\d\d|status\s*[45]\d\d|subcode|fbtrace|error_code|json)\b|[{}\[\]]/i;
+const VIETNAMESE_CHAR_PATTERN = /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i;
+
 // publish_records lưu 'unknown' khi Meta có thể đã nhận bài: hiện lời thường, không lộ mã kỹ thuật.
-function outcomeMessage(result: ChannelOutcome): string {
-  const message = result.message ?? result.error;
-  if (!message) return "Kiểm tra kết nối kênh đăng rồi thử lại.";
-  if (message === "unknown") return "Chưa rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.";
-  return message;
+export function outcomeMessage(result: ChannelOutcome): string {
+  const raw = (result.message ?? result.error ?? "").trim();
+  if (!raw) return "Chưa đăng được bài lên kênh này. Bạn kiểm tra kết nối kênh rồi thử lại.";
+  if (raw === "unknown") {
+    return "Chưa chắc bài đã lên Facebook/Instagram chưa. Hãy kiểm trên trang trước khi đăng lại.";
+  }
+  const lower = raw.toLowerCase();
+  if (/token|oauth|permission|unauthorized|forbidden|expired|session/i.test(lower)) {
+    return "Kết nối trang Facebook/Instagram đã hết hạn hoặc thiếu quyền. Hãy kết nối lại trong mục Cài đặt.";
+  }
+  if (/rate.?limit|too many|429|limit reached|spam/i.test(lower)) {
+    return "Kênh đăng đang tạm giới hạn số lượt đăng. Bạn đợi vài phút rồi thử lại.";
+  }
+  if (/image|media|photo|aspect|dimension|pixel|format|file size/i.test(lower)) {
+    return "Ảnh đính kèm chưa đạt yêu cầu của kênh đăng. Bạn kiểm tra lại ảnh rồi thử lại.";
+  }
+  if (/timeout|timed out|network|econn|fetch|502|503|504|temporarily unavailable/i.test(lower)) {
+    return "Kết nối tới Facebook/Instagram tạm thời bị gián đoạn. Bạn thử lại sau ít phút.";
+  }
+  if (VIETNAMESE_CHAR_PATTERN.test(raw) && !TECHNICAL_ERROR_PATTERN.test(raw)) {
+    return raw;
+  }
+  return "Chưa đăng được bài lên kênh này. Bạn kiểm tra kết nối kênh rồi thử lại.";
+}
+
+export function approvalActionLabel(action: string): string {
+  return actions[action] ?? "Thao tác khác";
 }
 
 type StoredPublishResult = { channel: string; status: string; postId: string | null; error: string | null };
@@ -110,6 +136,7 @@ interface Props {
 export function ApprovalView({ workspace, workspaceName = "", review, canApprove }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [pendingAction, setPendingAction] = useState<"approve" | "save" | "publish" | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [message, setMessage] = useState("");
   const [publishStatus, setPublishStatus] = useState("");
@@ -168,6 +195,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           : null;
 
   async function publishNow() {
+    setPendingAction("publish");
     setMessage("");
     setPublishStatus("");
     setPublishChannelsResult(null);
@@ -185,7 +213,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
         message?: string;
       } | null;
       if (!response.ok) {
-        setPublishError(result?.message ?? "Chưa đăng được bài. Vui lòng thử lại sau.");
+        setPublishError(result?.message ?? "Chưa đăng được bài. Bạn thử lại sau ít phút.");
         return;
       }
       setPublishStatus(result?.status ?? "");
@@ -193,11 +221,14 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
       if (result?.status === "success") router.refresh();
     } catch {
       setPublishError("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
+    } finally {
+      setPendingAction(null);
     }
   }
 
   function submit(method: "POST" | "PATCH", payload: object) {
     setMessage("");
+    setPendingAction(method === "POST" ? "approve" : "save");
     startTransition(async () => {
       try {
         const response = await fetch(`/${encodeURIComponent(workspace)}/duyet/${review.id}/decision`, {
@@ -209,11 +240,19 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           router.refresh();
           return;
         }
-        const result = await response.json();
-        setMessage(response.ok ? (method === "POST" ? "Đã duyệt bài." : "Đã lưu nội dung.") : result.message);
+        const result = (await response.json().catch(() => null)) as { message?: string } | null;
+        setMessage(
+          response.ok
+            ? method === "POST"
+              ? "Đã duyệt bài."
+              : "Đã lưu nội dung."
+            : result?.message || "Chưa thực hiện được. Bạn thử lại sau ít phút.",
+        );
         if (response.ok) router.refresh();
       } catch {
         setMessage("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
+      } finally {
+        setPendingAction(null);
       }
     });
   }
@@ -251,7 +290,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Tìm nhanh theo tiêu đề…"
               aria-label="Tìm nhanh bài chờ duyệt"
-              className="w-full rounded-control border border-input bg-background px-2.5 py-1.5 text-caption text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="w-full min-h-touch rounded-control border border-input bg-background px-2.5 py-2 text-body text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             />
           )}
         </div>
@@ -320,9 +359,9 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-3 py-1.5 text-caption text-state-waiting"
               aria-live="polite"
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-semibold">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 <span>Người viết đã bỏ qua {review.dismissedCount} cảnh báo</span>
-                <span className="text-caption font-medium underline underline-offset-2">Xem chi tiết</span>
+                <span className="text-caption font-medium underline underline-offset-2">Xem thêm</span>
               </summary>
               <ul className="mt-2 flex flex-col gap-1.5 border-t border-state-waiting-border/60 pt-2">
                 {review.dismissedChecks.map((check) => {
@@ -349,9 +388,6 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption">
                           <span className="inline-flex items-center rounded-full border border-state-action-border bg-state-action-bg px-2 py-0.5 font-semibold text-state-action">
                             Người viết đã xác nhận tự chịu trách nhiệm
-                          </span>
-                          <span className="tabular-nums text-muted-foreground">
-                            {check.actor} · {check.time}
                           </span>
                         </div>
                       )}
@@ -395,7 +431,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                           if (list[0]) setActiveVariantId(list[0].id);
                         }}
                         className={[
-                          "inline-flex min-h-[2.25rem] cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "inline-flex min-h-touch cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                           getTabBrandClasses(ch, isActive),
                         ].join(" ")}
                       >
@@ -408,7 +444,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         {list.length > 1 && (
                           <span
                             className={[
-                              "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
+                              "rounded-full px-1.5 py-0.5 text-caption font-semibold leading-none",
                               isActive ? "bg-white/20 text-white" : "bg-background text-muted-foreground",
                             ].join(" ")}
                           >
@@ -427,7 +463,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                       aria-label={`Chọn phiên bản ${label(activeChannel)}`}
                       value={current.id}
                       onChange={(event) => setActiveVariantId(event.target.value)}
-                      className="min-h-[2.25rem] rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="min-h-touch rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     >
                       {activeChannelVariants.map((variant, idx) => (
                         <option key={variant.id} value={variant.id}>
@@ -463,24 +499,24 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         unoptimized
                         width={324}
                         height={405}
-                        className="max-h-72 w-auto rounded-control border border-border object-contain"
+                        className="max-h-72 w-auto max-w-full rounded-control border border-border object-contain"
                         alt={`Ảnh đính kèm bài ${label(current.channel)}`}
                       />
                     ))}
                   </div>
                 )}
 
-                <div className="whitespace-pre-line text-body leading-relaxed text-foreground">
+                <div className="whitespace-pre-line break-words text-body leading-relaxed text-foreground">
                   {current.body}
                 </div>
 
                 {current.hashtags.length > 0 && (
-                  <p className="text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
+                  <p className="break-words text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
                 )}
 
                 {review.canEdit && ["approved", "pending_review"].includes(current.status) && (
                   <details className="border-t border-border pt-2.5">
-                    <summary className="cursor-pointer text-caption font-semibold text-brand-dark">
+                    <summary className="cursor-pointer rounded-control text-caption font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                       Chỉnh sửa nội dung
                     </summary>
                     <form
@@ -508,7 +544,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                       />
                       <div className="flex justify-end">
                         <Button variant="secondary" disabled={pending} type="submit">
-                          Lưu nội dung
+                          {pending && pendingAction === "save" ? "Đang lưu…" : "Lưu nội dung"}
                         </Button>
                       </div>
                     </form>
@@ -550,7 +586,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                       >
                         <p className="font-semibold">⏳ {channelName} đang được đăng</p>
                         <p className="mt-0.5">
-                          {result.message ?? "Bài đang được đăng hoặc cần đối soát trước khi thử lại."}
+                          {result.message ?? "Bài đang được đăng. Hãy kiểm trên trang trước khi thử lại."}
                         </p>
                       </li>
                     );
@@ -561,7 +597,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                       className="rounded-control border border-state-action-border bg-state-action-bg px-3 py-2 text-caption text-state-action"
                     >
                       <details>
-                        <summary className="cursor-pointer font-semibold">
+                        <summary className="cursor-pointer rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                           ! {channelName}: chưa đăng được, bấm để xem cách sửa
                         </summary>
                         <p className="mt-1 text-foreground">{outcomeMessage(result)}</p>
@@ -572,7 +608,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 {publishError && (
                   <li className="rounded-control border border-state-action-border bg-state-action-bg px-3 py-2 text-caption text-state-action">
                     <details open>
-                      <summary className="cursor-pointer font-semibold">
+                      <summary className="cursor-pointer rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         ! Chưa đăng được, bấm để xem cách sửa
                       </summary>
                       <p className="mt-1 text-foreground">{publishError}</p>
@@ -585,7 +621,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
           {/* Lịch sử duyệt thu gọn */}
           <details className="rounded-control border border-border bg-surface px-3 py-2 text-caption">
-            <summary className="cursor-pointer font-semibold text-foreground">
+            <summary className="cursor-pointer rounded-control font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Lịch sử duyệt ({review.history.length})
             </summary>
             {review.history.length ? (
@@ -594,7 +630,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   <li key={event.id}>
                     <span className="tabular-nums">{event.time}</span> ·{" "}
                     <span className="font-medium text-foreground">{event.actor}</span>{" "}
-                    {actions[event.action] ?? event.action}
+                    {approvalActionLabel(event.action)}
                     {event.channel ? ` ${label(event.channel)}` : ""}
                   </li>
                 ))}
@@ -620,7 +656,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                     })
                   }
                 >
-                  Duyệt bài này
+                  {pending && pendingAction === "approve" ? "Đang xử lý…" : "Duyệt bài này"}
                 </Button>
               )}
 
@@ -631,14 +667,14 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   disabled={pending}
                   onClick={() => startTransition(publishNow)}
                 >
-                  Đăng ngay
+                  {pending && pendingAction === "publish" ? "Đang đăng…" : "Đăng ngay"}
                 </Button>
               )}
 
               {review.status === "approved" && (
                 <Link
                   href={`/${encodeURIComponent(workspace)}/lich`}
-                  className="inline-flex min-h-[2.625rem] items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   Chọn giờ đăng
                 </Link>

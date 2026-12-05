@@ -209,3 +209,14 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   };
 }
 export type Review = NonNullable<Awaited<ReturnType<typeof readReview>>>;
+
+export async function countPendingApprovals(membership: Membership): Promise<number> {
+  const db = createAdminClient();
+  const { count, error } = await db
+    .from("content_items")
+    .select("id", { count: "exact", head: true })
+    .eq("workspace_id", membership.workspace_id)
+    .eq("status", "pending_review");
+  if (error || typeof count !== "number") return 0;
+  return count;
+}

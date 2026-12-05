@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { DEMO_PENDING_APPROVAL_COUNT } from "../_demo/data";
 import { signOut } from "@/app/dang-nhap/actions";
 
 interface WorkspaceNavProps {
   workspace: string;
   workspaces: { slug: string; name: string }[];
+  pendingApprovalCount?: number;
 }
 
 interface NavItem {
@@ -16,7 +16,11 @@ interface NavItem {
   badgeCount?: number;
 }
 
-export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
+export function WorkspaceNav({
+  workspace,
+  workspaces,
+  pendingApprovalCount = 0,
+}: WorkspaceNavProps) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -25,7 +29,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
     {
       label: "Chờ duyệt",
       href: `/${workspace}/duyet`,
-      badgeCount: DEMO_PENDING_APPROVAL_COUNT,
+      badgeCount: pendingApprovalCount,
     },
     { label: "Lịch đăng", href: `/${workspace}/lich` },
     { label: "Kết quả", href: `/${workspace}/so-lieu` },
@@ -68,7 +72,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
                 href={item.href}
                 aria-current={isActive ? "page" : undefined}
                 className={[
-                  "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-body transition-colors",
+                  "inline-flex min-h-touch shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control px-2.5 text-body transition-colors",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   isActive
                     ? "bg-primary-soft font-semibold text-brand-dark"
@@ -77,7 +81,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
               >
                 <span>{item.label}</span>
                 {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                  <span className="rounded-full bg-state-waiting-bg px-2 py-0.5 text-xs font-semibold leading-none text-state-waiting">
+                  <span className="rounded-full bg-state-waiting-bg px-2 py-0.5 text-caption font-semibold leading-none text-state-waiting">
                     {item.badgeCount}
                   </span>
                 )}
@@ -96,7 +100,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
             aria-label="Thương hiệu"
             value={workspace}
             onChange={(event) => handleWorkspaceChange(event.target.value)}
-            className="h-9 max-w-[12rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="min-h-touch max-w-[12rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             {workspaces.map((item) => (
               <option key={item.slug} value={item.slug}>
@@ -107,7 +111,7 @@ export function WorkspaceNav({ workspace, workspaces }: WorkspaceNavProps) {
           <form action={signOut}>
             <button
               type="submit"
-              className="inline-flex h-9 cursor-pointer items-center whitespace-nowrap rounded-control px-2 text-caption font-medium text-muted-foreground transition-colors hover:bg-primary-soft hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className="inline-flex min-h-touch cursor-pointer items-center whitespace-nowrap rounded-control px-2 text-caption font-medium text-muted-foreground transition-colors hover:bg-primary-soft hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
               Đăng xuất
             </button>

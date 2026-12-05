@@ -20,9 +20,6 @@ async function SettingsBody({
           Thiết lập giọng văn, nhóm khách, kênh đăng và thành viên cho{" "}
           {data.workspaceName}.
         </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
       </header>
 
       <SettingsTabs data={data} />

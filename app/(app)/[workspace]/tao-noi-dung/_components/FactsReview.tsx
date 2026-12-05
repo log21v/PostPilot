@@ -97,10 +97,8 @@ function FactInfoTooltip({
           role="tooltip"
           className="absolute right-0 top-full z-40 mt-1.5 w-72 max-w-[calc(100vw-3rem)] rounded-control border border-border bg-surface p-2.5 text-left text-caption font-normal text-foreground shadow-lg"
         >
-          <span className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-1.5 text-caption font-semibold text-muted-foreground">
             <span>{TYPE_LABELS[fact.type]}</span>
-            <span>·</span>
-            <span>{fact.id}</span>
           </span>
 
           {fact.quote ? (

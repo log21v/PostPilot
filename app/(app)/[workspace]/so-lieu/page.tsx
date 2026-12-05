@@ -27,9 +27,6 @@ async function MetricsBody({
         <p className="mt-2 text-body text-muted-foreground">
           Tổng hợp kết quả tiếp cận và tương tác cho {data.workspaceName}.
         </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
       </header>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -47,14 +44,14 @@ async function MetricsBody({
 
       <Notice
         tone="draft"
-        title="Chưa có dữ liệu bài đã đăng"
-        description="Khi có bài được đăng lên Facebook hoặc Instagram, số liệu thật sẽ hiển thị tại đây. Mẫu giao diện không hiển thị số liệu giả."
+        title="Chưa có số liệu"
+        description="Chưa có số liệu. Đăng bài đầu tiên để xem kết quả ở đây."
       />
 
       <div className="flex justify-start">
         <Link
           href={`/${activeWorkspace}/tao-noi-dung`}
-          className="inline-flex min-h-[60px] items-center justify-center gap-2 rounded-control bg-primary px-6 py-3 text-body font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-touch items-center justify-center gap-2 rounded-control bg-primary px-3.5 py-1.5 text-body font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           ＋ Tạo bài mới
         </Link>

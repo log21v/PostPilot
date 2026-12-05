@@ -6,7 +6,7 @@ export interface DemoWorkspace {
 }
 
 export const DEMO_WORKSPACES: readonly DemoWorkspace[] = [
-  { slug: "ecomdy-demo", name: "Ecomdy (demo)" },
+  { slug: "ecomdy-demo", name: "Ecomdy" },
   { slug: "nang-san-truong-studio", name: "Nắng Sân Trường Studio" },
 ];
 
@@ -135,7 +135,7 @@ export interface DemoMetrics {
 
 const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     defaultMode: "news",
     sourcePlaceholder: "Dán link bài gốc hoặc nhập nội dung muốn thông báo",
     defaultSourceValue:
@@ -264,7 +264,7 @@ const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
 
 const APPROVAL_DATA: Record<string, DemoApproval> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     postTitle: "TikTok giới thiệu Smart+: tự động hóa quảng cáo hiệu suất",
     writerName: "Mai",
     approverName: "Tuấn",
@@ -335,7 +335,7 @@ const APPROVAL_DATA: Record<string, DemoApproval> = {
 
 const SCHEDULE_DATA: Record<string, DemoSchedule> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     timezone: "Asia/Ho_Chi_Minh",
     preferredHoursLabel: "09:00 và 19:30 (Thứ Hai – Thứ Sáu)",
     suggestedSlotLabel: "09:00 ngày 09/12/2026",
@@ -437,7 +437,7 @@ const SCHEDULE_DATA: Record<string, DemoSchedule> = {
 
 const SETTINGS_DATA: Record<string, DemoSettings> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     addressing: 'Xưng "Ecomdy", gọi người đọc là "bạn".',
     writingRules: [
       "Giọng văn chuyên nghiệp, rõ ràng, thân thiện; câu ngắn, tối đa 3 emoji mỗi bài.",
@@ -483,13 +483,13 @@ const SETTINGS_DATA: Record<string, DemoSettings> = {
       {
         id: "fb-ecomdy",
         name: "Facebook Page",
-        accountLabel: "Page thử nghiệm Ecomdy (demo)",
+        accountLabel: "Page thử nghiệm Ecomdy",
         connected: true,
       },
       {
         id: "ig-ecomdy",
         name: "Instagram",
-        accountLabel: "Tài khoản thử nghiệm Ecomdy (demo)",
+        accountLabel: "Tài khoản thử nghiệm Ecomdy",
         connected: false,
       },
     ],

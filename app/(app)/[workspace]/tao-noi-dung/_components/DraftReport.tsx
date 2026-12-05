@@ -243,16 +243,9 @@ export function DraftReport({
 
           <div className="flex flex-col gap-1 border-t border-border pt-2 text-muted-foreground">
             <p>
-              <span className="font-semibold text-foreground">Model viết: </span>
-              <span>{model || "Chưa rõ"}</span>
-            </p>
-            <p>
-              <span className="font-semibold text-foreground">Model kiểm tra: </span>
-              <span>
-                {reviewModel
-                  ? `${reviewModel}${reviewUsedFallback ? " (dự phòng)" : ""}`
-                  : "Chưa rõ"}
-              </span>
+              {model || reviewModel
+                ? "Viết và kiểm tra tự động bởi AI của PostPilot."
+                : "Bài được kiểm tra tự động bởi PostPilot."}
             </p>
           </div>
         </div>
