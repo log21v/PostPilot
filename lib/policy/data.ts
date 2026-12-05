@@ -81,6 +81,11 @@ export const POLICY_SOURCES = {
     section: "Mục 2 (Nguyên tắc Đề xuất)",
     note: POLICY_SOURCE_NOTE,
   },
+  igEngagementBait: {
+    file: "CHINH_SACH_INSTAGRAM_2026.md",
+    section: "Mục 2, ý 3 (Câu tương tác — Engagement Bait)",
+    note: POLICY_SOURCE_NOTE,
+  },
   igLimits: {
     file: "CHINH_SACH_INSTAGRAM_2026.md",
     section: "Mục 3 (Giới hạn Hoạt động & Nội dung)",
@@ -201,6 +206,12 @@ export const SENSITIVE_TERM_GROUPS: readonly SensitiveTermGroup[] = [
       "phẫu thuật thẩm mỹ",
       "phá thai",
       "thuốc kích dục",
+      // D60: cụm nhiều chữ thêm từ đối chiếu tài liệu (chỉ cảnh báo, bỏ qua được).
+      "nâng mũi",
+      "cắt mí",
+      "lột xác",
+      "đánh bay",
+      "rụng tóc từng mảng",
       "thực phẩm chức năng chữa bệnh",
       "ung thư",
       "tiểu đường",
@@ -250,6 +261,11 @@ export const SENSITIVE_TERM_GROUPS: readonly SensitiveTermGroup[] = [
       "game bài đổi thưởng",
       "bitcoin",
       "forex",
+      // D60
+      "đánh bạc",
+      "cá độ",
+      "xổ số",
+      "cầm đồ",
     ],
     safeAlternative:
       'Chuyển sang chia sẻ kiến thức và công cụ hỗ trợ (ví dụ: "Trang bị kỹ năng quản lý tài chính cá nhân", "Tìm hiểu công cụ hỗ trợ đầu tư bài bản"), không cam kết lợi nhuận.',
@@ -290,6 +306,7 @@ export const SENSITIVE_TERM_GROUPS: readonly SensitiveTermGroup[] = [
       "chạy quảng cáo bùng tiền",
       "mở khóa tài khoản facebook",
       "mua bán fanpage",
+      "mua bán bm", // D60
     ],
     safeAlternative:
       "Mô tả đúng nguồn gốc sản phẩm hợp pháp, nêu ưu điểm thực tế có căn cứ thay vì dùng từ gợi hàng nhái hoặc dịch vụ vi phạm nền tảng.",
@@ -552,19 +569,8 @@ export const TIER1_EUPHEMISM_GROUPS: readonly Tier1EuphemismGroup[] = [
       { term: "bạo loạn", euphemisms: ["bất ổn trật tự công cộng", "xung đột nghiêm trọng"] },
     ],
   },
-  {
-    id: "reach_killers",
-    label: "Tín hiệu Bóp tương tác (Reach Killers)",
-    source: POLICY_SOURCES.algospeakTier1,
-    entries: [
-      { term: "giá", euphemisms: ["chi phí", "mức đầu tư"] },
-      { term: "link", euphemisms: ["đường dẫn bình luận", "liên kết tham khảo"] },
-      { term: "shopee", euphemisms: ["sàn TMĐT", "gian hàng trực tuyến"] },
-      { term: "tiktok", euphemisms: ["nền tảng video ngắn", "kênh video"] },
-      { term: "youtube", euphemisms: ["nền tảng video", "kênh video dài"] },
-      { term: "zalo", euphemisms: ["kênh nhắn tin trực tiếp", "tin nhắn hỗ trợ"] },
-    ],
-  },
+  // D60 (Long 04/12/2026): bỏ nhóm "Tín hiệu bóp tương tác" (giá, link, shopee, tiktok, youtube, zalo):
+  // đổi tên nền tảng để tránh giảm phân phối gần với kiểu "lách" đã bỏ ở D57–D59.
 ];
 
 /**
@@ -588,7 +594,7 @@ export const CHANNEL_POLICY_SUMMARIES: Readonly<Record<PolicyChannel, ChannelPol
     title: "Facebook",
     bullets: [
       "Không gọi thẳng đặc điểm/khuyết điểm cá nhân người xem (\"Bạn đang bị béo/nợ/trầm cảm...?\").",
-      "Không câu tương tác lộ liễu (tag N bạn, comment để nhận quà, like nếu), không clickbait/spam.",
+      "Không câu tương tác lộ liễu (tag N bạn, comment để nhận quà, like nếu; theo Instagram §2.3, Meta áp dụng chung), không clickbait/spam.",
       "Nhóm BĐS/Tuyển dụng/Tín dụng không phân biệt giới tính, tuổi, vùng miền, tình trạng gia đình.",
       "Y tế/thẩm mỹ/tài chính không cam kết khỏi bệnh 100% hay lợi nhuận chắc chắn; tôn trọng bản quyền.",
     ],

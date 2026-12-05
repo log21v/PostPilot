@@ -213,8 +213,9 @@ export function checkEngagementBait(channel: Channel, text: string): CheckFlag[]
         "Đổi sang lời mời tương tác tự nhiên như mời đặt câu hỏi, chia sẻ trải nghiệm hoặc nhắn tin nhận tư vấn.",
       overridable: true,
       detected_by: "code",
+      // D60: nguồn ghi là Instagram §2.3 cho cả 2 kênh (file Facebook không có mục này; Meta áp dụng chung).
       policy_source: formatPolicySource(
-        channel === "instagram" ? POLICY_SOURCES.igRecommendation : POLICY_SOURCES.fbCommunity,
+        POLICY_SOURCES.igEngagementBait,
       ),
     });
   }
