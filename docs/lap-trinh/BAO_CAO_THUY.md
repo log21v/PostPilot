@@ -924,3 +924,55 @@ feat/mt-p3a-analyze-image
   - `hasCitableSource` (`generateVariants.ts`): có nguồn để ghi khi có link, **hoặc** có cả nơi đăng lẫn ngày đăng. Lý do: nếu chỉ bỏ đoán ngày, bài như lần chạy trên sẽ thành "Nguồn: Nắng Sân Trường Studio, chưa rõ ngày.". Bài đọc từ link giữ luật cũ (vẫn đòi dòng nguồn, thiếu ngày vẫn bị `SOURCE_DATE_MISSING`).
   - Phương án (b) (bỏ dòng nguồn khi nơi đăng là chính thương hiệu, kể cả khi có ngày) chưa làm, chờ Long.
   - Test +4. `npm run check` xanh (804 test), `npm run build` xanh. Gọi Gemini: 0 lần. Chưa chạy lại trên Vercel; cần 1 lần sau khi gộp #52.
+
+## D59 + đối chiếu 5 tài liệu chính sách — 04/12/2026 (giờ VN)
+- Người giao: Long (tin nhắn 04/12, sau khi gộp #52 và đẩy 5 file `docs/chinh-sach/`). Nhánh: `feat/d59-doi-chieu-chinh-sach` · PR: #53 · Trạng thái: **Xong phần code và đối chiếu**, chờ Long gộp. Chạy lại trên Vercel sau khi gộp.
+- **Đối chiếu (giấy 2.12 mục 8, hạn trước 05/12):** bảng đầy đủ ở `docs/lap-trinh/DOI_CHIEU_CHINH_SACH_THUY.md`. Tóm tắt:
+  - Tên mục ghi trong thẻ cảnh báo: 21/22 khớp. Sai 1 (`fbCircumvention`); **đã sửa nhãn**, không đổi luật.
+  - Từ trong code đều có trong tài liệu; danh sách email spam khớp 22/22.
+  - Tài liệu có nhiều từ mà code chưa có (đánh bạc, cá độ, xổ số, cầm đồ, nâng mũi…). **Chưa thêm** vì thêm từ là đổi luật.
+  - Nhiều cặp thay từ Tầng 1 là suy ra theo công thức, không có nguyên văn trong tài liệu.
+  - Sửa chú thích nguồn của `CIRCUMVENTION_TARGET_TERMS`.
+  - Câu hỏi: **Q-AG-35a/b/c** (trong file đối chiếu, mục 7).
+- **D59:**
+  - **CNT-06** (đòi mật khẩu/OTP): giữ Chặn, không bỏ qua được. Code đã đúng sẵn; thêm test (cả dòng DB lưu `false`).
+  - **2 lời giải thích** bỏ ý "giảm phân phối / bóp tương tác":
+    - Thẻ gộp từ nhạy cảm (`sentence.ts`): "Bài có từ ngữ nhạy cảm, kể cả khi đúng ngữ cảnh. Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa." Khi có lời của AI thì nối thêm câu "Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa."
+    - `SENSITIVE_CONTEXT_FRAMING` (`policyChecks.ts`): "…Đóng khung ngữ cảnh đầy đủ giúp người đọc và người duyệt hiểu đúng mục đích hỗ trợ của bài."
+  - **Bỏ dòng nguồn khi tự giới thiệu:** `isSelfPublishedSource` so nơi đăng với tên thương hiệu (không phân biệt hoa thường, dấu; "Fanpage Ecomdy" cũng tính). Trùng thì không ghi "Nguồn:", kể cả khi có ngày hay link; không gắn cờ thiếu nguồn. Nguồn bên ngoài (ví dụ TikTok Newsroom) giữ luật cũ.
+  - **Nắng Sân Trường Studio tắt bước nhóm khách ở cả chế độ Cập nhật** (D58 mới tắt ở Chiến dịch). `skipsSegmentStep(workspace)`; chữ trên màn hình đổi thành "Thương hiệu này viết bài chung, không chia nhóm khách."
+- Test: thêm `lib/checks/d59.test.ts` (7 test), sửa `d58.test.ts` (nhóm khách) và 1 test cũ đang chờ chữ "hạn chế". `npm run check` xanh (809 test), `npm run build` xanh.
+- Gọi Gemini thật: 0 lần.
+
+## D60 (giấy 2.16, Q-AG-35) — 04/12/2026 (giờ VN)
+- Người giao: Long (D60, GIC_01 §3). Nhánh: `feat/d60-tu-nhay-cam` · PR: #54 · Trạng thái: **Xong phần code**, chờ Long gộp, rồi chạy lại 1 lần trên Vercel.
+- **Q-AG-35a, câu tương tác:**
+  - Giữ ý "không câu tương tác" trong tóm tắt Facebook cho bước 4, ghi rõ "theo Instagram §2.3, Meta áp dụng chung".
+  - Thêm nguồn `igEngagementBait` (Instagram Mục 2, ý 3). Cờ `POL_ENGAGEMENT_BAIT` ở cả Facebook lẫn Instagram ghi nguồn này (trước là Tiêu chuẩn Cộng đồng Facebook, mục không có ý này).
+- **Q-AG-35b, thêm cụm nhiều chữ, chỉ cảnh báo, bỏ qua được:**
+  - Cờ "Hàng/dịch vụ hạn chế" (CNT-08, Cần người duyệt): đánh bạc, cá độ, xổ số, cầm đồ, nâng mũi, cắt mí, rụng tóc từng mảng, mua bán BM, bộ phận cơ thể người, động vật hoang dã quý hiếm.
+  - Cờ "Lời hứa tuyệt đối" (CNT-07, Cần người duyệt): lột xác, đánh bay.
+  - Cũng thêm vào các nhóm từ nhạy cảm tương ứng trong `data.ts`.
+  - **Không** thêm từ ngắn (trĩ, nấm, súng, đạn, chính phủ); có test khóa lại.
+- **Q-AG-35c:** bỏ nhóm gợi ý đổi tên nền tảng (giá, link, shopee, tiktok, youtube, zalo). Còn 6 nhóm thay từ Tầng 1.
+- Test: thêm `lib/checks/d60.test.ts` (21 test), sửa 2 test cũ (số nhóm Tầng 1 là 6; nguồn câu tương tác là file Instagram). `npm run check` xanh 2 lần liền (830 test), `npm run build` xanh.
+- Ghi chú: 1 lần chạy toàn bộ bị đỏ ở test A5-1 (`reviewDrafts.test.ts`) vì quá giờ 5 giây khi cả bộ test chạy song song. Chạy riêng mất khoảng 2 giây, cả trên `main`. Đây là test chậm do lần chạy đầu phải khởi động, không phải lỗi code; Thùy chưa sửa.
+- Cờ ảnh: đọc DB 04/12, `assets` vẫn **chưa có** cột `image_flags`. Chờ Ngân.
+- Gọi Gemini thật: 0 lần.
+
+## Cờ ảnh: ảnh chưa kiểm được có cờ "Cần người duyệt" + trả lời Ngân về định dạng `image_flags` — 05/12/2026 (giờ VN)
+- Người giao: giấy 2.16 mục 5 (Q-AG-31). Nhánh: `feat/anh-chua-kiem-duoc` · PR: #56 (gộp sau #54) · Trạng thái: **Xong phần không cần DB**. Phần đọc cờ ở server chờ PR #55 của Ngân gộp, chạy migration và ghi cột.
+- **Lỗ hổng tìm thấy trên `main` d027645:**
+  - Khi ảnh không qua được bước AI kiểm (ảnh có người mà không dùng key trả phí, hoặc AI lỗi), xử lý ảnh (`lib/image/process.ts`) chỉ trả dòng nhắc `warning`, danh sách cờ rỗng.
+  - Màn Tạo nội dung chỉ hiện dòng nhắc ở khung ảnh; bước kiểm nhận 0 cờ ảnh, nên bài gửi duyệt như ảnh đã đạt. Trái D51 ("không tự cho qua") và giấy 2.16 mục 5.
+- **Đã sửa** (thư mục `tao-noi-dung/`):
+  - `attachImageLogic.ts`: thêm `reviewFlagsForAttachedImage`. Có `warning` mà không có cờ AI thì thêm cờ `IMG-UNCHECKED` (ảnh, mức Cần người duyệt, bỏ qua được): "Chưa kiểm được nội dung ảnh. Người duyệt cần tự xem kỹ ảnh trước khi đăng."
+  - `CreateContentFlow.tsx`: 3 chỗ đưa cờ ảnh vào bước kiểm (kiểm lần đầu, kiểm lại 1 bản, đổi ảnh sau khi kiểm) dùng hàm này.
+  - `flagHighlightLogic.ts`: tiêu đề cho người dùng là "Chưa kiểm được nội dung ảnh" (không hiện mã).
+- Test: thêm `imageUnchecked.test.ts` (4 test). `npm run check` xanh (813 test), `npm run build` xanh. Gọi Gemini: 0 lần.
+- **PR #55 của Ngân** (chưa gộp, chưa chạy trên DB): thêm migration `0008_assets_image_flags.sql` (cột `jsonb`, cho phép NULL). Ngân hỏi định dạng JSON và ý nghĩa NULL. **Thùy đề xuất (Q-AG-31, chờ Ngân và Long xác nhận):**
+  1. `image_flags` = mảng `CheckFlag` đúng như `analyzeImage` trả (`rule_id` bắt đầu `IMG-`, `category: "image"`, `severity`, `evidence`, `explanation`, `suggestion`, `overridable`).
+  2. `[]` (mảng rỗng) = đã kiểm, không có vấn đề.
+  3. `NULL` = chưa kiểm được (ảnh có người mà không có key trả phí, AI lỗi, ảnh tải lên trước migration). Thùy đổi thành cờ `IMG-UNCHECKED`.
+  4. Ngân ghi cột lúc lưu ảnh đã cắt trong `processOriginalImage` (`lib/image/process.ts`, của Ngân), và thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts`.
+  5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.

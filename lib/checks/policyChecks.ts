@@ -213,8 +213,9 @@ export function checkEngagementBait(channel: Channel, text: string): CheckFlag[]
         "Đổi sang lời mời tương tác tự nhiên như mời đặt câu hỏi, chia sẻ trải nghiệm hoặc nhắn tin nhận tư vấn.",
       overridable: true,
       detected_by: "code",
+      // D60: nguồn ghi là Instagram §2.3 cho cả 2 kênh (file Facebook không có mục này; Meta áp dụng chung).
       policy_source: formatPolicySource(
-        channel === "instagram" ? POLICY_SOURCES.igRecommendation : POLICY_SOURCES.fbCommunity,
+        POLICY_SOURCES.igEngagementBait,
       ),
     });
   }
@@ -492,7 +493,7 @@ export function checkSensitiveContextFraming(draft: {
         badHashtags.length > 0
           ? badHashtags.map((h) => `"${h}"`).join(", ")
           : "Thiếu đóng khung ngữ cảnh hỗ trợ",
-      explanation: `Bài về chủ đề nhạy cảm/tâm lý: ${missing.join("; ")}. Đóng khung ngữ cảnh đầy đủ giúp hệ thống nền tảng hiểu đúng mục đích nhân văn và hạn chế bóp tương tác.`,
+      explanation: `Bài về chủ đề nhạy cảm/tâm lý: ${missing.join("; ")}. Đóng khung ngữ cảnh đầy đủ giúp người đọc và người duyệt hiểu đúng mục đích hỗ trợ của bài.`,
       suggestion: suggestions.join(" "),
       overridable: true,
       detected_by: "code",

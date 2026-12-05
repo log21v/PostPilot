@@ -249,3 +249,13 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Lệch so với giấy 2.1: cờ ảnh hiện tại ở Kho ảnh, chưa đi vào `imageFlags` của bài do Thùy giữ.
 - Câu hỏi cho luồng Lập trình: Q-AG-28 vẫn cần xác nhận key trả phí Vercel và số lượt gọi/chi phí bằng log an toàn, rồi thử trên Vercel với ảnh đã soát.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 17:18 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## Q-AG-31 — Migration `assets.image_flags` (phần được mở) — 04/12/2026 (giờ VN)
+- Người giao: Long (D58 mục 4, giấy 2.9) · Nhánh: `feat/q-ag-31-assets-image-flags` từ `origin/main` `d027645` · PR: chưa mở/push.
+- Trạng thái: Làm một phần — migration đã thêm; chưa chạy DB, chưa đổi type, chờ chốt JSON shape.
+- File đã thêm/sửa/xóa: thêm `supabase/migrations/0008_assets_image_flags.sql` (số 0007 đang thuộc nhánh C06 nên tránh trùng); thêm mục báo cáo này. Không sửa `lib/types/db.ts`, `lib/image/process.ts`, `lib/env.ts`, `lib/checks/`, `lib/pipeline/`, `tao-noi-dung/`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có — cột `public.assets.image_flags jsonb`, nullable, không DEFAULT, idempotent. Chưa đặt NOT NULL/DEFAULT/JSON shape vì mục "Nối `imageFlags`" trong `BAO_CAO_THUY.md` chỉ ghi "ví dụ cột `image_flags jsonb`" và còn "Cần Ngân và Long xác nhận (1) cột lưu"; D58/giấy 2.9 chỉ chốt tên cột + kiểu.
+- Kết quả `npm run check` và `npm run build`: `npm run check` xanh (67 file / 809 test); `npm run build` xanh (13/13 trang). Không gọi Gemini, không deploy Vercel, không chạy SQL trên Supabase.
+- Cách tự kiểm theo cột "Xong khi": file SQL chạy lại được (`IF NOT EXISTS`), có transaction; chưa có Postgres local để chạy thử, cần Long chạy `0008` sau `0006` (và sau `0007` nếu nhánh C06 đã gộp) trên SQL Editor.
+- Câu hỏi cho luồng Lập trình: Q-AG-31 (chặn phần type/nối): chốt JSON shape của `assets.image_flags` (ví dụ `CheckFlag[]`?) và ý nghĩa NULL; nếu chốt `CheckFlag[]`, Ngân thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts` + test. Thùy cần biết để `reviewDraftsAction` đọc theo `workspace_id`.
+- Git: worktree `PostPilot-qag31`; chưa commit/push/PR. Worktree chính `PostPilot` đang bẩn (3 file workflow bị xóa, `GIAO_VIEC_NGAN.md` sửa, `.agent/skills/` untracked) nên không checkout/merge `main` tại chỗ; đã tạo worktree mới từ `origin/main` để không đè thay đổi.

@@ -555,7 +555,7 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     expect(mergedTwo[0].rule_id).toBe("CNT-01");
     expect(mergedTwo[0].severity).toBe("review");
     expect(mergedTwo[0].has_sensitive_terms).toBe(true);
-    expect(mergedTwo[0].explanation).toContain("hạn chế");
+    expect(mergedTwo[0].explanation).toContain("trang trọng"); // D59: không nói theo kiểu giảm phân phối
     expect(mergedTwo[0].explanation).toContain("uyển ngữ");
     expect(mergedTwo[0].suggestion).toContain("nghĩ quẩn");
     expect(mergedTwo[0].merged_sources?.map((s) => s.rule_id)).toEqual(

@@ -39,6 +39,7 @@ import {
   isSocialImageChannel,
   mergeImageFlagsIntoReviews,
   MISSING_SOCIAL_IMAGE_ERROR,
+  reviewFlagsForAttachedImage,
   type AttachedImageState,
 } from "./attachImageLogic";
 import { ChannelListBox } from "./ChannelListBox";
@@ -329,7 +330,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
     if (drafts && drafts.length > 0 && reviews) {
-      const nextFlags = next?.flags ?? [];
+      const nextFlags = reviewFlagsForAttachedImage(next);
       setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
       setFlagStatesByRef((prev) => {
         const cleaned: Record<string, DraftFlagState> = {};
@@ -379,7 +380,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
 
-    const imageFlags = buildImageFlagsByRef(list, attachedImageRef.current?.flags ?? []);
+    const imageFlags = buildImageFlagsByRef(list, reviewFlagsForAttachedImage(attachedImageRef.current));
     const res = await reviewDraftsAction({
       workspace,
       mode: pipelineMode,
@@ -714,17 +715,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
-    const skipSegments = skipsSegmentStep(workspace, chosenMode);
+    const skipSegments = skipsSegmentStep(workspace);
     setSegmentStepSkipped(skipSegments);
     try {
       setAssessError(null);
       if (skipSegments) {
-        // D58: chiến dịch của thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
+        // D58, D59: thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
         setSegmentRows([]);
         setSegmentFlags([]);
         setStage("assess_segments", {
           status: "done",
-          summary: "Bỏ qua: chiến dịch này viết bài chung, không chia nhóm khách.",
+          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
         });
         await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
         return;
@@ -910,7 +911,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     try {
       const singleImageFlags = buildImageFlagsByRef(
         [editedDraft],
-        attachedImageRef.current?.flags ?? [],
+        reviewFlagsForAttachedImage(attachedImageRef.current),
       );
       const res = await reviewDraftsAction({
         workspace,
@@ -1647,7 +1648,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
               {segmentStepSkipped && (
                 <p className="border-t border-border pt-3 text-caption text-muted-foreground">
-                  Chiến dịch này viết bài chung, không chia nhóm khách.
+                  Thương hiệu này viết bài chung, không chia nhóm khách.
                 </p>
               )}
 

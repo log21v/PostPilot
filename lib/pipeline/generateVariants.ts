@@ -146,13 +146,33 @@ export function formatDateVi(ymd: string): string {
 }
 
 /** Dòng nguồn bài công khai phải có (chế độ Cập nhật). Thiếu ngày thì ghi "chưa rõ ngày" (E2). */
+function foldName(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[đĐ]/g, "d")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** D59: nơi đăng là chính thương hiệu đang viết bài (so tên không phân biệt hoa thường, dấu). */
+export function isSelfPublishedSource(source: Pick<SourceInfo, "publisher">, brandName: string): boolean {
+  const pub = foldName(source.publisher ?? "");
+  const brand = foldName(brandName);
+  if (!pub || !brand) return false;
+  return pub === brand || ` ${pub} `.includes(` ${brand} `);
+}
+
 /**
  * Nguồn có ghi được không: có link thật, hoặc (nội dung tự dán) có cả nơi đăng lẫn ngày đăng thật.
  * Nội dung tự dán không link mà thiếu một trong hai thì không ghi "Nguồn:", tránh dòng vô nghĩa kiểu
  * "Nguồn: nguồn chính thức, <ngày bất kỳ trong bài>" hay "Nguồn: <tên thương hiệu>, chưa rõ ngày" (PR #50, Q-AG-34).
  */
-export function hasCitableSource(source: SourceInfo | undefined): source is SourceInfo {
+export function hasCitableSource(source: SourceInfo | undefined, brandName?: string): source is SourceInfo {
   if (!source) return false;
+  // D59: bài tự giới thiệu (nơi đăng chính là thương hiệu đang viết) thì không ghi "Nguồn:".
+  if (brandName && isSelfPublishedSource(source, brandName)) return false;
   if (source.url?.trim()) return true;
   return Boolean(source.publisher?.trim() && source.published_date?.trim());
 }
@@ -173,7 +193,7 @@ export const CHANNEL_RULES: Record<Channel, string> = {
 export function buildGenerateVariantsSystemInstruction(input: GenerateVariantsInput): string {
   const b = input.brand;
   const isIdea = input.inputMode === "idea";
-  const citable = hasCitableSource(input.source);
+  const citable = hasCitableSource(input.source, b.name);
   return [
     `Bạn viết bản nháp nội dung cho thương hiệu ${b.name}.`,
     "Với bài đăng mạng xã hội (facebook, instagram): viết thành bài đăng hoàn chỉnh của thương hiệu cho độc giả, mở đầu bằng câu móc (hook) về nội dung chính. TUYỆT ĐỐI KHÔNG mở đầu bằng lời chào kiểu trò chuyện (\"Chào bạn\", \"Xin chào\", \"Chào cả nhà\", \"Hello\"), KHÔNG trả lời hay nhắc lại yêu cầu/mô tả chủ đề của người dùng, KHÔNG dùng lời dẫn meta (\"Dưới đây là\", \"Bài viết này\", \"Theo yêu cầu\", \"Tôi sẽ\", \"Mình sẽ\").",
@@ -182,7 +202,7 @@ export function buildGenerateVariantsSystemInstruction(input: GenerateVariantsIn
       : `Bài facebook/instagram viết theo định dạng bài mạng xã hội: dòng tiêu đề/câu móc ngắn, đoạn ngắn 1–3 câu cách nhau dòng trống, gạch đầu dòng bằng emoji khi liệt kê, CTA một dòng riêng, ${
           citable
             ? 'dòng "Nguồn:" một dòng riêng cuối `text`'
-            : 'KHÔNG ghi dòng "Nguồn:" vì nội dung do người dùng tự dán, không có nơi đăng hay link'
+            : 'KHÔNG ghi dòng "Nguồn:" vì nội dung do người dùng tự dán (không có link, hoặc là thông báo của chính thương hiệu)'
         }, hashtag chỉ trong \`hashtags\`. Định dạng không phải lý do để thêm ý hay số liệu ngoài dữ kiện. Email và tin nhắn giữ định dạng riêng của kênh.`,
     isIdea
       ? "CHẾ ĐỘ Ý TƯỞNG: Bạn được phép viết lời khuyên chung, kiến thức phổ thông, gợi ý thực tế phù hợp với ý tưởng và yêu cầu của người dùng. TUYỆT ĐỐI CẤM tự thêm bất kỳ số liệu, phần trăm, thống kê, tên riêng (tổ chức, nhân vật, nghiên cứu), trích dẫn, ngày cụ thể, hay khẳng định cụ thể nào không có trong lời người dùng hoặc đoạn kho tri thức loại BẰNG CHỨNG."
@@ -225,7 +245,7 @@ export function buildGenerateVariantsPrompt(input: GenerateVariantsInput): strin
   const topic = sanitizeTopic(input.topic);
   const userBrief = sanitizeUserBrief(input.userBrief);
   const sourceUrls = (input.sourceUrls ?? []).filter(Boolean);
-  const citable = hasCitableSource(input.source);
+  const citable = hasCitableSource(input.source, input.brand.name);
 
   return [
     `Chế độ: ${input.mode === "update" ? "Cập nhật chính thức" : "Chiến dịch"}${isIdea ? " (viết từ ý tưởng của người dùng)" : ""}. Sinh các bản sau theo schema JSON:`,
@@ -234,7 +254,7 @@ export function buildGenerateVariantsPrompt(input: GenerateVariantsInput): strin
       ? 'Bài viết từ ý tưởng (không có bài nguồn): KHÔNG ghi dòng "Nguồn:" ở cuối bài. Được viết lời khuyên chung, phổ thông theo ý người dùng nhưng CẤM thêm số liệu, tên riêng, trích dẫn, ngày cụ thể hoặc khẳng định cụ thể không có trong lời người dùng.'
       : citable && input.source
         ? `Bài công khai (facebook, instagram) phải có dòng nguồn đứng RIÊNG một dòng ở cuối \`text\` (sau CTA, cách đoạn trên 1 dòng trống, không dính vào câu khác): "${sourceLine(input.source)}"`
-        : 'Nội dung do người dùng tự dán, không có nơi đăng hay link: KHÔNG ghi dòng "Nguồn:" trong bài; vẫn chỉ dùng dữ kiện được đưa.',
+        : 'Nội dung do người dùng tự dán (không có link, hoặc là thông báo của chính thương hiệu): KHÔNG ghi dòng "Nguồn:" trong bài; vẫn chỉ dùng dữ kiện được đưa.',
     input.matrix.needs_expert_input ? "Mọi tệp đang Chưa rõ: chỉ viết bài công khai chung." : "",
     userBrief
       ? [
@@ -302,6 +322,8 @@ export interface VerifyContext {
   userBrief?: string;
   /** Chế độ đầu vào: "idea" không bắt buộc dòng "Nguồn:" và không gắn cờ evidence_missing. */
   inputMode?: InputMode;
+  /** D59: tên thương hiệu để nhận ra bài tự giới thiệu (không đòi dòng "Nguồn:"). */
+  brandName?: string;
   /** T18: mã + tên tệp nội bộ không được lọt vào bài. Mặc định danh sách tạm `DEMO_SEGMENTS` (thay bằng tệp của workspace khi có C06). */
   segments?: readonly { id: string; name: string }[];
 }
@@ -397,7 +419,7 @@ export function verifyVariants(
       flags.push({ variant_ref: ref, code: "placeholder_missing", message: "Bản gửi riêng phải giữ nguyên biến [Tên khách]." });
     }
     // Chỉ đòi dòng nguồn khi nguồn có nơi đăng hoặc link (nội dung tự dán thì không có gì để ghi).
-    if (!isIdea && !slot.segment_id && hasCitableSource(ctx.source)) {
+    if (!isIdea && !slot.segment_id && hasCitableSource(ctx.source, ctx.brandName)) {
       const date = ctx.source.published_date ? formatDateVi(ctx.source.published_date) : "chưa rõ ngày";
       if (!/nguồn/i.test(v.text) || !v.text.includes(date)) {
         flags.push({ variant_ref: ref, code: "missing_source_date", message: `Bài công khai phải ghi nguồn và ngày (${date}).` });
@@ -472,5 +494,6 @@ export async function generateVariants(
     sourceText: input.sourceText,
     userBrief: input.userBrief,
     inputMode: input.inputMode,
+    brandName: input.brand.name,
   });
 }

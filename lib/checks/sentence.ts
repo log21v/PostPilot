@@ -355,8 +355,8 @@ export function combineMergedFlags(a: CheckFlag, b: CheckFlag, overrideEvidence?
     const mergedExplanation = aiExp
       ? aiExp.toLocaleLowerCase("vi").includes("uyển ngữ")
         ? aiExp
-        : `${aiExp.replace(/[.!?]+$/, "")}. Từ ngữ này dễ bị nền tảng hạn chế phân phối, nên viết lại bằng uyển ngữ.`
-      : "Từ ngữ này dễ bị nền tảng hạn chế phân phối hoặc gỡ bài, kể cả khi đúng ngữ cảnh. Nên viết lại bằng uyển ngữ phù hợp.";
+        : `${aiExp.replace(/[.!?]+$/, "")}. Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa.`
+      : "Bài có từ ngữ nhạy cảm, kể cả khi đúng ngữ cảnh. Nên thay bằng cách nói trang trọng hơn (uyển ngữ), giữ nguyên nghĩa.";
     const mergedSuggestion =
       tier1Pairs.length > 0
         ? `Viết uyển ngữ Tầng 1: ${tier1Pairs.join("; ")}.`

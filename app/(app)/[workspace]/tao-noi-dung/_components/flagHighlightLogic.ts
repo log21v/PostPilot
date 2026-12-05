@@ -49,6 +49,7 @@ const RULE_TITLES: Readonly<Record<string, string>> = {
   "IMG-MEDICAL-SHOCK": "Ảnh có kim tiêm, máu hoặc yếu tố y khoa",
   "IMG-FAKE-UI": "Ảnh có nút bấm hoặc giao diện giả",
   "IMG-PLATFORM-WATERMARK": "Ảnh có hình mờ nền tảng khác",
+  "IMG-UNCHECKED": "Chưa kiểm được nội dung ảnh",
 };
 
 /** Chuyển 1 mã luật kỹ thuật sang tiêu đề lời thường cho người dùng không rành công nghệ. */
