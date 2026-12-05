@@ -353,6 +353,36 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
             <Badge status={status(review.status)} />
           </header>
 
+          {/* Điểm cần người duyệt xem trước khi duyệt (tone vàng, không hiện mã kỹ thuật) */}
+          {review.openReviewChecks.length > 0 && (
+            <section
+              aria-label="Điểm cần xem trước khi duyệt"
+              className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-3 py-2.5"
+            >
+              <p className="text-body font-semibold text-state-waiting">
+                Có {review.openReviewChecks.length} điểm cần xem trước khi duyệt
+              </p>
+              <ul className="mt-2 flex flex-col gap-1.5 border-t border-state-waiting-border/60 pt-2">
+                {review.openReviewChecks.map((check) => (
+                  <li
+                    key={check.id}
+                    className="rounded-control border border-state-waiting-border/60 bg-surface px-2.5 py-2"
+                  >
+                    {check.channel && (
+                      <p className="text-caption font-semibold text-state-waiting">{label(check.channel)}</p>
+                    )}
+                    <p className="text-body text-foreground">{check.message}</p>
+                    {check.evidence && (
+                      <p className="mt-1 rounded bg-background px-2 py-1 text-caption text-muted-foreground">
+                        &ldquo;{check.evidence}&rdquo;
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           {/* Cảnh báo người viết đã bỏ qua: thu gọn thành 1 dòng nhỏ có mở rộng */}
           {review.dismissedCount > 0 && (
             <details
@@ -688,6 +718,12 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 </p>
               )}
             </div>
+
+            {showApprove && review.openReviewChecks.length > 0 && (
+              <p className="text-caption text-state-waiting">
+                Bấm Duyệt nghĩa là bạn đã xem các điểm này.
+              </p>
+            )}
 
             {message && (
               <p role="status" aria-live="polite" className="text-caption font-medium text-foreground">

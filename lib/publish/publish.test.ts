@@ -349,6 +349,35 @@ describe("publishApprovedItem — quyền và cổng chặn", () => {
     expect(scenario.updates).toEqual([]);
   });
 
+  it("claim bị từ chối vì unresolved checks (40001) thì báo đúng nguyên nhân cần duyệt lại", async () => {
+    setupApproved([makeVariant("facebook")]);
+    scenario.claim = () => ({ data: null, error: { code: "40001", message: "unresolved checks" } });
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toThrow(
+      "Bài còn điểm cần xem chưa được xác nhận. Hãy duyệt lại bài."
+    );
+
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(scenario.updates).toEqual([]);
+  });
+
+  it("Facebook đã đăng xong rồi IG bị unresolved checks (40001) thì trả thông báo riêng ở kênh IG", async () => {
+    setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    const claims: DbResult[] = [
+      { data: [{ claim: "claimed", record_id: "rec-fb", previous_post_id: null }], error: null },
+      { data: null, error: { code: "40001", message: "unresolved checks" } },
+    ];
+    scenario.claim = () => claims.shift() ?? { data: null, error: null };
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    const instagram = result.channels.find((c) => c.channel === "instagram");
+    expect(instagram?.status).toBe("failed");
+    expect(instagram?.message).toBe("Bài còn điểm cần xem chưa được xác nhận. Hãy duyệt lại bài.");
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+  });
+
   it("Facebook đã đăng xong rồi IG bị cổng chặn (40001) thì trả Đăng một phần", async () => {
     setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
     const claims: DbResult[] = [

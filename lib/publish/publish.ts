@@ -59,7 +59,12 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
     p_actor_id: actorId, p_key: keyFor(variant),
   });
   if (claimError) {
-    if (claimError.code === "40001" || claimError.code === "22023") throw new PublishGateError();
+    if (claimError.code === "40001" || claimError.code === "22023") {
+      if (typeof claimError.message === "string" && claimError.message.toLowerCase().includes("unresolved checks")) {
+        throw new PublishGateError("Bài còn điểm cần xem chưa được xác nhận. Hãy duyệt lại bài.");
+      }
+      throw new PublishGateError();
+    }
     throw new Error("Không giữ được lượt đăng. Vui lòng thử lại.");
   }
   const claim = (claims as { claim: string; record_id: string; previous_post_id: string | null }[] | null)?.[0];
