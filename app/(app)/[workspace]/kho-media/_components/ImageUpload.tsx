@@ -55,7 +55,7 @@ export function ImageUpload({ slug }: { slug: string }) {
     function handle(line: string) {
       if (!line.trim()) return;
       let event: {
-        step?: string; status: string; message?: string;
+        step?: string; status: string; message?: string; reason?: string;
         result?: { flags: CheckFlag[]; warning: string | null; padded: boolean };
       };
       try {
@@ -67,6 +67,15 @@ export function ImageUpload({ slug }: { slug: string }) {
         setSteps(previous => ({ ...previous, [event.step!]: true }));
       } else if (event.status === "error") {
         throw new Error(event.message ?? "Không xử lý được ảnh.");
+      } else if (event.status === "warning") {
+        // Ảnh đã lưu nhưng chưa kiểm được (AI bỏ qua/lỗi hoặc không ghi được cờ): không hiện như thành công.
+        completed = true;
+        if (event.result) {
+          setFlags(event.result.flags ?? []);
+          setWarning(null);
+        }
+        setSuccess(false);
+        setMessage(event.message ?? "Chưa kiểm được nội dung ảnh; cần người kiểm lại trước khi đăng.");
       } else if (event.status === "success" && event.result) {
         completed = true;
         setFlags(event.result.flags);
