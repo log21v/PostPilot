@@ -3,7 +3,7 @@ import Image from "next/image";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSignedMediaUrl } from "@/lib/media/signed";
-import { Card } from "@/components/ui";
+import { Card, Notice } from "@/components/ui";
 import { ImageUpload } from "./_components/ImageUpload";
 
 async function MediaBody({ params }: { params: Promise<{ workspace: string }> }) {
@@ -14,7 +14,15 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
     .select("id,mime_type,kind,created_at")
     .eq("workspace_id", member.workspace_id)
     .order("created_at", { ascending: false }).limit(30);
-  if (error) throw new Error("Không đọc được kho ảnh.");
+  if (error) {
+    return (
+      <Notice
+        tone="action"
+        title="Chưa tải được kho ảnh"
+        description="Bạn tải lại trang hoặc thử lại sau ít phút."
+      />
+    );
+  }
   const pictures = await Promise.all((assets ?? []).map(async asset => {
     try {
       const { signedUrl } = await getSignedMediaUrl(member.user_id, asset.id, 3600);
@@ -36,12 +44,14 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
             <div key={p.id} className="overflow-hidden rounded-control border border-border">
               <Image src={p.signedUrl} alt="Ảnh trong kho riêng" width={400} height={400}
                 unoptimized className="h-48 w-full object-cover" />
-              <p className="px-4 py-3 text-body text-muted-foreground">
-                {p.mime_type.replace("image/", "").toUpperCase()} · {p.kind === "edited" ? "Bản 4:5" : "Ảnh gốc"}
+              <p className="px-4 py-3 text-caption text-muted-foreground">
+                {p.kind === "edited" ? "Bản đã cắt cho Instagram" : "Ảnh gốc"}
               </p>
             </div>
           ))}
-          {pictures.every(p => p === null) && <p className="text-body text-muted-foreground">Chưa có ảnh nào.</p>}
+          {pictures.every(p => p === null) && (
+            <p className="col-span-full text-body text-muted-foreground">Chưa có ảnh nào.</p>
+          )}
         </div>
       </Card>
     </div>

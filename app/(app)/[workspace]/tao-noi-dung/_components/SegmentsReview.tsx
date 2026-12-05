@@ -203,7 +203,7 @@ export function SegmentsReview({
 
           <ul className="divide-y divide-border rounded-control border border-border bg-surface">
             {rows.map((row) => {
-              const name = names.get(row.segment_id) ?? row.segment_id;
+              const name = names.get(row.segment_id) ?? "Nhóm khách";
               const selectId = `${idPrefix}-segment-status-${row.segment_id}`;
               return (
                 <li key={row.segment_id} className="flex items-center justify-between gap-2 px-2.5 py-1.5">

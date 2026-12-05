@@ -14,7 +14,7 @@ import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/ti
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
-import { skipsSegmentStep } from "@/lib/pipeline/segments";
+import { DEMO_SEGMENTS, skipsSegmentStep } from "@/lib/pipeline/segments";
 import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
@@ -129,7 +129,10 @@ function buildTextSource(text: string, base?: Partial<SourceDraft>): SourceDraft
   };
 }
 
-function buildSegmentSummary(rows: readonly SegmentRow[]): { short: string; full: string } {
+function buildSegmentSummary(
+  rows: readonly SegmentRow[],
+  segmentNames: ReadonlyMap<string, string>,
+): { short: string; full: string } {
   const counts = new Map<SegmentStatus, number>();
   for (const row of rows) {
     counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
@@ -140,7 +143,9 @@ function buildSegmentSummary(rows: readonly SegmentRow[]): { short: string; full
     const n = counts.get(status);
     if (n) parts.push(`${n} ${STATUS_VIEW[status].label.toLowerCase()}`);
   }
-  const full = rows.map((r) => `${r.segment_id}: ${STATUS_VIEW[r.status].label}`).join(" · ");
+  const full = rows
+    .map((r) => `${segmentNames.get(r.segment_id) ?? "Nhóm khách"}: ${STATUS_VIEW[r.status].label}`)
+    .join(" · ");
   return { short: parts.join(", "), full };
 }
 
@@ -1260,7 +1265,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     !extractError &&
     !writeError &&
     (isPipelineBusy || !hasSummarySection || quickCheckState === "passed");
-  const segmentSummary = segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows) : null;
+  const segmentNames = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
+  const segmentSummary =
+    segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows, segmentNames) : null;
   const submittedEditedCount = submittedDrafts
     ? submittedDrafts.filter((d) => editedRefs.has(draftRefOf(d))).length
     : 0;

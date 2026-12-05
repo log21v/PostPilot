@@ -87,7 +87,7 @@ export function SensitiveFixModal({ flag, onCancel, onApply }: SensitiveFixModal
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-lg rounded-card border border-border bg-surface p-5 shadow-lg"
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-card border border-border bg-surface p-5 shadow-lg"
       >
         <h3 id={titleId} className="text-section font-semibold text-foreground">
           Chọn cách sửa từ ngữ nhạy cảm

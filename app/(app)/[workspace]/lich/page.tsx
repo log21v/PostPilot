@@ -19,9 +19,6 @@ async function ScheduleBody({
         <p className="mt-2 text-body text-muted-foreground">
           Hẹn giờ đăng bài và theo dõi lịch tháng của {data.workspaceName}.
         </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
       </header>
 
       <ScheduleView data={data} />
