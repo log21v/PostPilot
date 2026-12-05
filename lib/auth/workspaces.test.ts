@@ -37,3 +37,27 @@ it("khách chưa đăng nhập được chuyển về màn đăng nhập trướ
   await expect(requireWorkspace("ecomdy-demo")).rejects.toThrow("NEXT_REDIRECT");
   expect(eq).not.toHaveBeenCalled();
 });
+
+it("dùng luôn membership trả về cùng query workspaces và vẫn kiểm vai trò nghiêm ngặt", async () => {
+  order.mockResolvedValue({
+    data: [
+      {
+        slug: "ecomdy-demo",
+        name: "Ecomdy (demo)",
+        id: "e",
+        memberships: [
+          { id: "m1", user_id: "mai", workspace_id: "e", role: "editor", created_at: "" },
+        ],
+      },
+    ],
+    error: null,
+  });
+
+  const membership = await requireWorkspace("ecomdy-demo", ["editor", "admin"]);
+  expect(membership).toMatchObject({ id: "m1", user_id: "mai", workspace_id: "e", role: "editor" });
+  expect(requireMembership).not.toHaveBeenCalled();
+
+  await expect(requireWorkspace("ecomdy-demo", ["reviewer", "admin"])).rejects.toMatchObject({
+    status: 403,
+  });
+});

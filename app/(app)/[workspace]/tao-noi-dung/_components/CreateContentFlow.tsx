@@ -2,6 +2,7 @@
 // MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 import { Button, Field, Notice } from "@/components/ui";
 import { cleanSourceText } from "@/lib/sources/clean";
@@ -50,7 +51,7 @@ import {
   type ChannelKey,
   type ChannelSelection,
 } from "./channelListBoxLogic";
-import { DraftsReview, type AiEditRequestPayload } from "./DraftsReview";
+import type { AiEditRequestPayload } from "./DraftsReview";
 import {
   applyClientRechecks,
   applyDraftEdits,
@@ -84,7 +85,6 @@ import {
   type PipelineStageId,
 } from "./pipelineState";
 import { SegmentsReview, STATUS_VIEW, type ExpertNote, type SegmentRow } from "./SegmentsReview";
-import { SummaryDrawer } from "./SummaryDrawer";
 import { suggestMode, type SuggestedMode } from "./suggestMode";
 import { TopicChoice } from "./TopicChoice";
 import {
@@ -97,6 +97,27 @@ import {
 } from "./topicChoiceLogic";
 
 const CURRENT_EDITOR = "Bạn";
+
+const DraftsReview = dynamic(
+  () => import("./DraftsReview").then((m) => m.DraftsReview),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-card border border-border bg-surface p-5"
+      >
+        <p className="text-caption text-muted-foreground">Đang tải bản nháp…</p>
+      </div>
+    ),
+  }
+);
+
+const SummaryDrawer = dynamic(
+  () => import("./SummaryDrawer").then((m) => m.SummaryDrawer),
+  { ssr: false }
+);
 
 interface SourceDraft {
   title: string;
@@ -1627,7 +1648,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </div>
 
         {/* Drawer trượt từ cạnh phải chứa danh sách ý chính + nhóm khách gọn */}
-        {hasSummarySection && (
+        {hasSummarySection && showSummaryDrawer && (
           <SummaryDrawer
             open={showSummaryDrawer}
             onClose={() => setShowSummaryDrawer(false)}

@@ -131,3 +131,68 @@ export async function getSignedMediaUrl(
     expiresIn: ttlSeconds,
   };
 }
+
+/**
+ * Tạo URL ký tạm hàng loạt để đọc nhiều ảnh từ bucket riêng tư `media`.
+ * Kiểm Membership một lần, truy vấn `assets` một lần theo workspace, và gọi `createSignedUrls` một lần.
+ */
+export async function getSignedMediaUrls(
+  userId: string,
+  workspaceId: string,
+  assetIds: string[],
+  ttlSeconds = 3600
+): Promise<Map<string, string>> {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+    throw new MediaValidationError("Thời hạn URL ký phải lớn hơn 0 giây");
+  }
+
+  await requireMembership(userId, workspaceId);
+
+  const uniqueIds = [...new Set(assetIds.filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
+
+  const admin = createAdminClient();
+  const { data: assets, error: assetsError } = await admin
+    .from("assets")
+    .select("id, storage_path")
+    .in("id", uniqueIds)
+    .eq("workspace_id", workspaceId);
+
+  if (assetsError) {
+    throw new Error(`Không đọc được danh sách ảnh: ${assetsError.message}`);
+  }
+
+  const rows = (assets ?? []) as Array<{ id: string; storage_path: string }>;
+  if (rows.length === 0) {
+    return new Map();
+  }
+
+  const paths = rows.map((row) => row.storage_path);
+  const { data, error } = await admin.storage
+    .from(MEDIA_BUCKET)
+    .createSignedUrls(paths, ttlSeconds);
+
+  if (error || !data) {
+    throw new Error(`Không tạo được URL xem ảnh: ${error?.message ?? "lỗi không xác định"}`);
+  }
+
+  const pathToUrl = new Map<string, string>();
+  data.forEach((item, index) => {
+    if (!item.error && item.signedUrl) {
+      const key = item.path ?? paths[index];
+      if (key) pathToUrl.set(key, item.signedUrl);
+    }
+  });
+
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    const signedUrl = pathToUrl.get(row.storage_path);
+    if (signedUrl) {
+      result.set(row.id, signedUrl);
+    }
+  }
+
+  return result;
+}

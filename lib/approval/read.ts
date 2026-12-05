@@ -1,6 +1,6 @@
 import "server-only";
 import type { Membership } from "@/lib/types/db";
-import { getSignedMediaUrl } from "@/lib/media/signed";
+import { getSignedMediaUrls } from "@/lib/media/signed";
 import { createAdminClient } from "@/lib/supabase/server";
 import { canEdit } from "./status";
 
@@ -131,15 +131,11 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   );
 
   const assetIds = [...new Set(versions.data.flatMap((row) => row.asset_ids as string[]))];
-  const links = new Map<string, string>();
-  if (assetIds.length) {
-    const assets = await db.from("assets").select("id").eq("workspace_id", workspace_id).in("id", assetIds);
-    if (assets.error || assets.data.length !== assetIds.length) throw new Error("Không đọc được ảnh của bài.");
-    await Promise.all(
-      assets.data.map(async (asset) => {
-        links.set(asset.id, (await getSignedMediaUrl(user_id, asset.id)).signedUrl);
-      }),
-    );
+  const links = assetIds.length
+    ? await getSignedMediaUrls(user_id, workspace_id, assetIds)
+    : new Map<string, string>();
+  if (links.size !== assetIds.length) {
+    throw new Error("Không đọc được ảnh của bài.");
   }
 
   const names = new Map<string, string>();

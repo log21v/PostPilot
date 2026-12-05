@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { Badge, Button, Notice, PlatformIcon, type StatusTone } from "@/components/ui";
 import type { SelfResponsibilityKind } from "@/lib/checks/circumvention";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
@@ -32,14 +33,12 @@ import {
   startNextPendingJob,
   type AiFixQueueState,
 } from "./aiFixQueue";
-import { SensitiveFixModal, type SensitiveFixChoice } from "./SensitiveFixModal";
-import { SensitiveKeepConfirmModal } from "./SensitiveKeepConfirmModal";
+import type { SensitiveFixChoice } from "./SensitiveFixModal";
 import {
   applyLocalSensitiveFix,
   buildTier1AiFixInstruction,
   shouldShowSensitiveFixChoice,
 } from "./sensitiveFixLogic";
-import { DraftReport } from "./DraftReport";
 import {
   createVersionHistory,
   formatDraftForEditing,
@@ -88,6 +87,21 @@ import {
 } from "./useTextareaSelectionRect";
 import { WritingPenAnimation } from "./WritingPenAnimation";
 import { isImageFlag, isSocialImageChannel } from "./attachImageLogic";
+
+const SensitiveFixModal = dynamic(
+  () => import("./SensitiveFixModal").then((m) => m.SensitiveFixModal),
+  { ssr: false }
+);
+
+const SensitiveKeepConfirmModal = dynamic(
+  () => import("./SensitiveKeepConfirmModal").then((m) => m.SensitiveKeepConfirmModal),
+  { ssr: false }
+);
+
+const DraftReport = dynamic(
+  () => import("./DraftReport").then((m) => m.DraftReport),
+  { ssr: false }
+);
 
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
