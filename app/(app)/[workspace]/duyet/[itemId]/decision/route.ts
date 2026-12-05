@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
+import { IG_LIMITS } from "@/lib/checks/platform";
+import { countChars } from "@/lib/checks/text";
 import { createAdminClient } from "@/lib/supabase/server";
 
 type Context = RouteContext<"/[workspace]/duyet/[itemId]/decision">;
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
 const approve = z.object({ expectedHashes: z.record(z.uuid(), hash) });
-const footer = "Bài demo của đội Busi Buggers – GIC 2026, không phải kênh chính thức của Ecomdy.";
+const MAX_BODY_CHARS = 63_206;
 const edit = z.object({
   variantId: z.uuid(), expectedHash: hash, body: z.string().trim().min(1),
 });
@@ -39,7 +41,24 @@ async function decide(request: Request, context: Context, approving: boolean) {
     const parsed = edit.safeParse(payload);
     if (!parsed.success) return failure("Nội dung chỉnh sửa không hợp lệ.", 400);
     const { variantId, expectedHash, body } = parsed.data;
-    if (!body.endsWith("\n" + footer)) return failure("Hãy giữ nguyên dòng ghi chú demo ở cuối bài.", 400);
+    const { data: variant, error: variantError } = await db
+      .from("variants")
+      .select("channel")
+      .eq("id", variantId)
+      .eq("content_item_id", itemId)
+      .eq("workspace_id", member.workspace_id)
+      .maybeSingle();
+    if (variantError) return failure("Chưa lưu được thay đổi. Vui lòng thử lại.", 500);
+    if (!variant) return failure("Nội dung hoặc phiên bản gửi lên không hợp lệ.", 400);
+    const maxChars = variant.channel === "instagram" ? IG_LIMITS.captionChars : MAX_BODY_CHARS;
+    if (countChars(body) > maxChars) {
+      return failure(
+        variant.channel === "instagram"
+          ? `Caption Instagram tối đa ${IG_LIMITS.captionChars} ký tự.`
+          : `Nội dung quá dài (tối đa ${MAX_BODY_CHARS} ký tự).`,
+        400,
+      );
+    }
     result = await db.rpc("edit_variant_caption", { ...scope, p_variant_id: variantId, p_expected_hash: expectedHash, p_body: body });
   }
   if (!result.error) return Response.json({ ok: true });
