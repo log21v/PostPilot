@@ -290,7 +290,7 @@ export type AssessSegmentsActionResult =
  */
 /**
  * Hồ sơ doanh nghiệp (Long 06/12/2026): hồ sơ đã xác nhận của workspace (đọc theo workspace_id của Membership);
- * chưa có thì hồ sơ mẫu. Lỗi đọc DB (vd chưa chạy migration 0011) cũng rơi về hồ sơ mẫu.
+ * chưa có thì hồ sơ mẫu. Lỗi đọc DB (vd chưa chạy migration 0014) cũng rơi về hồ sơ mẫu.
  */
 async function brandFor(member: Membership, workspace: string): Promise<WorkspaceBrand | null> {
   try {

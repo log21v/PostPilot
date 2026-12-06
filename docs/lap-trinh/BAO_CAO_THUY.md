@@ -1068,7 +1068,7 @@ feat/mt-p3a-analyze-image
 - Gọi Gemini thật: **3 lần** (bước 1, 3, 4; bước 2 được bỏ qua), ước ~0,03 USD (bài ngắn, theo giá B09 hiện tại).
 
 ## Hồ sơ doanh nghiệp + humanizer tiếng Việt + bỏ emoji, bỏ từ cấm cứng — 06/12/2026 (giờ VN)
-- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: #74 · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0011** trên Supabase.
+- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: #74 · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0014** trên Supabase.
 - **Thay đổi chính:**
   1. **Cài đặt:** 2 tab "Giọng văn" và "Nhóm khách" (dữ liệu mẫu) thay bằng tab **"Hồ sơ doanh nghiệp"**:
      - **Phần A, doanh nghiệp nhập 1 lần:** tên thương hiệu; logo; ngành nghề (danh sách 15 ngành, có "Khác"); sản phẩm/dịch vụ chính; khu vực hoạt động; mục tiêu kinh doanh; giọng văn (chọn tính chất + cách xưng hô + mô tả); bài viết mẫu (link); hình ảnh tham chiếu (key visual).
@@ -1084,9 +1084,9 @@ feat/mt-p3a-analyze-image
      - Quy tắc trong prompt viết bài và AI sửa bài: giữ nguyên mọi dữ kiện, số, ngày; tránh "không chỉ… mà còn…", rào đón, câu khẩu hiệu, từ thổi phồng, mượn uy tín mơ hồ, câu kiểu chatbot, emoji, in đậm.
      - Kiểm bằng code: cờ `VOICE_AI_TONE` mức Thông tin. Không tốn thêm lần gọi AI.
 - **File:**
-  - mới: `supabase/migrations/0011_business_profile.sql`, `lib/pipeline/businessProfileSchema.ts`, `businessProfile.ts`, `businessProfileServer.ts`, `workspaceBrand.ts`, `humanizerVi.ts`, `cai-dat/actions.ts`, `cai-dat/_components/BusinessProfilePanel.tsx`, `profileFormLogic.ts`, `scripts/thu-ho-so-dn.ts`;
+  - mới: `supabase/migrations/0014_business_profile.sql`, `lib/pipeline/businessProfileSchema.ts`, `businessProfile.ts`, `businessProfileServer.ts`, `workspaceBrand.ts`, `humanizerVi.ts`, `cai-dat/actions.ts`, `cai-dat/_components/BusinessProfilePanel.tsx`, `profileFormLogic.ts`, `scripts/thu-ho-so-dn.ts`;
   - sửa: `lib/types/db.ts` (thêm trường tùy chọn của bảng `brand_profiles`), `brand.ts`, `generateVariants.ts`, `aiEditDraft.ts`, `draftChecks.ts`, `reviewDrafts.ts`, `tao-noi-dung/actions.ts`, `CreateContentFlow.tsx`, `SegmentsReview.tsx`, `DraftsReview.tsx`, `cai-dat/page.tsx`, `SettingsTabs.tsx`.
-- **Migration 0011:** thêm cột vào `brand_profiles`: `business_input`, `ai_profile` (jsonb), `profile_status` (none/draft/confirmed), `profile_model`, `generated_at`, `confirmed_at`, `confirmed_by`. Chạy lại nhiều lần được, không xóa cột hay dữ liệu cũ. **Thùy không chạy trên Supabase** (quyền chỉ đọc): cần Long chạy trên SQL Editor sau khi gộp.
+- **Migration 0014:** thêm cột vào `brand_profiles`: `business_input`, `ai_profile` (jsonb), `profile_status` (none/draft/confirmed), `profile_model`, `generated_at`, `confirmed_at`, `confirmed_by`. Chạy lại nhiều lần được, không xóa cột hay dữ liệu cũ. **Thùy không chạy trên Supabase** (quyền chỉ đọc): cần Long chạy trên SQL Editor sau khi gộp.
 - **Test:**
   - Thêm 5 file test: `businessProfile`, `humanizerVi`, `workspaceBrand`, `businessProfileServer`, `profileFormLogic`.
   - Sửa test cũ: hồ sơ thử có từ cấm cho các test luật từ cấm; test prompt không còn emoji; nâng giới hạn thời gian nhóm A5 lên 20 giây vì test đầu file hay quá 5 giây khi chạy song song.
@@ -1096,15 +1096,16 @@ feat/mt-p3a-analyze-image
   - Lần 2 đạt, 10,7 giây: người mua "Phụ huynh có con đang học THCS", người dùng "Học sinh THCS", bài nhắm phụ huynh; 2 nhóm khách (lớp 6–8, lớp 9); giọng ấm áp, không áp lực điểm số, không emoji; từ không dùng gồm "cam kết đỗ", "100%", "mất gốc", "con nhà người ta".
   - Gọi Gemini thật: **2 lần** (Hydrogen), ~0,026 USD.
 - **Chưa làm / cần Long:**
-  - (1) Chạy migration 0011.
+  - (1) Chạy migration 0014.
   - (2) Bài đã viết trước đây không đổi; workspace cần vào Cài đặt tạo và xác nhận hồ sơ.
   - (3) Chưa thử trên Vercel.
   - (4) Bảng `audience_segments` cũ không dùng nữa (nhóm khách nằm trong `ai_profile`).
 - **Gộp PR #60 vào nhánh này** (06/12): #60 và #74 cùng sửa `tao-noi-dung/actions.ts` và file báo cáo nên xung đột. Thùy đã gộp và giải xung đột, giữ cả hai phần. Sau #70 (nhiều ảnh), server chỉ đọc `image_flags` khi bài có **đúng 1 ảnh**; bài nhiều ảnh dùng cờ trình duyệt gửi như cũ (gồm cờ "chưa kiểm được"). Đọc nhiều ảnh ở server sẽ làm khi có dữ liệu cờ trong DB. Long gộp #60 trước rồi #74, hoặc chỉ gộp #74 (đã chứa #60).
-- **Kiểm giao diện trên máy (tài khoản Vy, 06/12):** tab "Hồ sơ doanh nghiệp" hiện đúng, 15 ngành, chọn ngành ẩn/hiện ô "Ngành nghề của bạn", bấm tạo khi thiếu thông tin thì hiện lời nhắc và không gọi AI. Đã sửa 2 lỗi giao diện: nút "Lưu thay đổi" giả của màn Cài đặt hiện ở tab Hồ sơ (đã ẩn); lời nhắc lỗi hiện ở đầu trang nên bị khuất (nay hiện ngay dưới nút vừa bấm). Chưa thử bấm tạo hồ sơ thật vì DB chưa chạy migration 0011.
+- **Kiểm giao diện trên máy (tài khoản Vy, 06/12):** tab "Hồ sơ doanh nghiệp" hiện đúng, 15 ngành, chọn ngành ẩn/hiện ô "Ngành nghề của bạn", bấm tạo khi thiếu thông tin thì hiện lời nhắc và không gọi AI. Đã sửa 2 lỗi giao diện: nút "Lưu thay đổi" giả của màn Cài đặt hiện ở tab Hồ sơ (đã ẩn); lời nhắc lỗi hiện ở đầu trang nên bị khuất (nay hiện ngay dưới nút vừa bấm). Chưa thử bấm tạo hồ sơ thật vì DB chưa chạy migration 0014.
 - **Gộp `main` mới (06/12, có kênh TikTok #73, #75):** xung đột ở `CHANNEL_RULES`; giữ luật Instagram không emoji, thêm luật TikTok của Long và áp luôn "không dùng emoji" cho TikTok.
 - **Chỉnh theo Thùy (06/12):**
   - Giọng văn còn **7 lựa chọn**, mỗi lựa chọn một hướng rõ ràng, có câu giải thích: Trang trọng, Gần gũi, Tươi sáng, Ấm áp, Chuyên gia, Hài hước, Sang trọng. Thêm ô **"Giọng văn khác (tự nhập)"**.
   - **Bỏ ảnh tham chiếu.** Thêm **Chân bài**: đoạn cố định (địa chỉ, hotline, website, tối đa 6 dòng) tự gắn vào cuối mọi bài Facebook, Instagram, TikTok (`lib/pipeline/postFooter.ts`). Lưu cả vào cột `footer_text` có sẵn. Khi kiểm bài, chân bài được gỡ ra trước, để số điện thoại và địa chỉ không bị gắn cờ. AI sửa cả bài cũng gỡ ra rồi gắn lại. AI viết bài được dặn không tự chép thông tin liên hệ.
   - Nút chọn logo làm lại bằng tiếng Việt ("Chọn ảnh logo" / "Đổi logo" / "Bỏ logo", có ảnh xem trước), thay cho "Choose File / No file chosen" của trình duyệt.
   - `npm run check` xanh (1045 test), `npm run build` xanh. Đã kiểm giao diện trên máy.
+- **Đổi số migration (06/12):** `main` đã có `0011_tiktok_channel`, `0012`, `0013` của Long, nên migration hồ sơ doanh nghiệp đổi thành **`0014_business_profile.sql`** (chạy sau 0013). Đã gộp `main` mới (#76, #77), không xung đột.

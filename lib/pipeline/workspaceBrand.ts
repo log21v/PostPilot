@@ -1,5 +1,5 @@
 // Người giữ: Thùy. Hồ sơ doanh nghiệp: đọc hồ sơ ĐÃ XÁC NHẬN của workspace cho pipeline viết bài.
-// Chưa có hồ sơ (hoặc DB chưa chạy migration 0011) → dùng hồ sơ mẫu như trước (DEMO_BRANDS), ghi rõ nguồn.
+// Chưa có hồ sơ (hoặc DB chưa chạy migration 0014) → dùng hồ sơ mẫu như trước (DEMO_BRANDS), ghi rõ nguồn.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { BrandProfileDraft } from "./brand";
 import { DEMO_BRANDS } from "./brand";

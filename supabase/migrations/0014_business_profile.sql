@@ -1,7 +1,7 @@
 -- Hồ sơ doanh nghiệp (Long đồng ý 06/12/2026; Thùy làm cả migration theo phân công mới).
 -- Doanh nghiệp nhập thông tin 1 lần (business_input), Hydrogen suy ra hồ sơ (ai_profile),
 -- người dùng xem/sửa rồi xác nhận. Pipeline viết bài chỉ đọc hồ sơ đã xác nhận.
--- Idempotent: chạy lại nhiều lần được trên SQL Editor. Chạy SAU 0010. Không xóa cột hay dữ liệu cũ.
+-- Idempotent: chạy lại nhiều lần được trên SQL Editor. Chạy SAU 0013 (0011–0013 là của kênh TikTok và hẹn giờ đăng). Không xóa cột hay dữ liệu cũ.
 BEGIN;
 
 ALTER TABLE public.brand_profiles ADD COLUMN IF NOT EXISTS business_input jsonb;

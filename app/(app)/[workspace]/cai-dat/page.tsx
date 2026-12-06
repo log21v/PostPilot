@@ -16,7 +16,7 @@ async function SettingsBody({
   const data = getSettings(workspace);
   const member = await requireWorkspace(workspace);
 
-  // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0011) → hồ sơ rỗng.
+  // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0014) → hồ sơ rỗng.
   // Link xem logo (ký tạm).
   let stored: StoredBusinessProfile = {
     input: null,
