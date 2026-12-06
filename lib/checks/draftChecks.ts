@@ -9,9 +9,11 @@ import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
 import { checkSocialLayout } from "./layout";
+import { checkFooterLinks } from "./linkCaption";
 import { checkConversationalOpening } from "./opening";
 import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "./platform";
 import { checkChannelPolicies } from "./policyChecks";
+import { checkShoutingStyle } from "./shoutingStyle";
 import { findTerms, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
 
@@ -29,6 +31,8 @@ export interface DraftToCheck {
    * Nếu không truyền sẽ dùng `text`.
    */
   publishText?: string;
+  /** Giấy 2.20 T1: chân bài còn nguyên ở cuối bài (đã gỡ khỏi `text`), để kiểm link trong chân bài. */
+  postFooter?: string;
 }
 
 export interface DraftCheckContext {
@@ -115,6 +119,9 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
 
   // Luật chính sách đa kênh (chung, Facebook/Instagram, Email; tin nhắn chỉ chạy luật chung).
   flags.push(...checkChannelPolicies(draft));
+  // Giấy 2.20 T1, T3: link trong chân bài (Nên xem lại); câu viết HOA, dãy "!!!" (Thông tin).
+  flags.push(...checkFooterLinks(draft.channel, draft.postFooter));
+  flags.push(...checkShoutingStyle(draft.channel, draft.text));
 
   const unknown = findUnknownNumbers(text, ctx.allowedNumbers);
   if (unknown.length) {

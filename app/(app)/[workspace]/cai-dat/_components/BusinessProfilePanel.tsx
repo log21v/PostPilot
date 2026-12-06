@@ -11,6 +11,7 @@ import {
   type BusinessInput,
 } from "@/lib/pipeline/businessProfileSchema";
 import { confirmBusinessProfileAction, generateBusinessProfileAction } from "../actions";
+import { findFooterLinks } from "@/lib/checks/linkCaption";
 import {
   emptyBusinessInput,
   linesToList,
@@ -408,6 +409,14 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
               onChange: (e) => patch({ postFooter: e.target.value }),
             }}
           />
+          {/* Giấy 2.20 T1: chân bài có link thì nhắc ngay khi nhập (bài vẫn đăng được). */}
+          {findFooterLinks(input.postFooter).length > 0 && (
+            <p role="status" className="text-caption text-state-waiting">
+              Chân bài đang có đường dẫn ({findFooterLinks(input.postFooter).join(", ")}). Bài Facebook có link ra ngoài
+              thường được hiển thị cho ít người hơn, còn Instagram và TikTok không bấm được link trong bài. Nên bỏ link khỏi
+              chân bài và đăng link ở bình luận đầu tiên.
+            </p>
+          )}
         </div>
       </Card>
 

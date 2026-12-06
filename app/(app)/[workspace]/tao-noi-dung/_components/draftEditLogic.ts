@@ -1,13 +1,15 @@
 // Logic thuần cho chỉnh sửa caption từng bản nháp và chạy lại các kiểm tra xác định phía client (không gọi Gemini).
 import { checkContent } from "@/lib/checks/content";
 import { checkSocialLayout } from "@/lib/checks/layout";
+import { checkFooterLinks } from "@/lib/checks/linkCaption";
 import { checkConversationalOpening } from "@/lib/checks/opening";
 import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "@/lib/checks/platform";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
+import { checkShoutingStyle } from "@/lib/checks/shoutingStyle";
 import { groupFlagsBySentence, locateFlagSentence } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
-import { channelHasPostFooter, stripPostFooter } from "@/lib/pipeline/postFooter";
+import { channelHasPostFooter, hasPostFooter, normalizePostFooter, stripPostFooter } from "@/lib/pipeline/postFooter";
 import { locateFlags } from "./flagHighlightLogic";
 
 /** Bản chỉnh sửa tay theo ref bản nháp (ví dụ "facebook:public", "email:S1"). */
@@ -30,6 +32,10 @@ const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "CNT-07",
   "CNT-08",
   "CNT-GIBBERISH",
+  // Giấy 2.20 T1, T3: kiểm lại ngay khi sửa tay.
+  "FOOTER_LINK",
+  "SOCIAL_SHOUTING_CAPS",
+  "SOCIAL_EXCLAIM_RUN",
 ]);
 
 const HASHTAG_ONLY_LINE_RE = /^(?:#[\p{L}\p{N}_]+(?:\s+|$))+$/u;
@@ -191,6 +197,10 @@ export function recheckEditedDraftClient(
       ? checkChannelHashtags(draft.channel, captionWithTags)
       : []),
     ...checkContent(bodyCombined).map((f) => ({ ...f, detected_by: "code" as const })),
+    ...checkShoutingStyle(draft.channel, bodyText),
+    ...(channelHasPostFooter(draft.channel) && hasPostFooter(draft.text, postFooter)
+      ? checkFooterLinks(draft.channel, normalizePostFooter(postFooter))
+      : []),
   ];
 
   const preserved = (baseReview?.flags ?? []).filter((f) => {
