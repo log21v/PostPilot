@@ -1121,3 +1121,28 @@ feat/mt-p3a-analyze-image
   - **Chạy lại sau khi sửa:** AI sửa Instagram không còn dòng nguồn, không còn cờ hotline, chân bài giữ nguyên; Instagram "Đạt".
   - Gọi Gemini thật: khoảng 13 lần (1 Hydrogen tạo hồ sơ; 2 lượt viết bài, mỗi lượt 4 bước; 2 lần AI sửa và kiểm lại), ước ~0,14 USD. Không bấm Gửi duyệt; DB chỉ có bản nháp.
   - Test +4. `npm run check` xanh (1071 test), `npm run build` xanh.
+
+## Tab Kết quả (C16) — lấy số liệu Facebook + Instagram, bố cục theo trang Thông tin chi tiết của Meta — 06/12/2026 (giờ VN)
+
+**Làm gì:** thay trang Số liệu dùng số demo bằng tab Kết quả đọc số thật. Bố cục tham khảo trang Thông tin chi tiết của Meta Business Suite (chỉ đọc, không bấm gì): lọc kênh + khoảng ngày (7/28/90), thẻ tổng, biểu đồ theo ngày, danh sách bài mới đăng. Dùng thành phần giao diện của PostPilot, không lấy logo hay màu của Meta. Bỏ các phần không liên quan (kế hoạch tuần, quảng cáo, nhắn tin, chuyển đổi).
+
+**Dò Graph API v27.0 trên 10 bài Ecomdy (chỉ GET, `scripts/thu-so-lieu.ts`):**
+- FB bài ảnh/chữ (`{page}_{post}`): `reactions`, `comments`, `shares` đọc được. `/insights` trả 200 nhưng `data` rỗng.
+- FB video/Reel (id số đơn, là node Video): `likes`, `comments` đọc được. `/video_insights` trả **403 "read_insights permission missing"**.
+- IG: `like_count`, `comments_count`, `permalink` đọc được. `/insights` trả **lỗi #10 "Application does not have permission"**.
+- Kết luận: token hiện tại **thiếu `read_insights` (FB) và quyền insights IG** — khác với GIC_03 mục 2.1 (ghi là có 8 quyền). Chưa lấy được lượt xem / tiếp cận / lượt lưu. Cần Long tạo lại token có 2 quyền này; code đã sẵn đọc khi có quyền (thử nhiều tên metric vì Meta đổi tên qua các phiên bản).
+- TikTok: mình mới xin `video.publish`, chưa có quyền đọc số → trang ghi "Chưa có số liệu TikTok".
+
+**Code:**
+- `lib/metrics/graphMetrics.ts`: đọc số 1 bài. Token trong header `Authorization`, không trên URL. Số Meta không trả để `null` (khác 0). Lỗi trả mã lý do (token / not_found / rate_limit / network / invalid), không chứa token hay phản hồi thô. Link bài gốc chỉ nhận https facebook.com / instagram.com.
+- `lib/metrics/refreshMetrics.ts`: lấy số cho mọi bài FB/IG thành công của workspace, tối đa 3 lệnh song song, lưu 1 bản ghi `metric_snapshots` mỗi bài. Hai lần cập nhật cách nhau ≥ 60 giây. Token hết hạn → báo kênh cần kết nối lại.
+- `lib/metrics/summary.ts`: tổng hợp thuần (lọc kênh/ngày theo giờ VN, bản mới nhất mỗi bài, tổng theo kênh, chuỗi theo ngày). `lib/metrics/loadResults.ts`: đọc DB cho trang.
+- `app/(app)/[workspace]/so-lieu/`: `page.tsx`, `actions.ts` (`refreshMetricsAction`, kiểm Membership theo slug), `RefreshMetricsButton`, `DailyBars`.
+- A10 của C16: luôn ghi "Số liệu cập nhật lúc …"; dưới 5 bài ghi "chưa đủ để so sánh hay kết luận"; không dùng chữ "hiệu quả".
+- **Migration `0015_metric_snapshots_nullable.sql`** (Thùy viết, Thùy đã chạy 06/12): cột số cho phép NULL, bỏ mặc định 0, thêm `views`, `permalink`, chỉ mục `(workspace_id, publish_record_id, captured_at desc)`. Chưa chạy thì trang vẫn mở, báo "Chưa lưu được số liệu mới".
+
+**Thử localhost (tài khoản Ecomdy, 06/12 19:29):** bấm Cập nhật → "Đã cập nhật số liệu cho 8 bài" (4 FB + 4 IG), DB có 8 bản ghi đúng (lượt xem null, chia sẻ IG/Reel null, link bài gốc có). Số tương tác đều 0, khớp Meta Business Suite. Bấm lần 2 ngay → "Chờ khoảng 1 phút", không gọi Meta. Lọc Instagram 7 ngày → 4 bài + câu "chưa đủ để so sánh". Thông báo "Chưa đọc được lượt xem" hiện đúng. Không gọi Gemini (0 lượt, $0).
+
+**Kiểm:** `npm run check` xanh (1092 test, thêm 21 test `lib/metrics`), `npm run build` xanh.
+
+**Còn lại:** Long tạo lại token Meta có `read_insights` + `instagram_manage_insights` rồi kết nối lại kênh; sau đó chạy `scripts/thu-so-lieu.ts` để chốt tên metric lượt xem thật.
