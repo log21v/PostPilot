@@ -1193,3 +1193,5 @@ feat/mt-p3a-analyze-image
 - Hạnh (Admin): đủ 5 mục; Hồ sơ DN có ô hashtag, chữ ký email, thẻ Mass media; tab Người trong nhóm hiện đúng 2 thành viên; hạ Admin cuối → "Thương hiệu cần ít nhất 1 quản trị viên."; thêm email không có tài khoản → báo đúng; tạo thương hiệu test **"Bánh Mì Gió Biển"** (`banh-mi-gio-bien`, hư cấu, Hạnh là Admin) → chuyển sang Cài đặt của thương hiệu mới, hiện đúng tên.
 
 **Kiểm:** `npm run check` xanh (1197 test, thêm test cho từng mục: `members.test.ts`, bổ sung `layout`, `policyChecks`, `crossPlatformVideo`, `businessProfile`, `postFooter`, sửa test cũ theo quyền mới), `npm run build` xanh.
+
+**Sau khi rebase lên main có #84, #85 (07/12 khoảng 03:40):** xung đột chỉ ở danh sách vai trò; giữ thao tác mới "xóa bài đã đăng" của #84 và áp chỉ Admin (route `delete`, `bulk`, `lib/approval/bulk.ts`, `lib/approval/status.ts`, `lib/publish/deletePublished.ts`). Menu đổi tên "Quản lý nội dung" của #84 giữ nguyên. `npm run check` xanh (**1226 test**), `npm run build` xanh.
