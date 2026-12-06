@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatTikTokAccountLabel,
   isLongTikTokCaption,
+  resolveTikTokVideoOrientation,
   TikTokPostPreview,
 } from "./TikTokPostPreview";
 
@@ -25,19 +26,34 @@ describe("TikTokPostPreview", () => {
     expect(isLongTikTokCaption("a".repeat(101))).toBe(true);
   });
 
-  it("bản máy tính dựng đúng bố cục TikTok web tối giản, video có controls, caption chỉ hiện 1 lần và không bịa số liệu", () => {
+  it("resolveTikTokVideoOrientation phân biệt video ngang 16:9 và dọc 9:16", () => {
+    expect(resolveTikTokVideoOrientation(1920, 1080)).toBe("landscape");
+    expect(resolveTikTokVideoOrientation(1280, 720)).toBe("landscape");
+    expect(resolveTikTokVideoOrientation(1080, 1920)).toBe("portrait");
+    expect(resolveTikTokVideoOrientation(1080, 1080)).toBe("portrait");
+    expect(resolveTikTokVideoOrientation(null, null)).toBe("portrait");
+  });
+
+  it("bản máy tính video ngang (16:9) dùng khung ngang aspect-video rộng, gọn <=560px, caption trong video chỉ 1 lần và Riêng tư ở ngoài", () => {
     const caption = "Ưu đãi cuối tuần cho nhà quảng cáo TikTok #ecomdy\nDòng 2\nDòng 3 chi tiết thêm";
     const html = renderToStaticMarkup(
       createElement(TikTokPostPreview, {
         accountName: "Ecomdy Demo",
         caption,
-        videoUrl: "https://example.test/video.mp4",
+        videoUrl: "https://example.test/video-16x9.mp4",
+        videoWidth: 1920,
+        videoHeight: 1080,
         privacyLevel: "SELF_ONLY",
         device: "desktop",
       }),
     );
 
     expect(html).toContain('data-tiktok-preview="desktop"');
+    expect(html).toContain('data-video-orientation="landscape"');
+    expect(html).toContain('data-tiktok-video-frame="landscape"');
+    expect(html).toContain("aspect-video");
+    expect(html).toContain("max-h-[560px]");
+    expect(html).toContain("bg-gradient-to-t");
     expect(html).toContain("Tìm kiếm");
     expect(html).toContain("Đề xuất");
     expect(html).toContain("Follow");
@@ -49,6 +65,26 @@ describe("TikTokPostPreview", () => {
     expect(html.match(/Ưu đãi cuối tuần cho nhà quảng cáo TikTok/g)?.length).toBe(1);
     // Không bịa số liệu tương tác (1.2K, 100K, ...)
     expect(html).not.toMatch(/\b\d+(\.\d+)?[KM]\b/);
+  });
+
+  it("bản máy tính video dọc (9:16) dựng khung dọc căn giữa aspect-[9/16]", () => {
+    const html = renderToStaticMarkup(
+      createElement(TikTokPostPreview, {
+        accountName: "Ecomdy Demo",
+        caption: "Video dọc giới thiệu studio",
+        videoUrl: "https://example.test/video-9x16.mp4",
+        videoWidth: 1080,
+        videoHeight: 1920,
+        privacyLevel: "SELF_ONLY",
+        device: "desktop",
+      }),
+    );
+
+    expect(html).toContain('data-tiktok-preview="desktop"');
+    expect(html).toContain('data-video-orientation="portrait"');
+    expect(html).toContain('data-tiktok-video-frame="portrait"');
+    expect(html).toContain("aspect-[9/16]");
+    expect(html.match(/Video dọc giới thiệu studio/g)?.length).toBe(1);
   });
 
   it("bản điện thoại chỉ hiện caption 1 lần, có controls phát/dừng và ẩn nhãn Riêng tư khi công khai", () => {

@@ -39,6 +39,8 @@ export class TikTokRejectionError extends Error {
     readonly status: number,
     message: string,
     readonly apiErrorCode?: string,
+    readonly apiErrorMessage?: string,
+    readonly logId?: string,
   ) {
     super(message);
     this.name = "TikTokRejectionError";
@@ -155,35 +157,132 @@ function assertUploadUrl(raw: string): string {
   return value;
 }
 
-function rejectionMessage(action: string, status: number, apiCode?: string): string {
+const MAX_TIKTOK_ERROR_MSG_LEN = 160;
+
+/** Loại bỏ chuỗi giống token/bí mật và ký tự nhiễu khỏi error.message ngắn của TikTok trước khi hiện/log. */
+export function sanitizeTikTokErrorMessage(raw?: string | null): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  let cleaned = raw
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\b(access_token|refresh_token|client_secret)\s*[:=]\s*[^\s,;]+/gi, "$1=[redacted]")
+    .replace(/\b(act|rft)\.[A-Za-z0-9._-]{12,}/gi, "[redacted]")
+    .replace(/[A-Za-z0-9_-]{48,}/g, "[redacted]")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  if (cleaned.length > MAX_TIKTOK_ERROR_MSG_LEN) {
+    cleaned = `${cleaned.slice(0, MAX_TIKTOK_ERROR_MSG_LEN - 1).trimEnd()}…`;
+  }
+  return cleaned;
+}
+
+export function formatTikTokErrorDetail(info: {
+  apiCode?: string;
+  apiMessage?: string;
+  logId?: string;
+  status?: number;
+}): string {
+  const code = info.apiCode?.trim() || (info.status ? `http_${info.status}` : "unknown");
+  const parts = [`Mã lỗi TikTok: ${code}`];
+  const shortMessage = sanitizeTikTokErrorMessage(info.apiMessage);
+  if (shortMessage && shortMessage.toLowerCase() !== code.toLowerCase()) {
+    parts.push(shortMessage);
+  }
+  const cleanLogId = info.logId?.trim();
+  if (cleanLogId) {
+    parts.push(`log_id ${cleanLogId}`);
+  }
+  return parts.join(" · ");
+}
+
+export function classifyTikTokRejection(
+  action: string,
+  status: number,
+  apiCode?: string,
+  apiMessage?: string,
+  logId?: string,
+): string {
   const normalizedCode = apiCode?.trim().toLowerCase() ?? "";
-  if (normalizedCode === "scope_not_authorized") {
-    return "Tài khoản TikTok thiếu quyền đăng video (video.publish). Hãy bấm Kết nối TikTok và cấp đủ quyền.";
-  }
-  if (normalizedCode === "unaudited_client_can_only_post_to_private_accounts") {
-    return "App TikTok đang ở chế độ Sandbox (chưa duyệt công khai) nên chỉ đăng được ở chế độ riêng tư (chỉ mình tôi).";
-  }
+  const normalizedMessage = (apiMessage ?? "").trim().toLowerCase();
+  const detail = formatTikTokErrorDetail({ apiCode, apiMessage, logId, status });
+
+  let guidance: string;
   if (
+    normalizedCode === "scope_not_authorized" ||
+    normalizedCode === "scope_permission_missed" ||
+    (normalizedMessage.includes("video.publish") && normalizedMessage.includes("scope"))
+  ) {
+    guidance =
+      "Tài khoản TikTok thiếu quyền đăng video (video.publish). Hãy vào TikTok Developers → mục Products bật Content Posting API và Direct Post, mục Scopes bật video.publish, rồi bấm Kết nối TikTok để cấp quyền lại.";
+  } else if (normalizedCode === "unaudited_client_can_only_post_to_private_accounts") {
+    guidance =
+      "App TikTok chưa được duyệt công khai (Sandbox) nên tài khoản TikTok phải để chế độ riêng tư (Private account) và chỉ đăng được ở chế độ Riêng tư (SELF_ONLY). Hãy chuyển tài khoản TikTok sang chế độ riêng tư rồi thử lại.";
+  } else if (
+    normalizedCode === "access_token_invalid" ||
+    normalizedCode === "access_token_expired" ||
+    normalizedCode === "token_expired" ||
+    normalizedCode === "invalid_token" ||
+    status === 401
+  ) {
+    guidance =
+      "Phiên kết nối TikTok đã hết hạn hoặc không hợp lệ. Hãy bấm Kết nối TikTok để kết nối lại.";
+  } else if (normalizedCode === "reached_active_user_cap") {
+    guidance =
+      "App TikTok đã đạt giới hạn số người dùng hoạt động (chế độ Sandbox/chưa duyệt). Vui lòng thử lại sau hoặc kiểm tra giới hạn trên TikTok Developers.";
+  } else if (
+    normalizedCode === "spam_risk_too_many_posts" ||
+    normalizedCode === "spam_risk_too_many_pending_share" ||
+    normalizedCode === "spam_risk_user_banned_from_posting" ||
+    normalizedCode === "rate_limit_exceeded" ||
+    status === 429
+  ) {
+    guidance =
+      "Tài khoản hoặc app TikTok đã đạt giới hạn tần suất đăng bài. Hãy đợi vài phút rồi thử lại.";
+  } else if (normalizedCode === "url_ownership_unverified") {
+    guidance =
+      "Đường dẫn/tên miền nguồn video chưa được xác minh quyền sở hữu trên TikTok Developers. Hãy dùng chế độ tải tệp trực tiếp (FILE_UPLOAD) hoặc xác minh tên miền trong TikTok Developers.";
+  } else if (
+    normalizedCode === "invalid_param" ||
+    normalizedCode === "invalid_params" ||
+    normalizedCode === "invalid_file_upload" ||
+    normalizedCode === "file_format_check_failed" ||
+    normalizedCode === "video_duration_check_failed" ||
+    normalizedCode === "duration_check_failed" ||
+    normalizedCode === "video_resolution_check_failed" ||
+    normalizedCode === "frame_rate_check_failed" ||
+    normalizedCode === "picture_size_check_failed" ||
+    normalizedCode.includes("video_format") ||
+    normalizedCode.includes("file_format")
+  ) {
+    guidance =
+      "Tham số hoặc định dạng video chưa đạt yêu cầu của TikTok (MP4/MOV, dung lượng, thời lượng hoặc độ phân giải). Hãy kiểm tra lại video và chú thích rồi thử lại.";
+  } else if (
     normalizedCode === "access_denied" ||
     normalizedCode === "user_has_no_permission" ||
     normalizedCode.includes("sandbox") ||
-    normalizedCode.includes("target_user")
+    normalizedCode.includes("target_user") ||
+    status === 403
   ) {
-    return "Tài khoản TikTok chưa có quyền đăng với app này (có thể app đang ở chế độ Sandbox và tài khoản chưa nằm trong Target Users). Hãy kiểm tra cấu hình app hoặc bấm Kết nối TikTok bằng tài khoản Target User.";
+    guidance =
+      "TikTok từ chối quyền truy cập (app Sandbox có thể chưa bật Direct Post, tài khoản chưa thuộc Target Users, hoặc thiếu quyền video.publish). Hãy kiểm tra cấu hình trên TikTok Developers rồi bấm Kết nối TikTok lại.";
+  } else if (status >= 500) {
+    guidance = `TikTok đang gặp lỗi máy chủ khi ${action}. Vui lòng thử lại sau.`;
+  } else {
+    guidance = `TikTok từ chối yêu cầu khi ${action}. Kiểm tra lại video, chú thích và quyền tài khoản.`;
   }
-  if (status === 401 || normalizedCode === "access_token_invalid") {
-    return "Kết nối TikTok đã hết hạn hoặc thiếu quyền. Hãy bấm Kết nối TikTok để kết nối lại.";
-  }
-  if (status === 403) {
-    return "TikTok từ chối quyền truy cập (kết nối thiếu quyền hoặc tài khoản chưa thuộc Target Users của app Sandbox). Hãy bấm Kết nối TikTok để kết nối lại.";
-  }
-  if (status === 429 || normalizedCode === "rate_limit_exceeded") {
-    return `TikTok đang giới hạn số lần gọi khi ${action}. Đợi vài phút rồi thử lại.`;
-  }
-  if (status >= 500) {
-    return `TikTok đang gặp lỗi máy chủ khi ${action}. Vui lòng thử lại sau.`;
-  }
-  return `TikTok từ chối yêu cầu khi ${action}. Kiểm tra lại video, chú thích và quyền tài khoản.`;
+
+  return `${guidance} (${detail})`;
+}
+
+function rejectionMessage(
+  action: string,
+  status: number,
+  apiCode?: string,
+  apiMessage?: string,
+  logId?: string,
+): string {
+  return classifyTikTokRejection(action, status, apiCode, apiMessage, logId);
 }
 
 function countUnicodeChars(text: string): number {
@@ -242,20 +341,41 @@ async function postTikTokJson(
     typeof obj.error === "object" && obj.error !== null
       ? (obj.error as Record<string, unknown>)
       : null;
-  const apiCode = typeof errObj?.code === "string" ? errObj.code.trim() : undefined;
-  const logId = typeof errObj?.log_id === "string" ? errObj.log_id.trim() : undefined;
+  const apiCode =
+    typeof errObj?.code === "string"
+      ? errObj.code.trim()
+      : typeof obj.error === "string"
+        ? obj.error.trim()
+        : undefined;
+  const rawApiMessage =
+    typeof errObj?.message === "string"
+      ? errObj.message
+      : typeof obj.error_description === "string"
+        ? obj.error_description
+        : undefined;
+  const apiMessage = sanitizeTikTokErrorMessage(rawApiMessage);
+  const logId =
+    typeof errObj?.log_id === "string"
+      ? errObj.log_id.trim()
+      : typeof obj.log_id === "string"
+        ? obj.log_id.trim()
+        : undefined;
 
   if (!response.ok || (apiCode && apiCode !== "ok")) {
+    const statusCode = response.status || 400;
     console.warn("[tiktok][api] request_rejected", {
       action,
-      status: response.status || 400,
+      status: statusCode,
       apiCode: apiCode ?? null,
+      apiMessage: apiMessage ?? null,
       logId: logId ?? null,
     });
     throw new TikTokRejectionError(
-      response.status || 400,
-      rejectionMessage(action, response.status || 400, apiCode),
+      statusCode,
+      rejectionMessage(action, statusCode, apiCode, apiMessage, logId),
       apiCode,
+      apiMessage,
+      logId,
     );
   }
 
@@ -492,7 +612,7 @@ export async function pollTikTokPublishStatus(
     if (result.status === "FAILED") {
       throw new TikTokRejectionError(
         400,
-        "TikTok báo không đăng được video. Kiểm tra lại định dạng video, thời lượng hoặc quyền tài khoản.",
+        classifyTikTokRejection("xử lý video TikTok", 400, result.failReason),
         result.failReason,
       );
     }

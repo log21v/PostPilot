@@ -107,6 +107,7 @@ export interface ChannelConnection {
   token_expires_at: string | null;
   refresh_token_encrypted?: string | null;
   refresh_token_expires_at?: string | null;
+  granted_scope?: string | null;
   status: string;
   created_at: string;
   updated_at: string;

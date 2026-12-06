@@ -8,6 +8,8 @@ import {
   buildTikTokAuthorizeUrl,
   ensureValidTikTokAccessToken,
   exchangeTikTokCode,
+  hasTikTokPublishScope,
+  parseTikTokScopes,
   refreshTikTokToken,
   resolveTikTokRedirectUri,
   signTikTokOAuthState,
@@ -24,14 +26,16 @@ describe("tiktokOAuth", () => {
     expect(resolveTikTokRedirectUri("https://example.com/")).toBe("https://example.com/api/tiktok/callback");
   });
 
-  it("buildTikTokAuthorizeUrl tạo đúng tham số OAuth Login Kit v2", () => {
-    const url = new URL(
-      buildTikTokAuthorizeUrl({
-        clientKey: "ck_123",
-        redirectUri: "https://post-pilot-azure-ten.vercel.app/api/tiktok/callback",
-        state: "signed.state",
-      }),
-    );
+  it("buildTikTokAuthorizeUrl tạo đúng tham số OAuth Login Kit v2 và giữ nguyên dấu phẩy trong scope", () => {
+    const rawUrl = buildTikTokAuthorizeUrl({
+      clientKey: "ck_123",
+      redirectUri: "https://post-pilot-azure-ten.vercel.app/api/tiktok/callback",
+      state: "signed.state",
+    });
+    expect(rawUrl).toContain("scope=user.info.basic,video.publish");
+    expect(rawUrl).not.toContain("scope=user.info.basic%2Cvideo.publish");
+
+    const url = new URL(rawUrl);
     expect(url.origin + url.pathname).toBe("https://www.tiktok.com/v2/auth/authorize/");
     expect(url.searchParams.get("client_key")).toBe("ck_123");
     expect(url.searchParams.get("scope")).toBe(TIKTOK_SCOPES);
@@ -40,6 +44,20 @@ describe("tiktokOAuth", () => {
       "https://post-pilot-azure-ten.vercel.app/api/tiktok/callback",
     );
     expect(url.searchParams.get("state")).toBe("signed.state");
+  });
+
+  it("parseTikTokScopes và hasTikTokPublishScope tách đúng danh sách quyền TikTok cấp", () => {
+    expect(parseTikTokScopes("user.info.basic,video.publish")).toEqual([
+      "user.info.basic",
+      "video.publish",
+    ]);
+    expect(parseTikTokScopes("user.info.basic video.publish")).toEqual([
+      "user.info.basic",
+      "video.publish",
+    ]);
+    expect(hasTikTokPublishScope("user.info.basic,video.publish")).toBe(true);
+    expect(hasTikTokPublishScope("user.info.basic")).toBe(false);
+    expect(hasTikTokPublishScope(null)).toBe(false);
   });
 
   it("signTikTokOAuthState và verifyTikTokOAuthState xác thực đúng, chặn sửa đổi và hết hạn", () => {
@@ -160,6 +178,7 @@ describe("tiktokOAuth", () => {
           open_id: "open_123",
           expires_in: 86400,
           refresh_expires_in: 31536000,
+          scope: "user.info.basic,video.publish",
         }),
         { status: 200 },
       ),
@@ -187,6 +206,9 @@ describe("tiktokOAuth", () => {
     expect(result.refreshed).toBe(true);
     expect(result.accessToken).toBe("act_refreshed");
     expect(updatedPayload).not.toBeNull();
+    expect((updatedPayload as unknown as Record<string, unknown>).granted_scope).toBe(
+      "user.info.basic,video.publish",
+    );
     expect(decryptToken(String((updatedPayload as unknown as Record<string, unknown>).token_encrypted), TEST_KEY_B64)).toBe(
       "act_refreshed",
     );
