@@ -50,6 +50,7 @@ export interface ChannelResult {
 
 export interface PublishItemOptions {
   tiktokPrivacyLevel?: string;
+  scheduleJobId?: string;
 }
 
 export class PublishGateError extends Error {
@@ -69,13 +70,13 @@ class PublishPreflightError extends Error {
   }
 }
 
-type VariantRow = {
+export type PublishVariantRow = {
   id: string; workspace_id: string; content_item_id: string;
   channel: Channel; status: string; content_hash: string; body: string;
   asset_ids: string[]; hashtags: string[];
 };
 
-function keyFor(variant: VariantRow): string {
+function keyFor(variant: PublishVariantRow): string {
   return createHash("sha256").update(
     `${variant.id}:${variant.content_hash}:${variant.channel}`, "utf8"
   ).digest("hex");
@@ -85,17 +86,23 @@ function fail(message: string, channel: Channel, overridable?: false): ChannelRe
   return { channel, status: "failed", message, ...(overridable === false ? { overridable } : {}) };
 }
 
-async function runChannel(
-  variant: VariantRow,
+export async function runChannel(
+  variant: PublishVariantRow,
   actorId: string,
   options: PublishItemOptions = {},
 ): Promise<ChannelResult> {
   const db = createAdminClient();
   const channel = variant.channel;
-  const { data: claims, error: claimError } = await db.rpc("claim_publish", {
-    p_workspace_id: variant.workspace_id, p_variant_id: variant.id,
-    p_actor_id: actorId, p_key: keyFor(variant),
-  });
+  const claimParams: Record<string, unknown> = {
+    p_workspace_id: variant.workspace_id,
+    p_variant_id: variant.id,
+    p_actor_id: actorId,
+    p_key: keyFor(variant),
+  };
+  if (options.scheduleJobId) {
+    claimParams.p_schedule_job_id = options.scheduleJobId;
+  }
+  const { data: claims, error: claimError } = await db.rpc("claim_publish", claimParams);
   if (claimError) {
     if (claimError.code === "40001" || claimError.code === "22023") {
       if (typeof claimError.message === "string" && claimError.message.toLowerCase().includes("unresolved checks")) {
@@ -413,6 +420,8 @@ async function runChannel(
         reason: error instanceof PublishPreflightError ? error.reason : undefined,
         status: error instanceof TikTokRejectionError ? error.status : undefined,
         apiCode: error instanceof TikTokRejectionError ? error.apiErrorCode ?? null : undefined,
+        apiMessage: error instanceof TikTokRejectionError ? error.apiErrorMessage ?? null : undefined,
+        logId: error instanceof TikTokRejectionError ? error.logId ?? null : undefined,
         externalCallStarted,
       });
     }
@@ -457,15 +466,15 @@ export async function publishApprovedItem(
   const db = createAdminClient();
   const { data: item, error: itemError } = await db.from("content_items")
     .select("id,status").eq("id", itemId).eq("workspace_id", workspaceId).maybeSingle();
-  if (itemError || !item || item.status !== "approved") throw new PublishGateError();
+  if (itemError || !item || (item.status !== "approved" && item.status !== "scheduled")) throw new PublishGateError();
   const { data: rows, error: variantError } = await db.from("variants")
     .select("id,workspace_id,content_item_id,channel,status,content_hash,body,asset_ids,hashtags")
     .eq("workspace_id", workspaceId).eq("content_item_id", itemId)
     .in("channel", ["facebook", "instagram", "tiktok"]);
   if (variantError || !rows || !rows.length) throw new PublishGateError();
-  const variants = rows as VariantRow[];
+  const variants = rows as PublishVariantRow[];
   // Validate the entire group before posting either channel.
-  if (variants.some(v => v.status !== "approved" ||
+  if (variants.some(v => (v.status !== "approved" && v.status !== "scheduled") ||
     v.content_hash !== contentHash(v.body, v.asset_ids, v.hashtags)) ||
     new Set(variants.map(v => v.channel)).size !== variants.length) throw new PublishGateError();
   for (const variant of variants) {
@@ -474,6 +483,20 @@ export async function publishApprovedItem(
       .eq("variant_id", variant.id).eq("action", "approve")
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error || event?.content_hash_snapshot !== variant.content_hash) throw new PublishGateError();
+  }
+  const wasScheduled = item.status === "scheduled";
+  if (wasScheduled) {
+    await db
+      .from("schedule_jobs")
+      .update({
+        status: "cancelled",
+        locked_at: null,
+        next_retry_at: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("workspace_id", workspaceId)
+      .eq("content_item_id", itemId)
+      .eq("status", "pending");
   }
   const channels: ChannelResult[] = [];
   for (const variant of variants) {
@@ -488,5 +511,31 @@ export async function publishApprovedItem(
     }
   }
   const successes = channels.filter(result => result.status === "success").length;
-  return { status: successes === channels.length ? "success" : successes ? "partial" : "failed", channels };
+  const overall = successes === channels.length ? "success" : successes ? "partial" : "failed";
+  if (wasScheduled) {
+    const nowIso = new Date().toISOString();
+    for (let i = 0; i < variants.length; i += 1) {
+      const outcome = channels[i];
+      if (!outcome) continue;
+      const nextVariantStatus =
+        outcome.status === "success" ? "published" : outcome.status === "busy" ? "publishing" : "error";
+      await db
+        .from("variants")
+        .update({ status: nextVariantStatus, updated_at: nowIso })
+        .eq("id", variants[i].id)
+        .eq("workspace_id", workspaceId);
+    }
+    const nextItemStatus =
+      overall === "success"
+        ? "published"
+        : channels.some((c) => c.status === "busy")
+          ? "publishing"
+          : "error";
+    await db
+      .from("content_items")
+      .update({ status: nextItemStatus, updated_at: nowIso })
+      .eq("id", itemId)
+      .eq("workspace_id", workspaceId);
+  }
+  return { status: overall, channels };
 }

@@ -239,6 +239,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     sandboxOnly: boolean;
     canConnect: boolean;
     needsReconnect: boolean;
+    missingPublishScope: boolean;
+    grantedScopes: string[];
   }>({
     loaded: false,
     connected: false,
@@ -246,6 +248,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     sandboxOnly: true,
     canConnect: false,
     needsReconnect: false,
+    missingPublishScope: false,
+    grantedScopes: [],
   });
   const [channelAutoNotice, setChannelAutoNotice] = useState<string | null>(null);
   const [tiktokNotice] = useState<string | null>(() => {
@@ -509,6 +513,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             sandboxOnly?: boolean;
             canConnect?: boolean;
             needsReconnect?: boolean;
+            missingPublishScope?: boolean;
+            grantedScopes?: string[];
           } | null,
         ) => {
           if (cancelled || !payload) return;
@@ -519,6 +525,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             sandboxOnly: payload.sandboxOnly !== false,
             canConnect: Boolean(payload.canConnect),
             needsReconnect: Boolean(payload.needsReconnect),
+            missingPublishScope: Boolean(payload.missingPublishScope),
+            grantedScopes: Array.isArray(payload.grantedScopes) ? payload.grantedScopes : [],
           });
         },
       )
@@ -1881,7 +1889,24 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 )}
                 {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
                   <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
-                    {tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
+                    {tiktokStatus.connected && tiktokStatus.missingPublishScope ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="font-medium text-state-action">
+                          Kết nối TikTok chưa có quyền đăng video
+                          {!tiktokStatus.canConnect
+                            ? " Hãy nhờ quản trị hoặc người duyệt kết nối lại."
+                            : ""}
+                        </p>
+                        {tiktokStatus.canConnect && (
+                          <a
+                            href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
+                            className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            Kết nối lại
+                          </a>
+                        )}
+                      </div>
+                    ) : tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
                       <div className="flex flex-col gap-1">
                         <p className="font-semibold text-state-ok">
                           ✓ Đã kết nối TikTok: {tiktokStatus.accountName ?? "Tài khoản TikTok"}
@@ -2179,7 +2204,24 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           )}
           {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
             <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
-              {tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
+              {tiktokStatus.connected && tiktokStatus.missingPublishScope ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-state-action">
+                    Kết nối TikTok chưa có quyền đăng video
+                    {!tiktokStatus.canConnect
+                      ? " Hãy nhờ quản trị hoặc người duyệt kết nối lại."
+                      : ""}
+                  </p>
+                  {tiktokStatus.canConnect && (
+                    <a
+                      href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
+                      className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Kết nối lại
+                    </a>
+                  )}
+                </div>
+              ) : tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
                 <div className="flex flex-col gap-1">
                   <p className="font-semibold text-state-ok">
                     ✓ Đã kết nối TikTok: {tiktokStatus.accountName ?? "Tài khoản TikTok"}

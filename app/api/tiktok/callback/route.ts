@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import {
   exchangeTikTokCode,
   fetchTikTokDisplayName,
+  parseTikTokScopes,
   resolveTikTokRedirectUri,
   TIKTOK_STATE_COOKIE,
   verifyTikTokOAuthState,
@@ -86,7 +87,8 @@ export async function GET(request: NextRequest) {
       .limit(1)
       .maybeSingle();
 
-    const rowData = {
+    const grantedScope = parseTikTokScopes(tokens.scope).join(",");
+    const baseRowData = {
       open_id: tokens.openId,
       account_name: displayName,
       token_encrypted: encryptToken(tokens.accessToken),
@@ -96,25 +98,35 @@ export async function GET(request: NextRequest) {
       status: "active",
       updated_at: nowIso,
     };
+    const rowDataWithScope = {
+      ...baseRowData,
+      granted_scope: grantedScope,
+    };
 
-    if (existing?.id) {
-      const { error } = await db
-        .from("channel_connections")
-        .update(rowData)
-        .eq("id", existing.id)
-        .eq("workspace_id", verifiedState.workspaceId);
-      if (error) {
-        return buildRedirectWithStatus(origin, verifiedState.returnTo, "error", "save_failed");
+    const saveConnection = async (payload: Record<string, unknown>) => {
+      if (existing?.id) {
+        return await db
+          .from("channel_connections")
+          .update(payload)
+          .eq("id", existing.id)
+          .eq("workspace_id", verifiedState.workspaceId);
       }
-    } else {
-      const { error } = await db.from("channel_connections").insert({
+      return await db.from("channel_connections").insert({
         workspace_id: verifiedState.workspaceId,
         channel: "tiktok",
-        ...rowData,
+        ...payload,
       });
-      if (error) {
-        return buildRedirectWithStatus(origin, verifiedState.returnTo, "error", "save_failed");
-      }
+    };
+
+    let { error } = await saveConnection(rowDataWithScope);
+    if (error && (error.code === "42703" || error.message?.includes("granted_scope"))) {
+      console.warn("[tiktok][oauth] granted_scope_column_missing", {
+        workspaceId: verifiedState.workspaceId,
+      });
+      ({ error } = await saveConnection(baseRowData));
+    }
+    if (error) {
+      return buildRedirectWithStatus(origin, verifiedState.returnTo, "error", "save_failed");
     }
 
     return buildRedirectWithStatus(origin, verifiedState.returnTo, "connected");

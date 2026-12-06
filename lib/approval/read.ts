@@ -1,6 +1,7 @@
 import "server-only";
 import type { Membership } from "@/lib/types/db";
 import { getSignedMediaUrls } from "@/lib/media/signed";
+import { getItemScheduleSummary } from "@/lib/scheduler/schedule";
 import { createAdminClient } from "@/lib/supabase/server";
 import { canEdit } from "./status";
 
@@ -104,7 +105,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   if (versions.error || history.error) throw new Error("Không tải được phiên bản hoặc lịch sử duyệt.");
 
   const variantIds = versions.data.map((row) => String(row.id));
-  const [publications, checksRes] = await Promise.all([
+  const [publications, checksRes, scheduleSummary] = await Promise.all([
     variantIds.length
       ? db
           .from("publish_records")
@@ -120,6 +121,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
           .in("variant_id", variantIds)
           .order("created_at", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
+    getItemScheduleSummary(workspace_id, item.id).catch(() => null),
   ]);
   if (publications.error) throw new Error("Không tải được kết quả đăng.");
   if (checksRes.error) throw new Error("Không tải được cảnh báo kiểm tra.");
@@ -135,6 +137,8 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     id: string;
     kind: string | null;
     mime_type: string | null;
+    width: number | null;
+    height: number | null;
     duration_seconds: number | null;
     thumbnail_asset_id: string | null;
   };
@@ -143,7 +147,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   if (assetIds.length > 0) {
     const { data: assetMetaRows } = await db
       .from("assets")
-      .select("id,kind,mime_type,duration_seconds,thumbnail_asset_id")
+      .select("id,kind,mime_type,width,height,duration_seconds,thumbnail_asset_id")
       .eq("workspace_id", workspace_id)
       .in("id", assetIds);
     for (const r of (assetMetaRows ?? []) as AssetMetaRow[]) {
@@ -241,6 +245,8 @@ export async function readReview(membership: Membership, requestedItemId?: strin
               url: videoUrl,
               posterUrl,
               mimeType: videoMeta?.mime_type ?? "video/mp4",
+              width: videoMeta?.width ?? null,
+              height: videoMeta?.height ?? null,
               durationSeconds: videoMeta?.duration_seconds ?? null,
             }
           : null,
@@ -249,6 +255,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     dismissedCount: dismissedChecks.length,
     dismissedChecks,
     openReviewChecks,
+    schedule: scheduleSummary,
     publishResults: publications.data.map((row) => ({
       channel: String(row.channel),
       status: String(row.status),

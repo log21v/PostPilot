@@ -21,6 +21,12 @@ import { PreviewViewportFrame, type PreviewDevice } from "@/components/preview/P
 import { Badge, Button, PlatformIcon, type SystemStatus } from "@/components/ui";
 import type { Review } from "@/lib/approval/read";
 import { isSelfResponsibilityReason } from "@/lib/checks/circumvention";
+import {
+  formatVnDateTime,
+  getDefaultScheduleInput,
+  getMinScheduleInput,
+  validateScheduleTime,
+} from "@/lib/scheduler/time";
 
 const FacebookPostPreview = dynamic(
   () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
@@ -106,6 +112,10 @@ export function outcomeMessage(result: ChannelOutcome): string {
       : "Chưa chắc bài đã lên Facebook/Instagram chưa. Hãy kiểm trên trang trước khi đăng lại.";
   }
   const lower = raw.toLowerCase();
+  // Với lỗi TikTok đã có mã lỗi gốc từ server ("Mã lỗi TikTok: ...") thì giữ nguyên để người duyệt/quản trị chẩn đoán được.
+  if (isTikTok && raw.includes("Mã lỗi TikTok:")) {
+    return raw;
+  }
   // Nếu server đã trả câu tiếng Việt thân thiện (không chứa mã kỹ thuật) thì giữ nguyên để không làm mất chi tiết lỗi theo từng kênh.
   if (VIETNAMESE_CHAR_PATTERN.test(raw) && !TECHNICAL_ERROR_PATTERN.test(raw)) {
     return raw;
@@ -145,7 +155,7 @@ export function needsTikTokReconnect(result: ChannelOutcome): boolean {
   if (result.channel !== "tiktok" || result.status !== "failed") return false;
   const raw = (result.message ?? result.error ?? "").toLowerCase();
   if (!raw) return false;
-  return /kết nối|chưa kết nối|hết hạn|thiếu quyền|target user|sandbox|token|oauth|unauthorized|forbidden|scope_not_authorized|access_token_invalid/i.test(
+  return /kết nối|chưa kết nối|hết hạn|thiếu quyền|target user|direct post|video\.publish|scope_not_authorized|access_token_invalid|access_token_expired|token_expired|invalid_token|user_has_no_permission|access_denied/i.test(
     raw,
   );
 }
@@ -222,12 +232,20 @@ interface Props {
 export function ApprovalView({ workspace, workspaceName = "", review, canApprove }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [pendingAction, setPendingAction] = useState<"approve" | "save" | "publish" | null>(null);
+  const [pendingAction, setPendingAction] = useState<
+    "approve" | "save" | "publish" | "schedule" | "cancel_schedule" | null
+  >(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [message, setMessage] = useState("");
   const [publishStatus, setPublishStatus] = useState("");
   const [publishChannelsResult, setPublishChannelsResult] = useState<ChannelOutcome[] | null>(null);
   const [publishError, setPublishError] = useState("");
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduleInput, setScheduleInput] = useState<string>(
+    () => review.schedule?.vnInputValue || getDefaultScheduleInput(),
+  );
+  const [scheduleError, setScheduleError] = useState("");
+  const [confirmPublishScheduled, setConfirmPublishScheduled] = useState(false);
   const [activeVariantId, setActiveVariantId] = useState(review.variants[0]?.id ?? "");
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
   const [editingContent, setEditingContent] = useState(false);
@@ -236,6 +254,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     loaded: boolean;
     connected: boolean;
     needsReconnect: boolean;
+    missingPublishScope: boolean;
+    grantedScopes: string[];
     accountName: string | null;
     privacyOptions: string[];
     sandboxOnly: boolean;
@@ -243,11 +263,16 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     loaded: false,
     connected: false,
     needsReconnect: false,
+    missingPublishScope: false,
+    grantedScopes: [],
     accountName: null,
     privacyOptions: ["SELF_ONLY"],
     sandboxOnly: true,
   });
-  const [tiktokPrivacyLevel, setTiktokPrivacyLevel] = useState<string>("SELF_ONLY");
+  const scheduledTikTokPrivacy = review.schedule?.tiktokPrivacyLevel ?? null;
+  const [tiktokPrivacyLevel, setTiktokPrivacyLevel] = useState<string>(
+    scheduledTikTokPrivacy || "SELF_ONLY",
+  );
 
   const hasTikTokVariant = review.variants.some((variant) => variant.channel === "tiktok");
 
@@ -263,6 +288,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           payload: {
             connected?: boolean;
             needsReconnect?: boolean;
+            missingPublishScope?: boolean;
+            grantedScopes?: string[];
             accountName?: string | null;
             privacyOptions?: string[];
             defaultPrivacyLevel?: string;
@@ -278,11 +305,15 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
             loaded: true,
             connected: Boolean(payload.connected),
             needsReconnect: Boolean(payload.needsReconnect),
+            missingPublishScope: Boolean(payload.missingPublishScope),
+            grantedScopes: Array.isArray(payload.grantedScopes) ? payload.grantedScopes : [],
             accountName: payload.accountName ?? null,
             privacyOptions: options,
             sandboxOnly: payload.sandboxOnly !== false,
           });
-          setTiktokPrivacyLevel(payload.defaultPrivacyLevel || "SELF_ONLY");
+          setTiktokPrivacyLevel(
+            scheduledTikTokPrivacy || payload.defaultPrivacyLevel || "SELF_ONLY",
+          );
         },
       )
       .catch(() => {
@@ -293,7 +324,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     return () => {
       cancelled = true;
     };
-  }, [hasTikTokVariant, workspace]);
+  }, [hasTikTokVariant, workspace, scheduledTikTokPrivacy]);
 
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
@@ -321,10 +352,19 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     ? review.items.filter((item) => item.title.toLocaleLowerCase("vi").includes(normalizedQuery))
     : review.items;
 
-  // Khi chưa bấm Đăng ngay trong phiên này, hiện kết quả đã lưu từ lần đăng trước.
+  // Khi chưa bấm Đăng ngay trong phiên này, hiện kết quả đã lưu từ lần đăng trước (kể cả khi cron chạy).
   const storedResults = latestStoredResults(review.publishResults);
   const channelResults: ChannelOutcome[] =
     publishChannelsResult ?? storedResults.map((result) => ({ ...result, message: result.error }));
+  const scheduleFailureMessage =
+    !publishError &&
+    channelResults.length === 0 &&
+    review.schedule &&
+    (review.schedule.status === "failed" || review.schedule.status === "needs_review") &&
+    review.schedule.lastError
+      ? review.schedule.lastError
+      : "";
+  const effectivePublishError = publishError || scheduleFailureMessage;
   const overallStatus =
     publishStatus ||
     (channelResults.length
@@ -333,7 +373,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
         : channelResults.some((result) => result.status === "success")
           ? "partial"
           : "failed"
-      : publishError
+      : effectivePublishError
         ? "failed"
         : "");
   const overallBadge: { tone: "ok" | "waiting" | "action"; icon: string; label: string } | null =
@@ -345,7 +385,91 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           ? { tone: "action", icon: "!", label: "Chưa đăng được" }
           : null;
 
+  const activeSchedule =
+    review.status === "scheduled" &&
+    review.schedule &&
+    (review.schedule.status === "pending" || review.schedule.status === "running")
+      ? review.schedule
+      : null;
+
+  const schedulePreviewValidation = scheduleOpen ? validateScheduleTime(scheduleInput) : null;
+
+  function openScheduleDialog() {
+    setScheduleError("");
+    setConfirmPublishScheduled(false);
+    setScheduleInput(activeSchedule?.vnInputValue || getDefaultScheduleInput());
+    setScheduleOpen(true);
+  }
+
+  async function saveSchedule() {
+    const check = validateScheduleTime(scheduleInput);
+    if (!check.ok) {
+      setScheduleError(check.message);
+      return;
+    }
+    setScheduleError("");
+    setMessage("");
+    setPendingAction("schedule");
+    try {
+      const response = await fetch(`/${encodeURIComponent(workspace)}/duyet/${review.id}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scheduledAt: scheduleInput,
+          ...(hasTikTokVariant ? { tiktokPrivacyLevel } : {}),
+        }),
+        credentials: "same-origin",
+      });
+      const result = (await response.json().catch(() => null)) as {
+        scheduledAtLabel?: string;
+        message?: string;
+      } | null;
+      if (!response.ok) {
+        setScheduleError(result?.message ?? "Chưa lưu được giờ hẹn đăng. Bạn thử lại sau.");
+        return;
+      }
+      setScheduleOpen(false);
+      setMessage(
+        result?.scheduledAtLabel
+          ? `Đã hẹn đăng lúc ${result.scheduledAtLabel} (giờ Việt Nam).`
+          : "Đã lưu lịch hẹn đăng bài.",
+      );
+      router.refresh();
+    } catch {
+      setScheduleError("Không kết nối được. Hãy thử lại sau ít phút.");
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
+  async function cancelSchedule() {
+    setMessage("");
+    setScheduleError("");
+    setConfirmPublishScheduled(false);
+    setPendingAction("cancel_schedule");
+    try {
+      const response = await fetch(`/${encodeURIComponent(workspace)}/duyet/${review.id}/schedule`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const result = (await response.json().catch(() => null)) as { message?: string } | null;
+      if (!response.ok) {
+        setMessage(result?.message ?? "Chưa hủy được lịch hẹn. Bạn thử lại sau.");
+        return;
+      }
+      setScheduleOpen(false);
+      setMessage("Đã hủy lịch hẹn đăng. Bài đã quay về trạng thái Đã duyệt.");
+      router.refresh();
+    } catch {
+      setMessage("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
+    } finally {
+      setPendingAction(null);
+    }
+  }
+
   async function publishNow() {
+    setConfirmPublishScheduled(false);
+    setScheduleOpen(false);
     setPendingAction("publish");
     setMessage("");
     setPublishStatus("");
@@ -369,7 +493,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
       }
       setPublishStatus(result?.status ?? "");
       setPublishChannelsResult(Array.isArray(result?.channels) ? result.channels : []);
-      if (result?.status === "success") router.refresh();
+      router.refresh();
     } catch {
       setPublishError("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
     } finally {
@@ -412,11 +536,18 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
   }
 
   const showApprove = canApprove && review.variants.some((variant) => variant.status === "pending_review");
-  // Chỉ đăng khi bài đã duyệt và có ít nhất một phiên bản Facebook/Instagram đã duyệt (server kiểm lại).
+  const hasPublishableVariant = review.variants.some(
+    (variant) =>
+      (variant.status === "approved" || variant.status === "scheduled") &&
+      publishChannels.includes(variant.channel),
+  );
+  // Chỉ đăng khi bài đã duyệt (hoặc đã hẹn giờ) và có ít nhất một phiên bản FB/IG/TikTok (server kiểm lại).
   const showPublish =
     canApprove &&
-    review.status === "approved" &&
-    review.variants.some((variant) => variant.status === "approved" && publishChannels.includes(variant.channel));
+    (review.status === "approved" || review.status === "scheduled") &&
+    hasPublishableVariant;
+  const showScheduleAction =
+    canApprove && review.status === "approved" && hasPublishableVariant;
 
   const canEditCurrent = Boolean(
     current && review.canEdit && ["approved", "pending_review"].includes(current.status),
@@ -515,7 +646,12 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 · {review.author}
               </span>
               <div className="shrink-0">
-                <Badge status={status(review.status)} />
+                <Badge
+                  status={status(review.status)}
+                  context={
+                    activeSchedule ? { scheduledAtLabel: activeSchedule.scheduledAtLabel } : undefined
+                  }
+                />
               </div>
             </div>
 
@@ -776,6 +912,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                   videoUrl={current.video?.url ?? null}
                   videoPosterUrl={current.video?.posterUrl ?? null}
+                  videoWidth={current.video?.width ?? null}
+                  videoHeight={current.video?.height ?? null}
                   privacyLevel={tiktokPrivacyLevel}
                   device={previewDevice}
                 />
@@ -860,7 +998,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           )}
 
           {/* Kết quả đăng bài (nếu có) */}
-          {(channelResults.length > 0 || publishError) && (
+          {(channelResults.length > 0 || effectivePublishError) && (
             <section
               aria-label="Kết quả đăng bài"
               aria-live="polite"
@@ -935,13 +1073,13 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                     </li>
                   );
                 })}
-                {publishError && (
+                {effectivePublishError && (
                   <li className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1.5 text-caption text-state-action">
                     <details open>
                       <summary className="cursor-pointer rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         ! Chưa đăng được, bấm để xem cách sửa
                       </summary>
-                      <p className="mt-1 text-foreground">{publishError}</p>
+                      <p className="mt-1 text-foreground">{effectivePublishError}</p>
                     </details>
                   </li>
                 )}
@@ -973,13 +1111,153 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
         {/* Thanh thao tác dính đáy khung phải */}
         <div className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-surface px-3 py-2 sm:px-4">
+          {activeSchedule && (
+            <div
+              role="status"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-state-ok-bg px-3 py-2 text-caption text-state-ok"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">
+                  {activeSchedule.status === "running"
+                    ? `⏳ Đang tự động đăng (lịch ${activeSchedule.scheduledAtLabel} · giờ Việt Nam)`
+                    : `✓ Đã hẹn đăng lúc ${activeSchedule.scheduledAtLabel} (giờ Việt Nam)`}
+                </span>
+                <Link
+                  href={`/${encodeURIComponent(workspace)}/lich`}
+                  className="font-semibold underline underline-offset-2 hover:opacity-80"
+                >
+                  Xem lịch đăng
+                </Link>
+              </div>
+              {canApprove && activeSchedule.canCancelOrReschedule && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pending || pendingAction !== null}
+                    onClick={openScheduleDialog}
+                    className="inline-flex min-h-[2.25rem] cursor-pointer items-center rounded-control border border-input bg-surface px-3 py-1 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                  >
+                    Đổi giờ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pending || pendingAction !== null}
+                    onClick={() => startTransition(cancelSchedule)}
+                    className="inline-flex min-h-[2.25rem] cursor-pointer items-center rounded-control border border-state-action-border bg-surface px-3 py-1 text-caption font-semibold text-state-action transition-colors hover:bg-state-action-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                  >
+                    {pendingAction === "cancel_schedule" ? "Đang hủy…" : "Hủy hẹn"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {scheduleOpen && (
+            <div
+              role="dialog"
+              aria-label="Chọn giờ đăng bài"
+              className="mb-2 rounded-card border border-primary/50 bg-background p-3 shadow-sm"
+            >
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <label
+                    htmlFor="inline-schedule-datetime"
+                    className="text-caption font-semibold text-foreground"
+                  >
+                    {activeSchedule ? "Chọn giờ đăng mới (giờ Việt Nam)" : "Chọn ngày giờ đăng (giờ Việt Nam)"}
+                  </label>
+                  <input
+                    id="inline-schedule-datetime"
+                    type="datetime-local"
+                    value={scheduleInput}
+                    min={getMinScheduleInput()}
+                    onChange={(event) => {
+                      setScheduleInput(event.target.value);
+                      setScheduleError("");
+                    }}
+                    className="min-h-touch w-full max-w-xs rounded-control border border-input bg-surface px-3 py-2 text-body text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  />
+                  {scheduleError ? (
+                    <p role="alert" className="text-caption font-medium text-state-action">
+                      {scheduleError}
+                    </p>
+                  ) : schedulePreviewValidation?.ok ? (
+                    <p className="text-caption font-medium text-state-ok">
+                      Sẽ đăng lúc {schedulePreviewValidation.vnLabel} (giờ Việt Nam)
+                    </p>
+                  ) : (
+                    <p className="text-caption text-state-waiting">
+                      {schedulePreviewValidation?.message ||
+                        `Chọn thời điểm sau hiện tại ít nhất 2 phút (${formatVnDateTime(new Date())}).`}
+                    </p>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    disabled={pending || pendingAction !== null}
+                    onClick={() => {
+                      setScheduleOpen(false);
+                      setScheduleError("");
+                    }}
+                  >
+                    Đóng
+                  </Button>
+                  <Button
+                    variant="primary"
+                    type="button"
+                    disabled={pending || pendingAction !== null || !schedulePreviewValidation?.ok}
+                    onClick={() => startTransition(saveSchedule)}
+                  >
+                    {pendingAction === "schedule"
+                      ? "Đang lưu…"
+                      : activeSchedule
+                        ? "Lưu giờ mới"
+                        : "Xác nhận hẹn giờ"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {confirmPublishScheduled && activeSchedule && (
+            <div
+              role="alertdialog"
+              aria-label="Xác nhận hủy lịch và đăng ngay"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-control border border-state-waiting-border bg-state-waiting-bg px-3 py-2 text-caption text-state-waiting"
+            >
+              <p className="font-medium">
+                Bài đang hẹn đăng lúc {activeSchedule.scheduledAtLabel} (giờ Việt Nam). Bạn muốn hủy lịch này và đăng ngay bây giờ?
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pending || pendingAction !== null}
+                  onClick={() => setConfirmPublishScheduled(false)}
+                  className="inline-flex min-h-[2.25rem] cursor-pointer items-center rounded-control border border-input bg-surface px-3 py-1 font-semibold text-foreground hover:border-primary"
+                >
+                  Giữ lịch hẹn
+                </button>
+                <button
+                  type="button"
+                  disabled={pending || pendingAction !== null}
+                  onClick={() => startTransition(publishNow)}
+                  className="inline-flex min-h-[2.25rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1 font-semibold text-primary-foreground hover:bg-primary-hover"
+                >
+                  Hủy lịch & Đăng ngay
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {showApprove && (
                 <Button
                   variant="primary"
                   type="button"
-                  disabled={pending}
+                  disabled={pending || pendingAction !== null}
                   onClick={() =>
                     submit("POST", {
                       expectedHashes: Object.fromEntries(review.variants.map((variant) => [variant.id, variant.hash])),
@@ -992,10 +1270,16 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
               {showPublish && (
                 <Button
-                  variant={showApprove ? "secondary" : "primary"}
+                  variant={showApprove || Boolean(activeSchedule) ? "secondary" : "primary"}
                   type="button"
-                  disabled={pending}
-                  onClick={() => startTransition(publishNow)}
+                  disabled={pending || pendingAction !== null || activeSchedule?.status === "running"}
+                  onClick={() => {
+                    if (activeSchedule) {
+                      setConfirmPublishScheduled(true);
+                    } else {
+                      startTransition(publishNow);
+                    }
+                  }}
                 >
                   {pending && pendingAction === "publish" ? "Đang đăng…" : "Đăng ngay"}
                 </Button>
@@ -1003,7 +1287,19 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
               {showPublish && hasTikTokVariant && tiktokInfo.loaded && (
                 <div className="flex flex-wrap items-center gap-2 text-caption">
-                  {!tiktokInfo.connected || tiktokInfo.needsReconnect ? (
+                  {tiktokInfo.connected && tiktokInfo.missingPublishScope ? (
+                    <>
+                      <span className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1 font-medium text-state-action">
+                        Kết nối TikTok chưa có quyền đăng video
+                      </span>
+                      <a
+                        href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/duyet?item=${review.id}`)}`}
+                        className="inline-flex min-h-[2rem] items-center rounded-control border border-primary bg-primary-soft px-2.5 py-1 font-semibold text-brand-dark hover:bg-primary hover:text-primary-foreground"
+                      >
+                        Kết nối lại
+                      </a>
+                    </>
+                  ) : !tiktokInfo.connected || tiktokInfo.needsReconnect ? (
                     <a
                       href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/duyet?item=${review.id}`)}`}
                       className="inline-flex min-h-[2rem] items-center rounded-control border border-primary bg-primary-soft px-2.5 py-1 font-semibold text-brand-dark hover:bg-primary hover:text-primary-foreground"
@@ -1034,16 +1330,18 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 </div>
               )}
 
-              {review.status === "approved" && (
-                <Link
-                  href={`/${encodeURIComponent(workspace)}/lich`}
-                  className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              {showScheduleAction && (
+                <button
+                  type="button"
+                  disabled={pending || pendingAction !== null}
+                  onClick={openScheduleDialog}
+                  className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
                 >
                   Chọn giờ đăng
-                </Link>
+                </button>
               )}
 
-              {!showApprove && !showPublish && review.status !== "approved" && (
+              {!showApprove && !showPublish && review.status !== "approved" && review.status !== "scheduled" && (
                 <p className="text-caption text-muted-foreground">
                   {canApprove
                     ? "Bài hiện không ở trạng thái chờ duyệt hoặc sẵn sàng đăng."

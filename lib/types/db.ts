@@ -51,7 +51,13 @@ export type ApprovalAction =
   | "override_check"
   | "reopen";
 
-export type ScheduleJobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+export type ScheduleJobStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "needs_review";
 
 export type PublishRecordStatus = "publishing" | "success" | "failed";
 
@@ -115,6 +121,7 @@ export interface ChannelConnection {
   token_expires_at: string | null;
   refresh_token_encrypted?: string | null;
   refresh_token_expires_at?: string | null;
+  granted_scope?: string | null;
   status: string;
   created_at: string;
   updated_at: string;
@@ -263,6 +270,10 @@ export interface ScheduleJob {
   attempts: number;
   last_error: string | null;
   created_by: string | null;
+  scheduled_by?: string | null;
+  tiktok_privacy_level?: string | null;
+  locked_at?: string | null;
+  next_retry_at?: string | null;
   created_at: string;
   updated_at: string;
 }
