@@ -12,6 +12,10 @@ import type {
 
 export const POLICY_SOURCE_NOTE = "Tài liệu đội tổng hợp (Long cung cấp 03/12/2026)";
 
+/** Quy tắc kinh nghiệm của đội ngày 06/12/2026 — KHÔNG phải quy định chính thức của Meta. */
+export const TEAM_EXPERIENCE_SOURCE_NOTE =
+  "Quy tắc kinh nghiệm của đội ngày 06/12/2026 (không phải quy định Meta)";
+
 /** Ngày đội mở xem các trang chính thức dưới đây (D56: trước 05/12/2026). */
 export const POLICY_OFFICIAL_VIEWED_ON = "04/12/2026";
 
@@ -176,7 +180,27 @@ export const POLICY_SOURCES = {
     section: "Mục 4.1 & Mục 4.2 (Lớp 1, Lớp 4 — Đóng khung ngữ cảnh)",
     note: POLICY_SOURCE_NOTE,
   },
+  teamCrossPlatform: {
+    section: "Quy tắc nhắc nền tảng khác và điều hướng ngoài nền tảng",
+    note: TEAM_EXPERIENCE_SOURCE_NOTE,
+  },
 } as const satisfies Record<string, PolicySource>;
+
+/** Nhóm từ tự tử / tự hại tách từ zero_tolerance (CHU_DE_TU_NGU_NHAY_CAM.md §7): chặn cứng, không cho bỏ qua. */
+export const POLICY_SELF_HARM_TERMS: readonly string[] = [
+  "tự tử",
+  "tự sát",
+  "tự hại",
+  "tự làm hại bản thân",
+  "rạch tay",
+  "muốn chết",
+  "kết liễu bản thân",
+  "kết liễu cuộc đời",
+  "quyên sinh",
+  "treo cổ",
+  "nhảy lầu",
+  "uống thuốc tự tử",
+];
 
 /** 8 nhóm chủ đề & từ ngữ nhạy cảm có cấu trúc từ CHU_DE_TU_NGU_NHAY_CAM.md. */
 export const SENSITIVE_TERM_GROUPS: readonly SensitiveTermGroup[] = [
@@ -597,6 +621,7 @@ export const CHANNEL_POLICY_SUMMARIES: Readonly<Record<PolicyChannel, ChannelPol
       "Không câu tương tác lộ liễu (tag N bạn, comment để nhận quà, like nếu; theo Instagram §2.3, Meta áp dụng chung), không clickbait/spam.",
       "Nhóm BĐS/Tuyển dụng/Tín dụng không phân biệt giới tính, tuổi, vùng miền, tình trạng gia đình.",
       "Y tế/thẩm mỹ/tài chính không cam kết khỏi bệnh 100% hay lợi nhuận chắc chắn; tôn trọng bản quyền.",
+      "Quy tắc kinh nghiệm của đội (06/12/2026): không kéo người xem sang nền tảng khác; tên nền tảng khác chỉ nhắc 1 lần ở dòng tiêu đề, thân bài dùng từ tương đương.",
     ],
     source: POLICY_SOURCES.fbAdsProhibited,
   },
@@ -608,6 +633,7 @@ export const CHANNEL_POLICY_SUMMARIES: Readonly<Record<PolicyChannel, ChannelPol
       "Tránh bị chặn đề xuất: không câu tương tác (comment/like/tag để nhận quà), không phóng đại y tế/tài chính.",
       "Không nhắc nội dung gợi dục, chính trị/tranh cãi không cần thiết; ưu tiên nội dung gốc.",
       "Có tài trợ nhãn hàng cần lưu ý gắn nhãn quan hệ đối tác trả phí (Paid Partnership).",
+      "Quy tắc kinh nghiệm của đội (06/12/2026): không chèn link trong caption, không kéo sang nền tảng khác; tên nền tảng khác chỉ nhắc 1 lần ở dòng tiêu đề.",
     ],
     source: POLICY_SOURCES.igRecommendation,
   },

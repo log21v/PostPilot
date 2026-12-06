@@ -26,6 +26,25 @@ const ENGAGEMENT_BAIT_PATTERNS: readonly RegExp[] = [
   /\b(?:bấm|nhấn)\s+(?:like|thích|theo\s+dõi|follow)\s+(?:ngay\s+)?để\s+nhận\b/giu,
 ];
 
+// Quy tắc kinh nghiệm của đội 06/12/2026 (không phải quy định Meta): B1, B2, B3.
+const OFFPLATFORM_REDIRECT_PATTERNS: readonly RegExp[] = [
+  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+video|\s+chi\s+tiết|\s+ngay)?|tải(?:\s+app|\s+ứng\s+dụng)?|ghé(?:\s+thăm|\s+ngay|\s+shop)?|sang|qua|đăng\s+ký|subscribe|mua(?:\s+ngay|\s+hàng)?|đặt\s+mua|chốt\s+đơn|nhắn(?:\s+tin)?|liên\s+hệ|truy\s+cập|tìm(?:\s+kiếm)?)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:(?:trên|tại|ở|qua|sang|vào)\s+)?(?:kênh\s+|trang\s+|shop\s+|gian\s+hàng\s+|tài\s+khoản\s+)?(?:tiktok|youtube|shopee|lazada|zalo|threads|x\/twitter|twitter\/x|twitter)(?=$|[^\p{L}\p{N}_])/giu,
+  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+ngay)?|ghé|sang|qua|đăng\s+ký|nhắn|liên\s+hệ|truy\s+cập)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:trên|tại|ở|qua|sang)\s+(?:nền\s+tảng\s+|mạng\s+xã\s+hội\s+)?X(?=$|[^\p{L}\p{N}_])/gu,
+  /\blink\s+(?:in|ở|trên|trong|tại)\s+bio\b/giu,
+  /(?<![@\w.-])(?:https?:\/\/)?(?:www\.|m\.|vt\.)?(?:tiktok\.com|youtube\.com|youtu\.be|shopee\.vn|lazada\.vn|zalo\.me)(?:\/[^\s"'“”‘’<>)\],;!?]*)?/gi,
+];
+
+const IG_CAPTION_URL_RE =
+  /(?<![@\w.-])(?:https?:\/\/[^\s"'“”‘’<>)\]]+|www\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s"'“”‘’<>)\]]*)?|(?:[a-z0-9-]+\.)+(?:com|vn|net|org|io|co|me|be|ly|gg|app|dev|edu|gov|info|biz|tv|ai|shop|store|online|site|xyz)(?:\/[^\s"'“”‘’<>)\]]*)?)/gi;
+
+const INLINE_HASHTAG_RE = /(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu;
+
+const OTHER_PLATFORMS_FOR_FB_RE =
+  /(?<![\p{L}\p{N}_#])(?:x\/twitter|twitter\/x|tiktok|youtube|shopee|lazada|zalo|threads|twitter|instagram)(?=$|[^\p{L}\p{N}_])/giu;
+
+const OTHER_PLATFORMS_FOR_IG_RE =
+  /(?<![\p{L}\p{N}_#])(?:x\/twitter|twitter\/x|tiktok|youtube|shopee|lazada|zalo|threads|twitter|facebook)(?=$|[^\p{L}\p{N}_])/giu;
+
 const FAKE_SCARCITY_PATTERNS: readonly RegExp[] = [
   /\bchỉ\s+còn\s+\d+\s+suất\s+cuối(?:\s+cùng)?\b/giu,
   /\b(?:tốt|rẻ|mạnh|vượt\s+trội)\s+hơn\s+(?:hãng|đối\s+thủ|thương\s+hiệu)\b/giu,
@@ -502,6 +521,141 @@ export function checkSensitiveContextFraming(draft: {
   ];
 }
 
+/**
+ * POL_OFFPLATFORM_REDIRECT (quy tắc kinh nghiệm đội 06/12/2026, không phải quy định Meta):
+ * Câu kéo người xem sang nền tảng khác (theo dõi/xem/tải/ghé/follow... trên TikTok, YouTube, Shopee, Lazada, Zalo, Threads, X/Twitter;
+ * "link in bio"; hoặc link tới tiktok.com, youtube.com, youtu.be, shopee.vn, lazada.vn, zalo.me). Áp cho Facebook và Instagram.
+ */
+export function checkOffplatformRedirect(channel: Channel, text: string): CheckFlag[] {
+  if (channel !== "facebook" && channel !== "instagram") return [];
+  const flags: CheckFlag[] = [];
+  for (const sentence of sentenceUnitsOf(text)) {
+    const hits = collectRegexMatches(sentence, OFFPLATFORM_REDIRECT_PATTERNS).map((h) =>
+      h.replace(/[.,;:!?]+$/, ""),
+    );
+    const unique = [...new Set(hits.filter(Boolean))];
+    if (unique.length === 0) continue;
+    flags.push({
+      rule_id: "POL_OFFPLATFORM_REDIRECT",
+      category: "platform_spec",
+      severity: "review",
+      evidence: unique.map((h) => `"${h}"`).join(", "),
+      explanation:
+        "Bài có lời kêu gọi hoặc đường dẫn kéo người xem sang nền tảng khác, dễ bị giảm hiển thị.",
+      suggestion:
+        "Bỏ lời kêu gọi và đường dẫn sang nền tảng khác; giữ người xem tương tác trực tiếp tại bài đăng.",
+      overridable: true,
+      detected_by: "code",
+      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+    });
+  }
+  return flags;
+}
+
+/**
+ * IG_LINK_IN_CAPTION (quy tắc kinh nghiệm đội 06/12/2026, không phải quy định Meta):
+ * Instagram có URL trong caption → cảnh báo review, bỏ qua được, gợi ý xóa link.
+ */
+export function checkInstagramLinkInCaption(channel: Channel, text: string): CheckFlag[] {
+  if (channel !== "instagram") return [];
+  const flags: CheckFlag[] = [];
+  for (const sentence of sentenceUnitsOf(text)) {
+    const rawHits = [...sentence.matchAll(IG_CAPTION_URL_RE)]
+      .map((m) => m[0].replace(/[.,;:!?]+$/, "").trim())
+      .filter(Boolean);
+    const unique = [...new Set(rawHits)];
+    if (unique.length === 0) continue;
+    flags.push({
+      rule_id: "IG_LINK_IN_CAPTION",
+      category: "platform_spec",
+      severity: "review",
+      evidence: unique.map((h) => `"${h}"`).join(", "),
+      explanation:
+        "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng. Nên xóa link.",
+      suggestion: "Xóa link khỏi caption Instagram.",
+      overridable: true,
+      detected_by: "code",
+      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+    });
+  }
+  return flags;
+}
+
+function stripHashtagsAndUrls(text: string): string {
+  return text
+    .replace(IG_CAPTION_URL_RE, " ")
+    .replace(URL_OR_EMAIL_RE, " ")
+    .replace(INLINE_HASHTAG_RE, " ");
+}
+
+function collectOtherPlatformMatches(channel: "facebook" | "instagram", text: string): string[] {
+  const cleaned = stripHashtagsAndUrls(text);
+  const re = channel === "facebook" ? OTHER_PLATFORMS_FOR_FB_RE : OTHER_PLATFORMS_FOR_IG_RE;
+  const hits: string[] = [];
+  for (const m of cleaned.matchAll(re)) {
+    if (m[0]) hits.push(m[0]);
+  }
+  return hits;
+}
+
+/**
+ * POL_OTHER_PLATFORM_MENTION (quy tắc kinh nghiệm đội 06/12/2026, không phải quy định Meta):
+ * Tên nền tảng khác chỉ được xuất hiện tối đa 1 lần ở dòng tiêu đề (dòng đầu tiên không rỗng).
+ * Mỗi câu ở thân bài (sau dòng đầu) nhắc tên nền tảng khác → review, bỏ qua được, gợi ý đổi sang từ tương đương.
+ * Hashtag (#TikTokAds) không tính.
+ */
+export function checkOtherPlatformMentions(channel: Channel, text: string): CheckFlag[] {
+  if (channel !== "facebook" && channel !== "instagram") return [];
+  const lines = text.split(/\r?\n/);
+  const firstNonEmptyIdx = lines.findIndex((l) => l.trim().length > 0);
+  if (firstNonEmptyIdx === -1) return [];
+
+  const flags: CheckFlag[] = [];
+  const firstLine = lines[firstNonEmptyIdx].trim();
+  const titleHits = collectOtherPlatformMatches(channel, firstLine);
+  if (titleHits.length > 1) {
+    flags.push({
+      rule_id: "POL_OTHER_PLATFORM_MENTION",
+      category: "platform_spec",
+      severity: "review",
+      evidence: firstLine,
+      explanation:
+        "Dòng tiêu đề đang nhắc tên nền tảng khác nhiều hơn một lần, dễ khiến bài đăng bị giảm hiển thị.",
+      suggestion:
+        'Chỉ giữ tối đa một lần nhắc ở dòng tiêu đề; các chỗ khác đổi sang từ tương đương như "nền tảng", "kênh video ngắn" hoặc "sàn thương mại điện tử".',
+      overridable: true,
+      detected_by: "code",
+      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+    });
+  }
+
+  const bodyLines = lines
+    .slice(firstNonEmptyIdx + 1)
+    .filter((line) => !/^\s*nguồn\s*:/iu.test(line));
+  const bodyText = bodyLines.join("\n");
+  if (!bodyText.trim()) return flags;
+
+  for (const sentence of sentenceUnitsOf(bodyText)) {
+    const bodyHits = collectOtherPlatformMatches(channel, sentence);
+    if (bodyHits.length === 0) continue;
+    flags.push({
+      rule_id: "POL_OTHER_PLATFORM_MENTION",
+      category: "platform_spec",
+      severity: "review",
+      evidence: sentence,
+      explanation:
+        "Thân bài đang nhắc tên nền tảng khác; chỉ nên nhắc tối đa một lần ở dòng tiêu đề để tránh giảm hiển thị.",
+      suggestion:
+        'Đổi sang từ tương đương như "nền tảng", "kênh video ngắn" hoặc "sàn thương mại điện tử".',
+      overridable: true,
+      detected_by: "code",
+      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+    });
+  }
+
+  return flags;
+}
+
 /** Chạy toàn bộ luật chính sách theo kênh cho một bản nháp (tin nhắn chỉ chạy luật chung). */
 export function checkChannelPolicies(draft: {
   channel: Channel;
@@ -519,6 +673,12 @@ export function checkChannelPolicies(draft: {
 
   if (draft.channel === "facebook" || draft.channel === "instagram") {
     flags.push(...checkEngagementBait(draft.channel, full));
+    flags.push(...checkOffplatformRedirect(draft.channel, draft.text));
+    flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
+  }
+
+  if (draft.channel === "instagram") {
+    flags.push(...checkInstagramLinkInCaption(draft.channel, draft.text));
   }
 
   if (draft.channel === "email") {

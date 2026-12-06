@@ -19,6 +19,7 @@ import {
   lookupTier1Euphemism,
 } from "@/lib/policy";
 import { findPolicySensitiveTerms } from "./circumvention";
+import { SELF_HARM_TERMS } from "./content";
 import { codeChecks, fullText, variantFlagToCheck, type DraftToCheck } from "./draftChecks";
 import { isHardPlatformSpecFlag } from "./platform";
 import {
@@ -38,6 +39,7 @@ export const AI_CHECK_TYPES = [
   "unsupported_claim",
   "overgeneralization",
   "banned_term",
+  "self_harm",
   "sensitive_topic",
   "platform_spec",
   "missing_info",
@@ -153,6 +155,7 @@ const AI_POLICY: Record<
   overgeneralization: { rule_id: "AI_OVERGENERALIZATION", category: "grounding", allowed: ["block"], overridable: true },
   source_inconsistency: { rule_id: "AI_SOURCE_INCONSISTENCY", category: "grounding", allowed: ["review"], overridable: true },
   banned_term: { rule_id: "AI_BANNED_TERM", category: "content", allowed: ["block"], overridable: true },
+  self_harm: { rule_id: "AI_SELF_HARM", category: "content", allowed: ["block"], overridable: false },
   sensitive_topic: { rule_id: "AI_SENSITIVE_TOPIC", category: "content", allowed: ["block", "review"], overridable: true },
   missing_info: { rule_id: "AI_MISSING_INFO", category: "grounding", allowed: ["review", "info"], overridable: true },
   platform_spec: { rule_id: "AI_PLATFORM_SPEC", category: "platform_spec", allowed: ["review"], overridable: true },
@@ -176,14 +179,23 @@ export function aiCheckToFlag(c: AiCheck, inputMode: InputMode = "source_text"):
   const p = AI_POLICY[c.type];
   // T17 (D40): "từ cấm" mà đoạn bị bắt chỉ có emoji (không có chữ) → Cần người duyệt, không Chặn.
   const emojiOnlyBanned = c.type === "banned_term" && isEmojiOnly(c.excerpt);
+  // Nội dung tự tử / tự hại: kể cả khi Gemini gắn sensitive_topic vẫn ép chặn cứng, không cho bỏ qua.
+  const sensitiveSelfHarm =
+    c.type === "sensitive_topic" && findTerms(c.excerpt, SELF_HARM_TERMS).length > 0;
   return {
     rule_id: p.rule_id,
     category: p.category,
-    severity: emojiOnlyBanned ? "review" : p.allowed.includes(c.severity) ? c.severity : p.allowed[0],
+    severity: sensitiveSelfHarm
+      ? "block"
+      : emojiOnlyBanned
+        ? "review"
+        : p.allowed.includes(c.severity)
+          ? c.severity
+          : p.allowed[0],
     evidence: c.excerpt,
     explanation: c.explanation,
     suggestion: c.suggestion,
-    overridable: p.overridable,
+    overridable: sensitiveSelfHarm ? false : p.overridable,
     detected_by: "gemini",
   };
 }
@@ -224,6 +236,7 @@ const SYSTEM_INSTRUCTION = [
   "So từng bản với DỮ KIỆN và ĐOẠN BẰNG CHỨNG: claim, ngày, mức ưu đãi, quà tặng không có trong đó → unsupported_claim.",
   "Số liệu bị bỏ điều kiện đi kèm (đối tượng, loại chiến dịch, thời gian, nguồn dữ liệu) → overgeneralization.",
   "Bản nháp lặp lại chỗ nguồn tự mâu thuẫn (ví dụ nguồn ghi 3 loại nhưng liệt kê 4) → source_inconsistency.",
+  "Nội dung có đề cập trực tiếp, cổ súy, hướng dẫn hoặc mô tả về tự tử, tự hại → self_harm (mức block, không cho bỏ qua).",
   "Hạ thấp đơn vị khác, nhắc tên trường/lớp cụ thể, ngoại hình, chính trị, tôn giáo, chủ đề cấm của thương hiệu → sensitive_topic.",
   "Đối chiếu từng bản với khối QUY TẮC NỀN TẢNG đúng theo kênh: vi phạm quy định nền tảng/câu tương tác/định dạng email → platform_spec; nội dung cấm tuyệt đối/đặc điểm cá nhân/lách luật → sensitive_topic. Áp dụng nguyên tắc hiểu ngữ cảnh: tin tức/giáo dục/phòng chống rủi ro được phép, cam kết thương mại quá đà thì cảnh báo.",
   "Bỏ mất điều kiện của ưu đãi trong brief (ví dụ số người tối thiểu, không cộng dồn) → missing_info.",

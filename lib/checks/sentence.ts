@@ -319,11 +319,13 @@ export function combineMergedFlags(a: CheckFlag, b: CheckFlag, overrideEvidence?
   const hardFlag = isHardPlatformSpecFlag(a) ? a : isHardPlatformSpecFlag(b) ? b : null;
   const isHard = hardFlag !== null || mergedSources.some((s) => isHardPlatformSpecRuleId(s.rule_id));
 
-  // Nếu có cờ quy cách API cứng (D53), giữ làm cờ chính để không mất rule_id và tính chặn khi lưu DB.
+  // Nếu có cờ quy cách API cứng (D53) hoặc cờ không cho bỏ qua (vd CNT-SELF-HARM / AI_SELF_HARM), giữ làm cờ chính.
   // Ngược lại ưu tiên cờ có mức nghiêm trọng cao hơn, rồi mới đến giải thích từ AI.
+  const nonOverridableFlag = !a.overridable ? a : !b.overridable ? b : null;
   const aiFlag = a.detected_by === "gemini" ? a : b.detected_by === "gemini" ? b : null;
   const primary =
     hardFlag ??
+    nonOverridableFlag ??
     (rankA !== rankB
       ? rankA > rankB
         ? a

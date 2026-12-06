@@ -11,9 +11,9 @@ export type PolicyFileName =
   | "CHU_DE_TU_NGU_NHAY_CAM.md"
   | "HUONG_DAN_VIET_LACH_ALGOSPEAK.md";
 
-/** Metadata nguồn trích dẫn: tên file trong docs/chinh-sach/ và mục cụ thể. */
+/** Metadata nguồn trích dẫn: tên file trong docs/chinh-sach/ (nếu có) và mục cụ thể. */
 export interface PolicySource {
-  file: PolicyFileName;
+  file?: PolicyFileName;
   section: string;
   /** Ghi chú nguồn tài liệu đội tổng hợp (link chính thức nằm ở `POLICY_OFFICIAL_SOURCES`, D56). */
   note: string;

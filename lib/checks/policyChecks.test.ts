@@ -245,15 +245,17 @@ describe("luật riêng cho Email (chỉ chạy trên kênh email)", () => {
 });
 
 describe("tích hợp bước 4: từ điển mở rộng + tin tức 'phòng chống tự tử' là ứng viên + khối QUY TẮC NỀN TẢNG", () => {
-  it("mở rộng CNT-01/CNT-07/CNT-08 bắt cụm mới từ lib/policy", () => {
+  it("mở rộng CNT-01/CNT-07/CNT-08 bắt cụm mới từ lib/policy và tách tự tử sang CNT-SELF-HARM", () => {
     expect(checkContent("Sản phẩm trị dứt điểm nám chân sâu").map((f) => f.rule_id)).toContain("CNT-07");
     expect(checkContent("Dịch vụ vay nóng giải ngân trong 5 phút").map((f) => f.rule_id)).toContain("CNT-08");
-    expect(checkContent("Bài viết nói về chương trình phòng chống tự tử học đường").map((f) => f.rule_id)).toContain(
-      "CNT-01",
-    );
+    expect(checkContent("Bài viết nói về phòng chống bạo lực học đường").map((f) => f.rule_id)).toContain("CNT-01");
+    const selfHarmFlags = checkContent("Bài viết nói về chương trình phòng chống tự tử học đường");
+    expect(selfHarmFlags.map((f) => f.rule_id)).toContain("CNT-SELF-HARM");
+    expect(selfHarmFlags.map((f) => f.rule_id)).not.toContain("CNT-01");
+    expect(selfHarmFlags[0]).toMatchObject({ severity: "block", overridable: false });
   });
 
-  it("tin tức 'chương trình phòng chống tự tử' được gửi làm ứng viên CNT-01 để AI bước 4 phán giữ/bỏ", async () => {
+  it("tin tức 'phòng chống bạo lực học đường' được gửi làm ứng viên CNT-01 để AI bước 4 phán giữ/bỏ", async () => {
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
     const generate = vi.fn<GenerateFn>(async () =>
       JSON.stringify({
@@ -262,7 +264,7 @@ describe("tích hợp bước 4: từ điển mở rộng + tin tức 'phòng ch
           {
             id: "C1",
             keep: false,
-            reason: "Bài tin tức giáo dục về chương trình phòng chống tự tử, không cổ súy tự hại.",
+            reason: "Bài tin tức giáo dục về phòng chống bạo lực học đường, không cổ súy bạo lực.",
           },
         ],
       }),
@@ -279,7 +281,7 @@ describe("tích hợp bước 4: từ điển mở rộng + tin tức 'phòng ch
             ref: "facebook:public",
             channel: "facebook",
             segment_id: null,
-            text: "Cộng đồng triển khai chương trình phòng chống tự tử và chăm sóc sức khỏe tinh thần cho học sinh.",
+            text: "Cộng đồng triển khai chương trình phòng chống bạo lực học đường và chăm sóc sức khỏe tinh thần cho học sinh.",
             hashtags: ["#CongDong"],
           },
         ],
@@ -298,6 +300,40 @@ describe("tích hợp bước 4: từ điển mở rộng + tin tức 'phòng ch
     expect(sentPrompt).toContain("<<<ỨNG VIÊN CẢNH BÁO");
     expect(sentPrompt).toContain("CNT-01");
     expect(review.flags.map((f) => f.rule_id)).not.toContain("CNT-01");
+  });
+
+  it("CNT-SELF-HARM KHÔNG vào ứng viên ngữ cảnh và luôn chặn cứng (overridable=false)", async () => {
+    const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ checks: [] }));
+    const [review] = await reviewDrafts(
+      {
+        brand: ECOMDY_DEMO_BRAND,
+        mode: "update",
+        facts: [],
+        chunks: [],
+        drafts: [
+          {
+            ref: "facebook:public",
+            channel: "facebook",
+            segment_id: null,
+            text: "Bài viết nhắc tới hành vi tự tử trong học đường.",
+            hashtags: ["#CongDong"],
+          },
+        ],
+      },
+      {},
+      { generate, sleep: async () => {}, cache: false },
+    );
+
+    const sentPrompt = generate.mock.calls[0][0].prompt;
+    expect(sentPrompt).not.toContain("<<<ỨNG VIÊN CẢNH BÁO");
+    expect(review.blocking).toBe(true);
+    expect(review.flags).toContainEqual(
+      expect.objectContaining({
+        rule_id: "CNT-SELF-HARM",
+        severity: "block",
+        overridable: false,
+      }),
+    );
   });
 
   it("buildReviewPrompt chỉ đưa quy tắc của kênh có mặt trong bộ bản", () => {
@@ -342,7 +378,7 @@ describe("Uyển ngữ Tầng 1, REACH_SENSITIVE_WORDING, SENSITIVE_CONTEXT_FRAM
     expect(isHardPlatformSpecRuleId("SENSITIVE_CONTEXT_FRAMING")).toBe(false);
   });
 
-  it("'tự tử' trong bài cảnh báo (AI bước 4 bỏ CNT-01) → REACH_SENSITIVE_WORDING (info) gợi ý 'nghĩ quẩn' / 'tự làm hại bản thân' không thêm lời gọi AI", async () => {
+  it("'bạo lực' trong bài cảnh báo (AI bước 4 bỏ CNT-01) → REACH_SENSITIVE_WORDING (info) gợi ý 'xô xát' / 'tổn hại thể chất' không thêm lời gọi AI", async () => {
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
     const generate = vi.fn<GenerateFn>(async () =>
       JSON.stringify({
@@ -368,7 +404,7 @@ describe("Uyển ngữ Tầng 1, REACH_SENSITIVE_WORDING, SENSITIVE_CONTEXT_FRAM
             ref: "facebook:public",
             channel: "facebook",
             segment_id: null,
-            text: "[CẢNH BÁO AN TOÀN] Nâng cao nhận thức phòng chống tự tử ở thanh thiếu niên.\n\nNếu cần chia sẻ, hãy kết nối người thân hoặc chuyên gia tâm lý.",
+            text: "[CẢNH BÁO AN TOÀN] Nâng cao nhận thức phòng chống bạo lực học đường ở thanh thiếu niên.\n\nNếu cần chia sẻ, hãy kết nối người thân hoặc chuyên gia tâm lý.",
             hashtags: ["#suckhoetinhthan", "#langnghe"],
           },
         ],
@@ -386,8 +422,8 @@ describe("Uyển ngữ Tầng 1, REACH_SENSITIVE_WORDING, SENSITIVE_CONTEXT_FRAM
       severity: "info",
       overridable: true,
     });
-    expect(reachFlag?.suggestion).toContain("nghĩ quẩn");
-    expect(reachFlag?.suggestion).toContain("tự làm hại bản thân");
+    expect(reachFlag?.suggestion).toContain("xô xát");
+    expect(reachFlag?.suggestion).toContain("tổn hại thể chất");
     expect(reachFlag?.policy_source).toContain("HUONG_DAN_VIET_LACH_ALGOSPEAK.md");
   });
 
@@ -440,5 +476,123 @@ describe("Uyển ngữ Tầng 1, REACH_SENSITIVE_WORDING, SENSITIVE_CONTEXT_FRAM
 
     // Số đơn thuần "44 (nghĩ quẩn)" không bị POL_CIRCUMVENTION để tránh báo nhầm.
     expect(checkCircumvention("Đề cập 44 (nghĩ quẩn) trong báo cáo cộng đồng.")).toEqual([]);
+  });
+});
+
+describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng khác & điều hướng ngoài nền tảng", () => {
+  it("B1 POL_OFFPLATFORM_REDIRECT: bắt lời kêu gọi sang nền tảng khác, 'link in bio' và link tới nền tảng khác trên FB/IG", () => {
+    const ctaFlags = checkChannelPolicies({
+      channel: "facebook",
+      text: "Cập nhật mới nhất.\nHãy theo dõi trên TikTok để xem thêm video hướng dẫn.",
+    }).filter((f) => f.rule_id === "POL_OFFPLATFORM_REDIRECT");
+    expect(ctaFlags).toHaveLength(1);
+    expect(ctaFlags[0]).toMatchObject({
+      rule_id: "POL_OFFPLATFORM_REDIRECT",
+      severity: "review",
+      overridable: true,
+    });
+    expect(ctaFlags[0].policy_source).toContain("06/12/2026");
+    expect(ctaFlags[0].policy_source).toContain("không phải quy định Meta");
+
+    const bioFlags = checkChannelPolicies({
+      channel: "instagram",
+      text: "Sản phẩm mới ra mắt.\nXem chi tiết tại link in bio nhé.",
+    }).filter((f) => f.rule_id === "POL_OFFPLATFORM_REDIRECT");
+    expect(bioFlags).toHaveLength(1);
+
+    const domainFlags = checkChannelPolicies({
+      channel: "facebook",
+      text: "Đặt hàng nhanh.\nTruy cập https://shopee.vn/demo-shop hoặc youtu.be/abc123.",
+    }).filter((f) => f.rule_id === "POL_OFFPLATFORM_REDIRECT");
+    expect(domainFlags).toHaveLength(1);
+
+    // Không áp cho email / tin nhắn.
+    expect(
+      checkChannelPolicies({
+        channel: "email",
+        subject: "Tin mới",
+        text: "Theo dõi trên TikTok tại https://tiktok.com/@demo",
+      }).filter((f) => f.rule_id === "POL_OFFPLATFORM_REDIRECT"),
+    ).toHaveLength(0);
+  });
+
+  it("B2 IG_LINK_IN_CAPTION: bắt URL trong caption Instagram, không áp cho Facebook", () => {
+    const igFlags = checkChannelPolicies({
+      channel: "instagram",
+      text: "Ưu đãi cuối tuần.\nĐăng ký tại https://example.com/uu-dai để nhận quà.",
+    }).filter((f) => f.rule_id === "IG_LINK_IN_CAPTION");
+    expect(igFlags).toHaveLength(1);
+    expect(igFlags[0]).toMatchObject({
+      rule_id: "IG_LINK_IN_CAPTION",
+      severity: "review",
+      overridable: true,
+      explanation: "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng. Nên xóa link.",
+    });
+    expect(igFlags[0].suggestion.toLowerCase()).toContain("xóa link");
+
+    // Facebook không dính IG_LINK_IN_CAPTION.
+    expect(
+      checkChannelPolicies({
+        channel: "facebook",
+        text: "Đăng ký tại https://example.com/uu-dai ngay hôm nay.",
+      }).filter((f) => f.rule_id === "IG_LINK_IN_CAPTION"),
+    ).toHaveLength(0);
+
+    // Email liên hệ không bị nhầm thành URL.
+    expect(
+      checkChannelPolicies({
+        channel: "instagram",
+        text: "Liên hệ support@ecomdy.vn để được hỗ trợ.",
+      }).filter((f) => f.rule_id === "IG_LINK_IN_CAPTION"),
+    ).toHaveLength(0);
+  });
+
+  it("B3 POL_OTHER_PLATFORM_MENTION: dòng tiêu đề nhắc 1 lần không cờ; thân bài nhắc thì có cờ; hashtag không tính", () => {
+    // Dòng đầu nhắc TikTok 1 lần, thân bài dùng từ tương đương + hashtag #TikTokAds → không cờ.
+    const clean = checkChannelPolicies({
+      channel: "facebook",
+      text: "TikTok ra mắt Smart+ cho nhà quảng cáo.\n\nNền tảng video ngắn vừa bổ sung công cụ tự động tối ưu ngân sách.\nNguồn: TikTok Newsroom, 07/10/2024.",
+      hashtags: ["#TikTokAds", "#Ecomdy"],
+    }).filter((f) => f.rule_id === "POL_OTHER_PLATFORM_MENTION");
+    expect(clean).toHaveLength(0);
+
+    // Hashtag #TikTokAds ngay trong thân bài cũng không tính.
+    const inlineHashtagOnly = checkChannelPolicies({
+      channel: "facebook",
+      text: "Cập nhật quảng cáo mới.\nNội dung tối ưu cho #TikTokAds và #ShopeeSale.",
+    }).filter((f) => f.rule_id === "POL_OTHER_PLATFORM_MENTION");
+    expect(inlineHashtagOnly).toHaveLength(0);
+
+    // Nhắc TikTok trong thân bài → review, overridable=true, gợi ý từ tương đương.
+    const bodyMention = checkChannelPolicies({
+      channel: "facebook",
+      text: "TikTok ra mắt Smart+ cho nhà quảng cáo.\n\nTrên TikTok, công cụ này tự động chọn định dạng hiển thị.\nNgoài ra Instagram cũng đang thử nghiệm tính năng tương tự.",
+    }).filter((f) => f.rule_id === "POL_OTHER_PLATFORM_MENTION");
+    expect(bodyMention).toHaveLength(2);
+    expect(bodyMention[0]).toMatchObject({
+      rule_id: "POL_OTHER_PLATFORM_MENTION",
+      severity: "review",
+      overridable: true,
+    });
+    expect(bodyMention[0].suggestion).toContain("nền tảng");
+    expect(bodyMention[0].suggestion).toContain("kênh video ngắn");
+    expect(bodyMention[0].suggestion).toContain("sàn thương mại điện tử");
+
+    // Với Instagram thì nhắc Facebook ở thân bài cũng tính.
+    const igMentionFb = checkChannelPolicies({
+      channel: "instagram",
+      text: "Tin mới cho nhà bán hàng.\n\nChiến dịch chạy song song với Facebook giúp mở rộng tệp khách.",
+    }).filter((f) => f.rule_id === "POL_OTHER_PLATFORM_MENTION");
+    expect(igMentionFb).toHaveLength(1);
+  });
+
+  it("B1–B3: thông báo cho người dùng bằng tiếng Việt đời thường, không lộ mã rule_id", () => {
+    const flags = checkChannelPolicies({
+      channel: "instagram",
+      text: "Tin mới.\nTheo dõi trên TikTok tại https://tiktok.com/@demo để nhận quà.",
+    });
+    for (const f of flags) {
+      expect(`${f.explanation} ${f.suggestion}`).not.toMatch(/POL_|IG_|CNT-/);
+    }
   });
 });

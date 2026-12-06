@@ -219,25 +219,28 @@ describe("draftEditLogic", () => {
       ],
     };
 
-    // Khi câu vẫn còn cả AI_UNSUPPORTED_CLAIM + CNT-01 + CNT-08 → gom thành 1 thẻ duy nhất.
+    // Khi câu vẫn còn cả AI_UNSUPPORTED_CLAIM + CNT-SELF-HARM + CNT-08 → gom thành 1 thẻ duy nhất, giữ overridable=false.
     const stillBad: VariantDraft = {
       ...FB_DRAFT,
       text: "Tự tử do nợ nần, cờ bạc.\nNguồn: TikTok Newsroom, 07/10/2024.",
     };
     const groupedRes = recheckEditedDraftClient(stillBad, baseReview);
-    const sentenceCard = groupedRes.flags.find((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM");
-    expect(sentenceCard?.merged_sources?.map((s) => s.rule_id)).toEqual(
-      expect.arrayContaining(["AI_UNSUPPORTED_CLAIM", "CNT-01", "CNT-08"]),
+    const sentenceCard = groupedRes.flags.find((f) =>
+      f.merged_sources?.some((s) => s.rule_id === "AI_UNSUPPORTED_CLAIM"),
     );
+    expect(sentenceCard?.merged_sources?.map((s) => s.rule_id)).toEqual(
+      expect.arrayContaining(["AI_UNSUPPORTED_CLAIM", "CNT-SELF-HARM", "CNT-08"]),
+    );
+    expect(sentenceCard?.overridable).toBe(false);
 
-    // Khi câu đã được sửa sạch → tự đóng AI_UNSUPPORTED_CLAIM lẫn CNT-01/CNT-08.
+    // Khi câu đã được sửa sạch → tự đóng AI_UNSUPPORTED_CLAIM lẫn CNT-SELF-HARM/CNT-08.
     const fixed: VariantDraft = {
       ...FB_DRAFT,
       text: "Cập nhật chính thức về Smart+.\nNguồn: TikTok Newsroom, 07/10/2024.",
     };
     const fixedRes = recheckEditedDraftClient(fixed, baseReview);
     expect(fixedRes.flags.some((f) => f.rule_id === "AI_UNSUPPORTED_CLAIM")).toBe(false);
-    expect(fixedRes.flags.some((f) => f.rule_id === "CNT-01" || f.rule_id === "CNT-08")).toBe(false);
+    expect(fixedRes.flags.some((f) => f.rule_id === "CNT-SELF-HARM" || f.rule_id === "CNT-08")).toBe(false);
     expect(fixedRes.blocking).toBe(false);
   });
 });

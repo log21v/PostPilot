@@ -54,12 +54,13 @@ export function flagKeyOf(flag: Pick<CheckFlag, "rule_id" | "severity" | "eviden
 
 /**
  * D53 + D58: Người dùng toàn quyền bỏ qua cảnh báo (có ghi nhận override khi gửi duyệt),
- * NGOẠI TRỪ nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối (kể cả khi nằm trong thẻ gộp).
+ * NGOẠI TRỪ cờ không cho bỏ qua (`overridable === false`, như tự hại) và nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối (kể cả khi nằm trong thẻ gộp).
  */
 export function canDismissFlag(
   flag?: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "overridable" | "merged_sources">>,
 ): boolean {
   if (!flag) return true;
+  if (flag.overridable === false) return false;
   return !isHardPlatformSpecFlag(flag);
 }
 

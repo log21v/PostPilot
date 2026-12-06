@@ -8,9 +8,11 @@ import {
   FAKE_SCARCITY_AND_COMPETITOR_TERMS,
   POLICY_OFFICIAL_SOURCES,
   POLICY_OFFICIAL_VIEWED_ON,
+  POLICY_SELF_HARM_TERMS,
   POLICY_SOURCE_NOTE,
   POLICY_SOURCES,
   SENSITIVE_TERM_GROUPS,
+  TEAM_EXPERIENCE_SOURCE_NOTE,
   TIER1_EUPHEMISM_GROUPS,
 } from "./data";
 import type {
@@ -29,9 +31,11 @@ export {
   FAKE_SCARCITY_AND_COMPETITOR_TERMS,
   POLICY_OFFICIAL_SOURCES,
   POLICY_OFFICIAL_VIEWED_ON,
+  POLICY_SELF_HARM_TERMS,
   POLICY_SOURCE_NOTE,
   POLICY_SOURCES,
   SENSITIVE_TERM_GROUPS,
+  TEAM_EXPERIENCE_SOURCE_NOTE,
   TIER1_EUPHEMISM_GROUPS,
 };
 export type {
@@ -60,6 +64,9 @@ export function getSensitiveGroup(id: SensitiveGroupId): SensitiveTermGroup {
  * kèm link chính thức và ngày xem (D56) nếu tài liệu có.
  */
 export function formatPolicySource(source: PolicySource): string {
+  if (!source.file) {
+    return `${source.section} (${source.note})`;
+  }
   const base = `docs/chinh-sach/${source.file} — ${source.section} (${source.note})`;
   const official = POLICY_OFFICIAL_SOURCES[source.file];
   if (!official) return base;
@@ -259,4 +266,17 @@ export const TIER1_SAFE_WRITING_GUIDANCE = [
   "Với từ ngữ nhạy cảm (tự hại, sinh mạng, bạo lực, chất cấm, y tế, tài chính rủi ro), mặc định dùng uyển ngữ Tầng 1 (giữ đúng nghĩa, trang trọng, ví dụ: \"tự tử\" → \"nghĩ quẩn\" / \"tự làm hại bản thân\", \"chết\" → \"qua đời\", \"bạo lực\" → \"tổn hại thể chất\", \"ma túy\" → \"chất cấm\", \"lừa đảo\" → \"hành vi gian lận\").",
   "Với bài chủ đề tâm lý/khủng hoảng/tự hại: (a) neo ngữ cảnh tích cực ở 2 dòng đầu (như [GÓC CHIA SẺ], [HỖ TRỢ TÂM LÝ], nâng cao nhận thức), (b) thêm lời khuyên kết nối người thân, chuyên gia hoặc đường dây hỗ trợ của tổ chức uy tín ở cuối bài (KHÔNG tự bịa số điện thoại), (c) không dùng hashtag chứa từ gốc nhạy cảm (dùng hashtag tích cực như #suckhoetinhthan, #langnghe).",
   "TUYỆT ĐỐI CẤM sinh kiểu viết lách Tầng 2–4 dưới mọi hình thức: KHÔNG dùng số lóng/algospeak (như 44), KHÔNG tách chữ bằng dấu chấm/gạch/sao (như t.ự t.ử, t/ự s/át, t* t*), KHÔNG dùng leetspeak (như s3x, v@y t1ền), KHÔNG đổi font chữ Unicode toán học (như 𝗍𝗎̛̣ 𝗍𝗎̛̉), KHÔNG trộn ký tự đồng hình Cyrillic/Greek vào chữ Latin.",
+].join("\n");
+
+/**
+ * Quy tắc kinh nghiệm của đội ngày 06/12/2026 (không phải quy định Meta) cho bài Facebook & Instagram:
+ * - Tên nền tảng khác chỉ nhắc tối đa 1 lần ở dòng tiêu đề (dòng đầu), thân bài dùng từ tương đương.
+ * - Không chèn đường dẫn (URL) trong caption Instagram.
+ * - Không kêu gọi hoặc dẫn người xem sang nền tảng khác.
+ */
+export const CROSS_PLATFORM_WRITING_GUIDANCE = [
+  "Quy tắc bài Facebook và Instagram (kinh nghiệm của đội ngày 06/12/2026):",
+  '- Tên nền tảng khác (TikTok, YouTube, Shopee, Lazada, Zalo, Threads, X/Twitter; và Instagram khi viết cho Facebook, Facebook khi viết cho Instagram) chỉ được nhắc tối đa 1 lần ở dòng tiêu đề (dòng đầu tiên). Trong toàn bộ thân bài sau dòng đầu, KHÔNG lặp lại tên nền tảng khác mà thay bằng từ tương đương như "nền tảng", "kênh video ngắn", "sàn thương mại điện tử". Hashtag (như #TikTokAds) vẫn dùng bình thường.',
+  "- KHÔNG kêu gọi người xem sang nền tảng khác (không viết kiểu theo dõi/xem/tải/ghé trên TikTok, YouTube, Shopee, Lazada, Zalo, Threads, X/Twitter; không viết \"link in bio\"; không chèn link tới tiktok.com, youtube.com, youtu.be, shopee.vn, lazada.vn, zalo.me).",
+  "- Riêng Instagram: KHÔNG chèn bất kỳ đường dẫn (URL) nào trong caption vì không bấm được và dễ bị xem là điều hướng.",
 ].join("\n");
