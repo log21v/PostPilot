@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import {
   combineCaptionWithHashtags,
   resolveFacebookPageName,
@@ -32,13 +32,26 @@ const InstagramPostPreview = dynamic(
   { ssr: false },
 );
 
-const CHANNEL_ORDER = ["facebook", "instagram", "email", "message"] as const;
+const TikTokPostPreview = dynamic(
+  () => import("@/components/preview/TikTokPostPreview").then((m) => m.TikTokPostPreview),
+  { ssr: false },
+);
+
+const CHANNEL_ORDER = ["facebook", "instagram", "tiktok", "email", "message"] as const;
 
 const channels: Record<string, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
+  tiktok: "TikTok",
   email: "Email",
   message: "Tin nhắn",
+};
+
+const TIKTOK_PRIVACY_LABELS: Record<string, string> = {
+  SELF_ONLY: "Riêng tư (chỉ mình tôi)",
+  PUBLIC_TO_EVERYONE: "Công khai",
+  MUTUAL_FOLLOW_FRIENDS: "Bạn bè",
+  FOLLOWER_OF_CREATOR: "Người theo dõi",
 };
 
 // 8 trạng thái DB → nhãn của hệ thống thiết kế (GIC_11, bảng cuối app/globals.css).
@@ -72,6 +85,8 @@ type ChannelOutcome = {
   channel: string;
   status: string;
   postId?: string | null;
+  publishId?: string | null;
+  privacyLevel?: string | null;
   message?: string | null;
   error?: string | null;
 };
@@ -110,9 +125,16 @@ export function approvalActionLabel(action: string): string {
   return actions[action] ?? "Thao tác khác";
 }
 
-type StoredPublishResult = { channel: string; status: string; postId: string | null; error: string | null };
+type StoredPublishResult = {
+  channel: string;
+  status: string;
+  postId: string | null;
+  publishId?: string | null;
+  privacyLevel?: string | null;
+  error: string | null;
+};
 
-const publishChannels = ["facebook", "instagram"];
+const publishChannels = ["facebook", "instagram", "tiktok"];
 
 function latestStoredResults(results: StoredPublishResult[]): StoredPublishResult[] {
   const byChannel = new Map<string, StoredPublishResult>();
@@ -122,8 +144,14 @@ function latestStoredResults(results: StoredPublishResult[]): StoredPublishResul
   return [...byChannel.values()];
 }
 
-function toPlatformName(channel: string): "facebook" | "instagram" | "email" | "message" {
-  if (channel === "facebook" || channel === "instagram" || channel === "email" || channel === "message") {
+function toPlatformName(channel: string): "facebook" | "instagram" | "tiktok" | "email" | "message" {
+  if (
+    channel === "facebook" ||
+    channel === "instagram" ||
+    channel === "tiktok" ||
+    channel === "email" ||
+    channel === "message"
+  ) {
     return channel;
   }
   return "message";
@@ -139,6 +167,11 @@ function getTabBrandClasses(channel: string, isActive: boolean): string {
     return isActive
       ? "border-brand-instagram bg-brand-instagram text-white"
       : "border-input bg-surface text-foreground hover:border-brand-instagram/60 hover:bg-brand-instagram/5";
+  }
+  if (channel === "tiktok") {
+    return isActive
+      ? "border-foreground bg-foreground text-surface"
+      : "border-input bg-surface text-foreground hover:border-foreground/60 hover:bg-background";
   }
   if (channel === "email") {
     return isActive
@@ -170,6 +203,64 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
   const [editingContent, setEditingContent] = useState(false);
   const [lightbox, setLightbox] = useState<ImageLightboxState>(createClosedLightboxState);
+  const [tiktokInfo, setTiktokInfo] = useState<{
+    loaded: boolean;
+    connected: boolean;
+    accountName: string | null;
+    privacyOptions: string[];
+    sandboxOnly: boolean;
+  }>({
+    loaded: false,
+    connected: false,
+    accountName: null,
+    privacyOptions: ["SELF_ONLY"],
+    sandboxOnly: true,
+  });
+  const [tiktokPrivacyLevel, setTiktokPrivacyLevel] = useState<string>("SELF_ONLY");
+
+  const hasTikTokVariant = review.variants.some((variant) => variant.channel === "tiktok");
+
+  useEffect(() => {
+    if (!hasTikTokVariant) return;
+    let cancelled = false;
+    fetch(`/api/tiktok/status?workspace=${encodeURIComponent(workspace)}&creatorInfo=1`, {
+      credentials: "same-origin",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          payload: {
+            connected?: boolean;
+            accountName?: string | null;
+            privacyOptions?: string[];
+            defaultPrivacyLevel?: string;
+            sandboxOnly?: boolean;
+          } | null,
+        ) => {
+          if (cancelled || !payload) return;
+          const options =
+            Array.isArray(payload.privacyOptions) && payload.privacyOptions.length > 0
+              ? payload.privacyOptions
+              : ["SELF_ONLY"];
+          setTiktokInfo({
+            loaded: true,
+            connected: Boolean(payload.connected),
+            accountName: payload.accountName ?? null,
+            privacyOptions: options,
+            sandboxOnly: payload.sandboxOnly !== false,
+          });
+          setTiktokPrivacyLevel(payload.defaultPrivacyLevel || "SELF_ONLY");
+        },
+      )
+      .catch(() => {
+        if (!cancelled) {
+          setTiktokInfo((prev) => ({ ...prev, loaded: true }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasTikTokVariant, workspace]);
 
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
@@ -231,7 +322,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
       const response = await fetch(`/${encodeURIComponent(workspace)}/duyet/${review.id}/publish`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(hasTikTokVariant ? { tiktokPrivacyLevel } : {}),
         credentials: "same-origin",
       });
       const result = (await response.json().catch(() => null)) as {
@@ -606,7 +697,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 </div>
               </form>
             </article>
-          ) : current.channel === "facebook" || current.channel === "instagram" ? (
+          ) : current.channel === "facebook" || current.channel === "instagram" || current.channel === "tiktok" ? (
             <PreviewViewportFrame
               fillHeight
               device={previewDevice}
@@ -618,6 +709,11 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               } · Hiển thị trên nền tảng`}
               headerActions={
                 <>
+                  {current.channel === "tiktok" && tiktokPrivacyLevel === "SELF_ONLY" && (
+                    <span className="inline-flex items-center rounded-full border border-state-waiting-border bg-state-waiting-bg px-2 py-0.5 text-[12px] font-semibold text-state-waiting">
+                      Riêng tư
+                    </span>
+                  )}
                   <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
                   {canEditCurrent && (
                     <button
@@ -640,6 +736,15 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   videoPosterUrl={current.video?.posterUrl ?? null}
                   device={previewDevice}
                   imageMaxHeightClass="max-h-[34vh]"
+                />
+              ) : current.channel === "tiktok" ? (
+                <TikTokPostPreview
+                  accountName={tiktokInfo.accountName || resolveInstagramUsername(workspaceName)}
+                  caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                  videoUrl={current.video?.url ?? null}
+                  videoPosterUrl={current.video?.posterUrl ?? null}
+                  privacyLevel={tiktokPrivacyLevel}
+                  device={previewDevice}
                 />
               ) : (
                 <InstagramPostPreview
@@ -736,12 +841,18 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 {channelResults.map((result) => {
                   const channelName = label(result.channel);
                   if (result.status === "success") {
+                    const tiktokSuccessText =
+                      result.channel === "tiktok"
+                        ? !result.privacyLevel || result.privacyLevel === "SELF_ONLY"
+                          ? "✓ Đã đăng lên TikTok (riêng tư), xem trong ứng dụng TikTok"
+                          : "✓ Đã đăng lên TikTok, xem trong ứng dụng TikTok"
+                        : `✓ Đã đăng lên ${channelName}`;
                     return (
                       <li
                         key={`${result.channel}-ok`}
                         className="rounded-control border border-border bg-state-ok-bg px-2.5 py-1.5 text-caption font-semibold text-state-ok"
                       >
-                        ✓ Đã đăng lên {channelName}
+                        {tiktokSuccessText}
                       </li>
                     );
                   }
@@ -751,9 +862,17 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         key={`${result.channel}-busy`}
                         className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-caption text-state-waiting"
                       >
-                        <p className="font-semibold">⏳ {channelName} đang được đăng</p>
+                        <p className="font-semibold">
+                          ⏳{" "}
+                          {result.channel === "tiktok"
+                            ? "TikTok đang xử lý video"
+                            : `${channelName} đang được đăng`}
+                        </p>
                         <p className="mt-0.5">
-                          {result.message ?? "Bài đang được đăng. Hãy kiểm trên trang trước khi thử lại."}
+                          {result.message ??
+                            (result.channel === "tiktok"
+                              ? "TikTok đang xử lý video. Hãy kiểm tra trong ứng dụng TikTok trước khi thử lại."
+                              : "Bài đang được đăng. Hãy kiểm trên trang trước khi thử lại.")}
                         </p>
                       </li>
                     );
@@ -836,6 +955,39 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 >
                   {pending && pendingAction === "publish" ? "Đang đăng…" : "Đăng ngay"}
                 </Button>
+              )}
+
+              {showPublish && hasTikTokVariant && tiktokInfo.loaded && (
+                <div className="flex flex-wrap items-center gap-2 text-caption">
+                  {!tiktokInfo.connected ? (
+                    <a
+                      href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/duyet?item=${review.id}`)}`}
+                      className="inline-flex min-h-[2rem] items-center rounded-control border border-primary bg-primary-soft px-2.5 py-1 font-semibold text-brand-dark hover:bg-primary hover:text-primary-foreground"
+                    >
+                      Kết nối TikTok
+                    </a>
+                  ) : tiktokInfo.sandboxOnly ? (
+                    <span className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1 font-medium text-state-waiting">
+                      Đăng ở chế độ riêng tư (app TikTok chưa được duyệt công khai)
+                    </span>
+                  ) : (
+                    <label className="inline-flex items-center gap-1.5">
+                      <span className="font-medium text-muted-foreground">TikTok:</span>
+                      <select
+                        aria-label="Chế độ hiển thị TikTok"
+                        value={tiktokPrivacyLevel}
+                        onChange={(event) => setTiktokPrivacyLevel(event.target.value)}
+                        className="min-h-[2rem] rounded-control border border-input bg-surface px-2 py-0.5 text-caption font-semibold text-foreground focus:border-primary focus:outline-none"
+                      >
+                        {tiktokInfo.privacyOptions.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {TIKTOK_PRIVACY_LABELS[opt] ?? opt}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
               )}
 
               {review.status === "approved" && (

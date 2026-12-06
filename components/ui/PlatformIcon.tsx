@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-export type PlatformKind = "facebook" | "instagram" | "email" | "message";
+export type PlatformKind = "facebook" | "instagram" | "tiktok" | "email" | "message";
 export type PlatformIconTone = "brand" | "inverse";
 
 export interface PlatformIconProps {
@@ -23,6 +23,7 @@ export function resolvePlatformIconColor(
   if (tone === "inverse") return "currentColor";
   if (platform === "facebook") return "var(--color-brand-facebook, #0866FF)";
   if (platform === "instagram") return "gradient";
+  if (platform === "tiktok") return "var(--color-foreground, #0F172A)";
   if (platform === "email") return "var(--color-brand-email, #0F9D8A)";
   return "var(--color-primary, #2C45BE)";
 }
@@ -105,6 +106,25 @@ export function PlatformIcon({
         />
         <circle cx="12" cy="12" r="4.3" stroke={paint} strokeWidth="2.1" />
         <circle cx="17.2" cy="6.8" r="1.25" fill={paint} />
+      </svg>
+    );
+  }
+
+  if (platform === "tiktok") {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+        focusable="false"
+        className={svgClass}
+      >
+        <path
+          d="M15.4 4.2c.6 1.7 2 2.9 3.8 3.2v2.7c-1.4-.1-2.7-.5-3.8-1.3v6.1a5.4 5.4 0 1 1-4.6-5.3v2.8a2.7 2.7 0 1 0 1.9 2.6V4.2h2.7Z"
+          fill={color}
+        />
       </svg>
     );
   }

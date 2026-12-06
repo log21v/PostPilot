@@ -92,7 +92,9 @@ export interface GraphPostResult {
 }
 
 function channelName(channel: ChannelType): string {
-  return channel === "facebook" ? "Facebook" : "Instagram";
+  if (channel === "facebook") return "Facebook";
+  if (channel === "tiktok") return "TikTok";
+  return "Instagram";
 }
 
 /** Câu lỗi theo mã HTTP; không chứa token, không chứa nội dung phản hồi thô. */

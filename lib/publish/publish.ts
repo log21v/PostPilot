@@ -23,6 +23,13 @@ import {
   publishInstagramPhoto,
   publishInstagramReel,
 } from "./instagram";
+import {
+  publishTikTokVideo,
+  TikTokInputError,
+  TikTokRejectionError,
+  type TikTokVideoPublishResult,
+} from "./tiktok";
+import { ensureValidTikTokAccessToken, TikTokOAuthError } from "./tiktokOAuth";
 import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "./limits";
 import {
   MAX_VIDEO_BYTES,
@@ -30,13 +37,19 @@ import {
   MIN_VIDEO_DURATION_SECONDS,
 } from "@/lib/media/upload";
 
-type Channel = "facebook" | "instagram";
+type Channel = "facebook" | "instagram" | "tiktok";
 export interface ChannelResult {
   channel: Channel;
   status: "success" | "failed" | "busy";
   postId?: string;
+  publishId?: string;
+  privacyLevel?: string;
   message?: string;
   overridable?: false;
+}
+
+export interface PublishItemOptions {
+  tiktokPrivacyLevel?: string;
 }
 
 export class PublishGateError extends Error {
@@ -72,7 +85,11 @@ function fail(message: string, channel: Channel, overridable?: false): ChannelRe
   return { channel, status: "failed", message, ...(overridable === false ? { overridable } : {}) };
 }
 
-async function runChannel(variant: VariantRow, actorId: string): Promise<ChannelResult> {
+async function runChannel(
+  variant: VariantRow,
+  actorId: string,
+  options: PublishItemOptions = {},
+): Promise<ChannelResult> {
   const db = createAdminClient();
   const channel = variant.channel;
   const { data: claims, error: claimError } = await db.rpc("claim_publish", {
@@ -104,30 +121,53 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
   let externalCallStarted = false;
   try {
     const { data: connection, error: connectionError } = await db.from("channel_connections")
-      .select("page_id,ig_id,token_encrypted,token_expires_at,status")
+      .select("id,page_id,ig_id,open_id,token_encrypted,token_expires_at,refresh_token_encrypted,refresh_token_expires_at,status")
       .eq("workspace_id", variant.workspace_id).eq("channel", channel).eq("status", "active")
       .limit(1).maybeSingle();
     if (connectionError || !connection) {
-      throw new PublishPreflightError("connection", "Chưa kết nối kênh đăng hoặc cần cập nhật token.");
-    }
-    if (connection.token_expires_at) {
-      const expiresAt = Date.parse(connection.token_expires_at);
-      if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-        throw new PublishPreflightError("token", "Token đã hết hạn hoặc ngày hết hạn không hợp lệ. Cần kết nối lại kênh.");
-      }
+      throw new PublishPreflightError(
+        "connection",
+        channel === "tiktok"
+          ? "Chưa kết nối kênh TikTok. Hãy kết nối tài khoản TikTok trước khi đăng."
+          : "Chưa kết nối kênh đăng hoặc cần cập nhật token.",
+      );
     }
     let token: string;
-    try {
-      token = decryptToken(connection.token_encrypted);
-    } catch {
-      throw new PublishPreflightError("token", "Token không dùng được. Cần kết nối lại kênh.");
+    if (channel === "tiktok") {
+      try {
+        const ensured = await ensureValidTikTokAccessToken(db, variant.workspace_id, connection);
+        token = ensured.accessToken;
+      } catch (err) {
+        const msg =
+          err instanceof TikTokOAuthError
+            ? err.message
+            : "Token TikTok đã hết hạn hoặc không dùng được. Cần kết nối lại kênh TikTok.";
+        throw new PublishPreflightError("token", msg);
+      }
+    } else {
+      if (connection.token_expires_at) {
+        const expiresAt = Date.parse(connection.token_expires_at);
+        if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+          throw new PublishPreflightError("token", "Token đã hết hạn hoặc ngày hết hạn không hợp lệ. Cần kết nối lại kênh.");
+        }
+      }
+      try {
+        token = decryptToken(connection.token_encrypted);
+      } catch {
+        throw new PublishPreflightError("token", "Token không dùng được. Cần kết nối lại kênh.");
+      }
     }
     const assetIds = Array.isArray(variant.asset_ids) ? variant.asset_ids : [];
     const maxImages = channel === "instagram" ? MAX_INSTAGRAM_IMAGES : MAX_FACEBOOK_IMAGES;
     if (assetIds.length < 1) {
-      throw new PublishPreflightError("asset", "Bài đăng cần ít nhất 1 ảnh trong kho riêng.");
+      throw new PublishPreflightError(
+        "asset",
+        channel === "tiktok"
+          ? "TikTok chỉ đăng video. Bài này chưa đính kèm video."
+          : "Bài đăng cần ít nhất 1 ảnh trong kho riêng.",
+      );
     }
-    if (assetIds.length > maxImages) {
+    if (channel !== "tiktok" && assetIds.length > maxImages) {
       throw new PublishPreflightError(
         "asset",
         channel === "instagram"
@@ -177,12 +217,16 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
           : "Không thể trộn ảnh và video trong cùng một bài đăng.",
       );
     }
+    if (channel === "tiktok" && !isVideoPost) {
+      throw new PublishPreflightError("asset", "TikTok chỉ đăng video.");
+    }
     if ((channel === "facebook" && !connection.page_id) ||
         (channel === "instagram" && !connection.ig_id)) {
       throw new PublishPreflightError("connection", "Kênh chưa có mã trang để đăng.");
     }
-    const version = serverEnv().META_GRAPH_VERSION;
+    const version = channel === "tiktok" ? "" : serverEnv().META_GRAPH_VERSION;
     let published: { platformPostId: string };
+    let tiktokMeta: { publishId: string; privacyLevel: string } | null = null;
     if (isVideoPost) {
       const videoAsset = orderedAssets[0];
       if (
@@ -202,7 +246,45 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
         );
       }
       const videoUrl = await signedMediaForPublish(videoAsset.storage_path, variant.workspace_id);
-      if (channel === "facebook") {
+      if (channel === "tiktok") {
+        const tiktokResult: TikTokVideoPublishResult = await publishTikTokVideo({
+          accessToken: token,
+          videoUrl,
+          caption: variant.body,
+          requestedPrivacyLevel: options.tiktokPrivacyLevel,
+          durationSeconds: videoAsset.duration_seconds ?? null,
+          onPublishInitiated: () => {
+            externalCallStarted = true;
+          },
+        });
+        if (tiktokResult.outcome === "processing") {
+          // Hết thời gian thăm dò mà TikTok vẫn đang xử lý: giữ status='publishing' kèm publish_id,
+          // KHÔNG đánh dấu thất bại và KHÔNG cho đăng lặp.
+          await db
+            .from("publish_records")
+            .update({
+              publish_id: tiktokResult.publishId,
+              privacy_level: tiktokResult.privacyLevel,
+              error: null,
+            })
+            .eq("id", claim.record_id)
+            .eq("workspace_id", variant.workspace_id)
+            .eq("status", "publishing");
+          return {
+            channel: "tiktok",
+            status: "busy",
+            publishId: tiktokResult.publishId,
+            privacyLevel: tiktokResult.privacyLevel,
+            message:
+              "TikTok đang xử lý video. Hãy kiểm tra trong ứng dụng TikTok trước khi thử lại.",
+          };
+        }
+        tiktokMeta = {
+          publishId: tiktokResult.publishId,
+          privacyLevel: tiktokResult.privacyLevel,
+        };
+        published = { platformPostId: tiktokResult.platformPostId };
+      } else if (channel === "facebook") {
         externalCallStarted = true;
         published = await publishFacebookVideo({
           pageId: connection.page_id!,
@@ -286,28 +368,48 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
     }
     const postId = published.platformPostId;
     const saved = await db.from("publish_records")
-      .update({ status: "success", platform_post_id: postId, error: null,
-        published_at: new Date().toISOString() })
+      .update({
+        status: "success",
+        platform_post_id: postId,
+        ...(tiktokMeta ? { publish_id: tiktokMeta.publishId, privacy_level: tiktokMeta.privacyLevel } : {}),
+        error: null,
+        published_at: new Date().toISOString(),
+      })
       .eq("id", claim.record_id).eq("workspace_id", variant.workspace_id)
       .eq("status", "publishing").select("id").single();
     if (saved.error || !saved.data) {
-      return { channel, status: "busy", message: "Meta đã nhận bài nhưng chưa lưu được kết quả. Cần đối soát trước khi thử lại." };
+      return {
+        channel,
+        status: "busy",
+        message:
+          channel === "tiktok"
+            ? "TikTok đã nhận bài nhưng chưa lưu được kết quả. Cần đối soát trước khi thử lại."
+            : "Meta đã nhận bài nhưng chưa lưu được kết quả. Cần đối soát trước khi thử lại.",
+      };
     }
-    return { channel, status: "success", postId };
+    return {
+      channel,
+      status: "success",
+      postId,
+      ...(tiktokMeta ? { publishId: tiktokMeta.publishId, privacyLevel: tiktokMeta.privacyLevel } : {}),
+    };
   } catch (error) {
-    // Before Meta is contacted we know it is safe to try again after correction.
+    // Before external API is contacted we know it is safe to try again after correction.
     // Once contacted, a timeout/parse error is ambiguous: leave the record blocked.
     const safe = !externalCallStarted ||
-      error instanceof MetaInputError || error instanceof MetaRejectionError;
+      error instanceof MetaInputError || error instanceof MetaRejectionError ||
+      error instanceof TikTokInputError || error instanceof TikTokRejectionError;
     const message = error instanceof PublishPreflightError ||
       error instanceof PublishImageError ||
-      error instanceof MetaInputError || error instanceof MetaRejectionError ? error.message
+      error instanceof MetaInputError || error instanceof MetaRejectionError ||
+      error instanceof TikTokInputError || error instanceof TikTokRejectionError ? error.message
       : "Không đăng được lên kênh. Kiểm tra kết nối và thử lại.";
     const needsReconnect = error instanceof PublishPreflightError &&
       (error.reason === "token" || error.reason === "connection");
-    const metaTokenRejected = error instanceof MetaRejectionError &&
+    const tokenRejected =
+      (error instanceof MetaRejectionError || error instanceof TikTokRejectionError) &&
       (error.status === 401 || error.status === 403);
-    const displayMessage = needsReconnect || metaTokenRejected
+    const displayMessage = needsReconnect || tokenRejected
       ? `Lỗi – cần xử lý: ${message}` : message;
     await db.from("publish_records")
       .update({ status: "failed", error: safe ? displayMessage : "unknown" })
@@ -315,7 +417,9 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
       .eq("status", "publishing");
     return fail(safe
       ? displayMessage
-      : "Không rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.", channel,
+      : channel === "tiktok"
+        ? "Không rõ TikTok đã nhận bài chưa. Cần kiểm tra trong ứng dụng TikTok trước khi thử lại."
+        : "Không rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.", channel,
       error instanceof PublishImageError || error instanceof PublishPreflightError ? false : undefined);
   }
 }
@@ -324,7 +428,8 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
 export async function publishApprovedItem(
   workspaceId: string,
   itemId: string,
-  actorId: string
+  actorId: string,
+  options: PublishItemOptions = {},
 ): Promise<{ status: "success" | "partial" | "failed"; channels: ChannelResult[] }> {
   await requireMembership(actorId, workspaceId, ["reviewer", "admin"]);
   const db = createAdminClient();
@@ -334,7 +439,7 @@ export async function publishApprovedItem(
   const { data: rows, error: variantError } = await db.from("variants")
     .select("id,workspace_id,content_item_id,channel,status,content_hash,body,asset_ids,hashtags")
     .eq("workspace_id", workspaceId).eq("content_item_id", itemId)
-    .in("channel", ["facebook", "instagram"]);
+    .in("channel", ["facebook", "instagram", "tiktok"]);
   if (variantError || !rows || !rows.length) throw new PublishGateError();
   const variants = rows as VariantRow[];
   // Validate the entire group before posting either channel.
@@ -351,7 +456,7 @@ export async function publishApprovedItem(
   const channels: ChannelResult[] = [];
   for (const variant of variants) {
     try {
-      channels.push(await runChannel(variant, actorId));
+      channels.push(await runChannel(variant, actorId, options));
     } catch (error) {
       if (error instanceof PublishGateError && !channels.some(result => result.status === "success")) {
         throw error;

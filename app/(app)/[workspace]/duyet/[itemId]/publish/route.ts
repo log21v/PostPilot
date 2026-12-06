@@ -27,8 +27,19 @@ export async function POST(request: Request, context: Context) {
     !request.headers.get("content-type")?.startsWith("application/json")) {
     return Response.json({ message: "Yêu cầu không hợp lệ." }, { status: 400 });
   }
+  let tiktokPrivacyLevel: string | undefined;
   try {
-    const result = await publishApprovedItem(member.workspace_id, itemId, member.user_id);
+    const body = (await request.json()) as { tiktokPrivacyLevel?: unknown } | null;
+    if (body && typeof body.tiktokPrivacyLevel === "string" && body.tiktokPrivacyLevel.trim()) {
+      tiktokPrivacyLevel = body.tiktokPrivacyLevel.trim();
+    }
+  } catch {
+    // Empty or non-JSON body still rejected above if content-type missing; empty JSON {} is fine.
+  }
+  try {
+    const result = tiktokPrivacyLevel
+      ? await publishApprovedItem(member.workspace_id, itemId, member.user_id, { tiktokPrivacyLevel })
+      : await publishApprovedItem(member.workspace_id, itemId, member.user_id);
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof PublishGateError) {

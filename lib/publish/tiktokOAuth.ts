@@ -1,0 +1,475 @@
+import "server-only";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { serverEnv } from "@/lib/env";
+import { decryptToken, encryptToken } from "@/lib/supabase/crypto";
+
+export const TIKTOK_AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/";
+export const TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
+export const TIKTOK_USER_INFO_URL =
+  "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name";
+export const TIKTOK_SCOPES = "user.info.basic,video.publish";
+export const DEFAULT_APP_BASE_URL = "https://post-pilot-azure-ten.vercel.app";
+export const TIKTOK_STATE_COOKIE = "pp_tiktok_oauth_state";
+
+const STATE_TTL_MS = 10 * 60 * 1000;
+const REFRESH_BUFFER_MS = 5 * 60 * 1000;
+const TIMEOUT_MS = 20_000;
+
+export class TikTokOAuthError extends Error {
+  constructor(
+    message: string,
+    readonly code: "config" | "state" | "exchange" | "refresh" | "expired" = "exchange",
+  ) {
+    super(message);
+    this.name = "TikTokOAuthError";
+  }
+}
+
+export interface TikTokOAuthStatePayload {
+  workspaceId: string;
+  workspaceSlug: string;
+  userId: string;
+  returnTo: string;
+  nonce: string;
+  exp: number;
+}
+
+export interface TikTokTokenResponse {
+  accessToken: string;
+  refreshToken: string;
+  openId: string;
+  expiresIn: number;
+  refreshExpiresIn: number;
+  scope?: string;
+}
+
+export interface TikTokOAuthFetchDeps {
+  fetch?: typeof fetch;
+  now?: () => number;
+}
+
+export function resolveTikTokRedirectUri(baseUrl?: string): string {
+  const raw = (baseUrl ?? process.env.APP_BASE_URL ?? DEFAULT_APP_BASE_URL).trim();
+  const normalized = raw.replace(/\/+$/, "");
+  return `${normalized}/api/tiktok/callback`;
+}
+
+export function sanitizeTikTokReturnTo(
+  raw: string | null | undefined,
+  workspaceSlug: string,
+): string {
+  const fallback = `/${encodeURIComponent(workspaceSlug)}/tao-noi-dung`;
+  if (!raw || typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.includes("\\")) {
+    return fallback;
+  }
+  return trimmed;
+}
+
+function resolveHmacSecret(secretOverride?: string): Buffer {
+  const raw = secretOverride ?? serverEnv().TOKEN_ENCRYPTION_KEY;
+  return createHmac("sha256", Buffer.from(raw, "base64"))
+    .update("postpilot:tiktok:oauth:state:v1", "utf8")
+    .digest();
+}
+
+export function signTikTokOAuthState(
+  input: Omit<TikTokOAuthStatePayload, "nonce" | "exp"> & {
+    nonce?: string;
+    exp?: number;
+  },
+  secretOverride?: string,
+  nowMs: number = Date.now(),
+): string {
+  const payload: TikTokOAuthStatePayload = {
+    workspaceId: input.workspaceId,
+    workspaceSlug: input.workspaceSlug,
+    userId: input.userId,
+    returnTo: sanitizeTikTokReturnTo(input.returnTo, input.workspaceSlug),
+    nonce: input.nonce ?? randomBytes(16).toString("base64url"),
+    exp: input.exp ?? nowMs + STATE_TTL_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = createHmac("sha256", resolveHmacSecret(secretOverride))
+    .update(encoded, "utf8")
+    .digest("base64url");
+  return `${encoded}.${sig}`;
+}
+
+export function verifyTikTokOAuthState(
+  state: string,
+  secretOverride?: string,
+  nowMs: number = Date.now(),
+): TikTokOAuthStatePayload {
+  if (!state || typeof state !== "string") {
+    throw new TikTokOAuthError("Thiếu mã xác thực kết nối TikTok.", "state");
+  }
+  const parts = state.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new TikTokOAuthError("Mã xác thực kết nối TikTok không hợp lệ.", "state");
+  }
+  const [encoded, providedSig] = parts;
+  const expectedSig = createHmac("sha256", resolveHmacSecret(secretOverride))
+    .update(encoded, "utf8")
+    .digest();
+  let providedBuf: Buffer;
+  try {
+    providedBuf = Buffer.from(providedSig, "base64url");
+  } catch {
+    throw new TikTokOAuthError("Mã xác thực kết nối TikTok không hợp lệ.", "state");
+  }
+  if (providedBuf.length !== expectedSig.length || !timingSafeEqual(providedBuf, expectedSig)) {
+    throw new TikTokOAuthError("Mã xác thực kết nối TikTok không khớp.", "state");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+  } catch {
+    throw new TikTokOAuthError("Không đọc được mã xác thực kết nối TikTok.", "state");
+  }
+
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new TikTokOAuthError("Mã xác thực kết nối TikTok không hợp lệ.", "state");
+  }
+  const record = parsed as Record<string, unknown>;
+  if (
+    typeof record.workspaceId !== "string" ||
+    !record.workspaceId ||
+    typeof record.workspaceSlug !== "string" ||
+    !record.workspaceSlug ||
+    typeof record.userId !== "string" ||
+    !record.userId ||
+    typeof record.returnTo !== "string" ||
+    typeof record.nonce !== "string" ||
+    typeof record.exp !== "number"
+  ) {
+    throw new TikTokOAuthError("Mã xác thực kết nối TikTok thiếu thông tin.", "state");
+  }
+
+  if (record.exp <= nowMs) {
+    throw new TikTokOAuthError("Phiên kết nối TikTok đã hết hạn. Vui lòng thử lại.", "state");
+  }
+
+  return {
+    workspaceId: record.workspaceId,
+    workspaceSlug: record.workspaceSlug,
+    userId: record.userId,
+    returnTo: sanitizeTikTokReturnTo(record.returnTo, record.workspaceSlug),
+    nonce: record.nonce,
+    exp: record.exp,
+  };
+}
+
+export function buildTikTokAuthorizeUrl(params: {
+  clientKey: string;
+  redirectUri: string;
+  state: string;
+  scope?: string;
+}): string {
+  const url = new URL(TIKTOK_AUTH_URL);
+  url.searchParams.set("client_key", params.clientKey);
+  url.searchParams.set("scope", params.scope ?? TIKTOK_SCOPES);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("redirect_uri", params.redirectUri);
+  url.searchParams.set("state", params.state);
+  return url.toString();
+}
+
+function requireTikTokClientCredentials(): { clientKey: string; clientSecret: string } {
+  const env = serverEnv();
+  const clientKey = env.TIKTOK_CLIENT_KEY?.trim() ?? "";
+  const clientSecret = env.TIKTOK_CLIENT_SECRET?.trim() ?? "";
+  if (!clientKey || !clientSecret) {
+    throw new TikTokOAuthError(
+      "Chưa cấu hình khóa kết nối TikTok (TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET).",
+      "config",
+    );
+  }
+  return { clientKey, clientSecret };
+}
+
+function parseTokenPayload(
+  raw: unknown,
+  code: "exchange" | "refresh",
+): TikTokTokenResponse {
+  if (typeof raw !== "object" || raw === null) {
+    throw new TikTokOAuthError("TikTok trả phản hồi không đọc được.", code);
+  }
+  const obj = raw as Record<string, unknown>;
+  const data =
+    typeof obj.data === "object" && obj.data !== null
+      ? (obj.data as Record<string, unknown>)
+      : obj;
+
+  if (typeof obj.error === "string" && obj.error && obj.error !== "ok") {
+    throw new TikTokOAuthError(
+      code === "refresh"
+        ? "Không làm mới được kết nối TikTok. Vui lòng kết nối lại kênh TikTok."
+        : "TikTok từ chối cấp quyền kết nối. Vui lòng thử lại.",
+      code,
+    );
+  }
+
+  const accessToken = typeof data.access_token === "string" ? data.access_token.trim() : "";
+  const refreshToken = typeof data.refresh_token === "string" ? data.refresh_token.trim() : "";
+  const openId = typeof data.open_id === "string" ? data.open_id.trim() : "";
+  const expiresIn =
+    typeof data.expires_in === "number" && Number.isFinite(data.expires_in) && data.expires_in > 0
+      ? data.expires_in
+      : 86_400;
+  const refreshExpiresIn =
+    typeof data.refresh_expires_in === "number" &&
+    Number.isFinite(data.refresh_expires_in) &&
+    data.refresh_expires_in > 0
+      ? data.refresh_expires_in
+      : 365 * 86_400;
+
+  if (!accessToken || !openId) {
+    throw new TikTokOAuthError(
+      code === "refresh"
+        ? "Không nhận được token mới từ TikTok. Vui lòng kết nối lại kênh TikTok."
+        : "TikTok không trả đủ thông tin tài khoản. Vui lòng thử lại.",
+      code,
+    );
+  }
+
+  return {
+    accessToken,
+    refreshToken,
+    openId,
+    expiresIn,
+    refreshExpiresIn,
+    scope: typeof data.scope === "string" ? data.scope : undefined,
+  };
+}
+
+export async function exchangeTikTokCode(
+  input: {
+    clientKey?: string;
+    clientSecret?: string;
+    code: string;
+    redirectUri: string;
+  },
+  deps: TikTokOAuthFetchDeps = {},
+): Promise<TikTokTokenResponse> {
+  const creds =
+    input.clientKey && input.clientSecret
+      ? { clientKey: input.clientKey, clientSecret: input.clientSecret }
+      : requireTikTokClientCredentials();
+  const body = new URLSearchParams({
+    client_key: creds.clientKey,
+    client_secret: creds.clientSecret,
+    code: input.code,
+    grant_type: "authorization_code",
+    redirect_uri: input.redirectUri,
+  });
+
+  const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
+  let response: Response;
+  try {
+    response = await doFetch(TIKTOK_TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new TikTokOAuthError("Không kết nối được tới máy chủ TikTok. Vui lòng thử lại.", "exchange");
+  }
+
+  if (!response.ok) {
+    throw new TikTokOAuthError("TikTok từ chối đổi mã xác thực. Vui lòng kết nối lại.", "exchange");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await response.text());
+  } catch {
+    throw new TikTokOAuthError("Không đọc được phản hồi từ TikTok.", "exchange");
+  }
+
+  return parseTokenPayload(parsed, "exchange");
+}
+
+export async function refreshTikTokToken(
+  input: {
+    clientKey?: string;
+    clientSecret?: string;
+    refreshToken: string;
+  },
+  deps: TikTokOAuthFetchDeps = {},
+): Promise<TikTokTokenResponse> {
+  const creds =
+    input.clientKey && input.clientSecret
+      ? { clientKey: input.clientKey, clientSecret: input.clientSecret }
+      : requireTikTokClientCredentials();
+  const body = new URLSearchParams({
+    client_key: creds.clientKey,
+    client_secret: creds.clientSecret,
+    grant_type: "refresh_token",
+    refresh_token: input.refreshToken,
+  });
+
+  const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
+  let response: Response;
+  try {
+    response = await doFetch(TIKTOK_TOKEN_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new TikTokOAuthError("Không kết nối được tới TikTok để làm mới phiên đăng nhập.", "refresh");
+  }
+
+  if (!response.ok) {
+    throw new TikTokOAuthError(
+      "Phiên kết nối TikTok đã hết hạn. Vui lòng kết nối lại kênh TikTok.",
+      "refresh",
+    );
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await response.text());
+  } catch {
+    throw new TikTokOAuthError("Không đọc được phản hồi làm mới token từ TikTok.", "refresh");
+  }
+
+  return parseTokenPayload(parsed, "refresh");
+}
+
+export async function fetchTikTokDisplayName(
+  accessToken: string,
+  deps: TikTokOAuthFetchDeps = {},
+): Promise<string | null> {
+  const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
+  try {
+    const response = await doFetch(TIKTOK_USER_INFO_URL, {
+      method: "GET",
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      data?: { user?: { display_name?: string } };
+    };
+    const name = payload?.data?.user?.display_name?.trim();
+    return name || null;
+  } catch {
+    return null;
+  }
+}
+
+export interface StoredTikTokConnection {
+  id?: string;
+  open_id?: string | null;
+  account_name?: string | null;
+  token_encrypted: string;
+  token_expires_at: string | null;
+  refresh_token_encrypted?: string | null;
+  refresh_token_expires_at?: string | null;
+}
+
+/**
+ * Trả về access token TikTok còn hiệu lực. Nếu token đã hết hạn hoặc sắp hết hạn (<= 5 phút),
+ * tự động gọi `refresh_token` và cập nhật lại `channel_connections`.
+ */
+export async function ensureValidTikTokAccessToken(
+  db: SupabaseClient,
+  workspaceId: string,
+  connection: StoredTikTokConnection,
+  deps: TikTokOAuthFetchDeps & {
+    clientKey?: string;
+    clientSecret?: string;
+    encryptionKey?: string;
+  } = {},
+): Promise<{ accessToken: string; refreshed: boolean }> {
+  const now = deps.now ?? (() => Date.now());
+  const nowMs = now();
+  const expiresAtMs = connection.token_expires_at ? Date.parse(connection.token_expires_at) : Number.NaN;
+  const needsRefresh = !Number.isFinite(expiresAtMs) || expiresAtMs <= nowMs + REFRESH_BUFFER_MS;
+
+  if (!needsRefresh) {
+    try {
+      return {
+        accessToken: decryptToken(connection.token_encrypted, deps.encryptionKey),
+        refreshed: false,
+      };
+    } catch {
+      throw new TikTokOAuthError(
+        "Token TikTok không đọc được. Cần kết nối lại kênh TikTok.",
+        "expired",
+      );
+    }
+  }
+
+  if (!connection.refresh_token_encrypted) {
+    throw new TikTokOAuthError(
+      "Token TikTok đã hết hạn và chưa có mã làm mới. Cần kết nối lại kênh TikTok.",
+      "expired",
+    );
+  }
+
+  if (connection.refresh_token_expires_at) {
+    const refreshExp = Date.parse(connection.refresh_token_expires_at);
+    if (Number.isFinite(refreshExp) && refreshExp <= nowMs) {
+      throw new TikTokOAuthError(
+        "Phiên kết nối TikTok đã hết hạn. Cần kết nối lại kênh TikTok.",
+        "expired",
+      );
+    }
+  }
+
+  let refreshTokenPlain: string;
+  try {
+    refreshTokenPlain = decryptToken(connection.refresh_token_encrypted, deps.encryptionKey);
+  } catch {
+    throw new TikTokOAuthError(
+      "Mã làm mới TikTok không đọc được. Cần kết nối lại kênh TikTok.",
+      "expired",
+    );
+  }
+
+  const refreshed = await refreshTikTokToken(
+    {
+      clientKey: deps.clientKey,
+      clientSecret: deps.clientSecret,
+      refreshToken: refreshTokenPlain,
+    },
+    deps,
+  );
+
+  const nextTokenEncrypted = encryptToken(refreshed.accessToken, deps.encryptionKey);
+  const nextRefreshEncrypted = refreshed.refreshToken
+    ? encryptToken(refreshed.refreshToken, deps.encryptionKey)
+    : connection.refresh_token_encrypted;
+  const nextExpiresAt = new Date(nowMs + refreshed.expiresIn * 1000).toISOString();
+  const nextRefreshExpiresAt = refreshed.refreshToken
+    ? new Date(nowMs + refreshed.refreshExpiresIn * 1000).toISOString()
+    : connection.refresh_token_expires_at ?? null;
+
+  const updateQuery = db
+    .from("channel_connections")
+    .update({
+      token_encrypted: nextTokenEncrypted,
+      token_expires_at: nextExpiresAt,
+      refresh_token_encrypted: nextRefreshEncrypted,
+      refresh_token_expires_at: nextRefreshExpiresAt,
+      updated_at: new Date(nowMs).toISOString(),
+    })
+    .eq("workspace_id", workspaceId)
+    .eq("channel", "tiktok");
+
+  if (connection.id) {
+    await updateQuery.eq("id", connection.id);
+  } else {
+    await updateQuery;
+  }
+
+  return { accessToken: refreshed.accessToken, refreshed: true };
+}
