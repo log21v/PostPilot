@@ -110,6 +110,10 @@ export async function loadKnowledge(
       result: retrieveKnowledge(inputs, { workspaceId: membership.workspace_id, query: params.query, today }),
     };
   }
+  // QC 07/12: thương hiệu mới (không có trong bộ mẫu) không được gắn nhãn "dữ liệu mẫu"; trả kết quả rỗng từ DB.
+  if (!DEMO_KNOWLEDGE.some((c) => c.workspace_id === params.workspaceSlug)) {
+    return { source: "db", result: retrieveKnowledge([], { workspaceId: membership.workspace_id, query: params.query, today }) };
+  }
   return {
     source: "demo",
     result: retrieveKnowledge(DEMO_KNOWLEDGE, { workspaceId: params.workspaceSlug, query: params.query, today }),

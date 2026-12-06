@@ -245,6 +245,9 @@ export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput,
     word_limits: { facebook: ai.wordLimits.facebook, instagram: { max: ai.wordLimits.instagram.max } },
     ...(input.postFooter.trim() ? { post_footer: input.postFooter } : {}),
     ...(input.emailSignature.trim() ? { email_signature: input.emailSignature } : {}),
+    // QC 07/12: ngành và mục tiêu để bước viết bài dùng văn phong ngành và lời kêu gọi đúng tầng phễu.
+    industry: input.industry,
+    goals: [...input.goals],
   };
 }
 

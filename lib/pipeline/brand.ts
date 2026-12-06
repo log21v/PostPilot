@@ -141,11 +141,16 @@ export interface BrandProfileDraft {
   post_footer?: string;
   /** Long 07/12 (mục #6, cách A): chữ ký tự gắn vào cuối mọi bản nháp email; gỡ ra trước khi kiểm. */
   email_signature?: string;
+  /** QC 07/12: mã ngành (Hồ sơ DN) để lấy văn phong ngành (industryPlaybook). */
+  industry?: string;
+  /** QC 07/12: mục tiêu kinh doanh (Hồ sơ DN) để chọn lời kêu gọi theo tầng phễu. */
+  goals?: string[];
 }
 
 /** GIC_02 mục 4.1 (Ecomdy demo). */
 export const ECOMDY_DEMO_BRAND: BrandProfileDraft = {
   workspace_id: "ecomdy-demo",
+  industry: "marketing_agency",
   name: "Ecomdy",
   voice: [
     "Chuyên nghiệp, rõ ràng, thân thiện; xưng \"Ecomdy\", gọi người đọc là \"bạn\".",
@@ -169,6 +174,7 @@ export const ECOMDY_DEMO_BRAND: BrandProfileDraft = {
 /** GIC_10 mục 3 và B05 mục 1 (Nắng Sân Trường Studio, hư cấu demo dựng trên dữ liệu đã ẩn danh). */
 export const NST_DEMO_BRAND: BrandProfileDraft = {
   workspace_id: "nang-san-truong-studio",
+  industry: "photography_events",
   name: "Nắng Sân Trường Studio",
   voice: [
     "Xưng \"NST\" hoặc \"tụi mình\"; gọi người đọc \"các bạn\", \"lớp mình\". Không dùng \"quý khách\".",

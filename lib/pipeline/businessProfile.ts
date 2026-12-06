@@ -2,6 +2,7 @@
 // Doanh nghiệp nhập thông tin MỘT lần → Hydrogen suy ra hồ sơ (khách hàng mục tiêu, nhóm khách, giọng văn,
 // từ không dùng theo ngành + chính sách chung) → người dùng xem/sửa → xác nhận → pipeline viết bài dùng hồ sơ này.
 // Thuần logic + gọi Gemini qua deps: không đọc DB ở đây (xem workspaceBrand.ts).
+import { buildIndustryProfileGuidance } from "./industryPlaybook";
 import { callGeminiJsonWithFallback, GeminiError, type GeminiDeps, type GeminiImage } from "./gemini";
 import { HUMANIZER_VI_RULES } from "./humanizerVi";
 import {
@@ -126,6 +127,9 @@ export function buildBusinessProfilePrompt(
   ];
   const samples = (extras.sampleTexts ?? []).filter((t) => t.trim());
   const parts = [block("THÔNG TIN DOANH NGHIỆP", lines.join("\n"))];
+  // QC 07/12: dữ liệu văn phong ngành giúp suy ra giọng văn, từ không dùng, lưu ý ngành sát hơn.
+  const industryGuide = buildIndustryProfileGuidance(input.industry);
+  if (industryGuide) parts.push(industryGuide);
   samples.forEach((t, i) => parts.push(block(`BÀI VIẾT MẪU ${i + 1}`, t.slice(0, 3000))));
   if (extras.imageCount) {
     parts.push(

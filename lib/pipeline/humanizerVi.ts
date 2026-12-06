@@ -45,6 +45,14 @@ const TONE_PATTERNS: readonly TonePattern[] = [
   },
   { label: "câu kết khẩu hiệu", re: words("còn\\s+chần\\s+chừ\\s+gì\\s+nữa|đừng\\s+bỏ\\s+lỡ|còn\\s+chờ\\s+gì\\s+nữa"), strong: true },
   { label: "câu kiểu chatbot", re: words("dưới\\s+đây\\s+là|hy\\s+vọng\\s+bài\\s+viết|nếu\\s+bạn\\s+cần\\s+thêm"), strong: true },
+  // QC 07/12: câu mở bài sáo trong bộ văn phong 14 ngành (core-engine §4).
+  {
+    label: "mở bài sáo",
+    re: words(
+      "trong\\s+bối\\s+cảnh\\s+hiện\\s+nay|trong\\s+thời\\s+đại\\s+(?:4\\.0|công\\s+nghệ\\s+số|số)|không\\s+thể\\s+phủ\\s+nhận\\s+rằng|bạn\\s+đang\\s+tìm\\s+kiếm\\s+một\\s+giải\\s+pháp\\s+hoàn\\s+hảo",
+    ),
+    strong: true,
+  },
   {
     label: "mượn uy tín mơ hồ",
     re: words("các\\s+chuyên\\s+gia\\s+(?:cho\\s+rằng|khuyên)|nhiều\\s+nghiên\\s+cứu\\s+(?:chỉ\\s+ra|cho\\s+thấy)"),
