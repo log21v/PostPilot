@@ -19,7 +19,8 @@ const TIMEOUT_MS = 20_000;
 export class TikTokOAuthError extends Error {
   constructor(
     message: string,
-    readonly code: "config" | "state" | "exchange" | "refresh" | "expired" = "exchange",
+    readonly code: "config" | "state" | "exchange" | "refresh" | "expired" | "network" = "exchange",
+    readonly apiErrorCode?: string,
   ) {
     super(message);
     this.name = "TikTokOAuthError";
@@ -205,11 +206,15 @@ function parseTokenPayload(
       : obj;
 
   if (typeof obj.error === "string" && obj.error && obj.error !== "ok") {
+    const apiCode = obj.error.trim();
+    const logId = typeof obj.log_id === "string" ? obj.log_id : undefined;
+    console.warn("[tiktok][oauth] token_endpoint_error", { action: code, apiCode, logId });
     throw new TikTokOAuthError(
       code === "refresh"
-        ? "Không làm mới được kết nối TikTok. Vui lòng kết nối lại kênh TikTok."
+        ? "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại."
         : "TikTok từ chối cấp quyền kết nối. Vui lòng thử lại.",
       code,
+      apiCode,
     );
   }
 
@@ -228,9 +233,14 @@ function parseTokenPayload(
       : 365 * 86_400;
 
   if (!accessToken || !openId) {
+    console.warn("[tiktok][oauth] token_payload_incomplete", {
+      action: code,
+      hasAccessToken: Boolean(accessToken),
+      hasOpenId: Boolean(openId),
+    });
     throw new TikTokOAuthError(
       code === "refresh"
-        ? "Không nhận được token mới từ TikTok. Vui lòng kết nối lại kênh TikTok."
+        ? "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại."
         : "TikTok không trả đủ thông tin tài khoản. Vui lòng thử lại.",
       code,
     );
@@ -323,12 +333,17 @@ export async function refreshTikTokToken(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch {
-    throw new TikTokOAuthError("Không kết nối được tới TikTok để làm mới phiên đăng nhập.", "refresh");
+    console.warn("[tiktok][oauth] refresh_network_error");
+    throw new TikTokOAuthError(
+      "Không kết nối được tới máy chủ TikTok để làm mới phiên đăng nhập. Vui lòng thử lại sau.",
+      "network",
+    );
   }
 
   if (!response.ok) {
+    console.warn("[tiktok][oauth] refresh_http_error", { status: response.status });
     throw new TikTokOAuthError(
-      "Phiên kết nối TikTok đã hết hạn. Vui lòng kết nối lại kênh TikTok.",
+      "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại.",
       "refresh",
     );
   }
@@ -337,7 +352,11 @@ export async function refreshTikTokToken(
   try {
     parsed = JSON.parse(await response.text());
   } catch {
-    throw new TikTokOAuthError("Không đọc được phản hồi làm mới token từ TikTok.", "refresh");
+    console.warn("[tiktok][oauth] refresh_parse_error");
+    throw new TikTokOAuthError(
+      "Không đọc được phản hồi làm mới kết nối từ TikTok. Hãy bấm Kết nối TikTok để kết nối lại.",
+      "refresh",
+    );
   }
 
   return parseTokenPayload(parsed, "refresh");
@@ -401,16 +420,18 @@ export async function ensureValidTikTokAccessToken(
         refreshed: false,
       };
     } catch {
+      console.warn("[tiktok][oauth] decrypt_access_failed", { workspaceId });
       throw new TikTokOAuthError(
-        "Token TikTok không đọc được. Cần kết nối lại kênh TikTok.",
+        "Kết nối TikTok đã hết hạn hoặc không đọc được. Hãy bấm Kết nối TikTok để kết nối lại.",
         "expired",
       );
     }
   }
 
   if (!connection.refresh_token_encrypted) {
+    console.warn("[tiktok][oauth] missing_refresh_token", { workspaceId });
     throw new TikTokOAuthError(
-      "Token TikTok đã hết hạn và chưa có mã làm mới. Cần kết nối lại kênh TikTok.",
+      "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại.",
       "expired",
     );
   }
@@ -418,8 +439,9 @@ export async function ensureValidTikTokAccessToken(
   if (connection.refresh_token_expires_at) {
     const refreshExp = Date.parse(connection.refresh_token_expires_at);
     if (Number.isFinite(refreshExp) && refreshExp <= nowMs) {
+      console.warn("[tiktok][oauth] refresh_token_expired", { workspaceId });
       throw new TikTokOAuthError(
-        "Phiên kết nối TikTok đã hết hạn. Cần kết nối lại kênh TikTok.",
+        "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại.",
         "expired",
       );
     }
@@ -429,8 +451,9 @@ export async function ensureValidTikTokAccessToken(
   try {
     refreshTokenPlain = decryptToken(connection.refresh_token_encrypted, deps.encryptionKey);
   } catch {
+    console.warn("[tiktok][oauth] decrypt_refresh_failed", { workspaceId });
     throw new TikTokOAuthError(
-      "Mã làm mới TikTok không đọc được. Cần kết nối lại kênh TikTok.",
+      "Kết nối TikTok đã hết hạn và không tự làm mới được. Hãy bấm Kết nối TikTok để kết nối lại.",
       "expired",
     );
   }

@@ -247,16 +247,38 @@ describe("tiktok publish connector", () => {
     ]);
   });
 
-  it("queryTikTokCreatorInfo ném TikTokRejectionError khi API trả lỗi quyền", async () => {
-    const fakeFetch = vi.fn(async () =>
+  it("queryTikTokCreatorInfo phân biệt rõ lỗi token hết hạn, thiếu scope và app Sandbox/Target Users", async () => {
+    const expiredFetch = vi.fn(async () =>
       new Response(
         JSON.stringify({ error: { code: "access_token_invalid", message: "invalid" } }),
         { status: 401 },
       ),
     ) as unknown as typeof fetch;
 
-    await expect(queryTikTokCreatorInfo("bad_token", { fetch: fakeFetch })).rejects.toThrow(
-      TikTokRejectionError,
+    await expect(queryTikTokCreatorInfo("bad_token", { fetch: expiredFetch })).rejects.toThrow(
+      /Kết nối TikTok đã hết hạn hoặc thiếu quyền/,
+    );
+
+    const scopeFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ error: { code: "scope_not_authorized", message: "missing scope" } }),
+        { status: 403 },
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(queryTikTokCreatorInfo("no_scope", { fetch: scopeFetch })).rejects.toThrow(
+      /thiếu quyền đăng video/,
+    );
+
+    const sandboxFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ error: { code: "user_has_no_permission", message: "not target user" } }),
+        { status: 403 },
+      ),
+    ) as unknown as typeof fetch;
+
+    await expect(queryTikTokCreatorInfo("sandbox_token", { fetch: sandboxFetch })).rejects.toThrow(
+      /Target Users/,
     );
   });
 });

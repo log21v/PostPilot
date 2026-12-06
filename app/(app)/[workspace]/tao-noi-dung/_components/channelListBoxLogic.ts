@@ -50,12 +50,19 @@ export function formatSelectedChannelsSummary(selection: ChannelSelection): stri
 /** Tính trạng thái hiển thị từng kênh theo số ảnh và việc có video đính kèm hay không. */
 export function getChannelOptionStates(imageCount: number, hasVideo = false): ChannelOptionState[] {
   const igAllowed = instagramAllowedForImageCount(imageCount);
-  return CHANNEL_OPTIONS.filter((opt) => opt.key !== "tiktok" || hasVideo).map((opt) => {
+  return CHANNEL_OPTIONS.map((opt) => {
     if (opt.key === "instagram" && !igAllowed) {
       return {
         ...opt,
         disabled: true,
         hiddenLabel: `tạm ẩn (>${MAX_INSTAGRAM_IMAGES} ảnh)`,
+      };
+    }
+    if (opt.key === "tiktok" && !hasVideo) {
+      return {
+        ...opt,
+        disabled: true,
+        hiddenLabel: "Cần đính kèm video",
       };
     }
     return {
@@ -69,6 +76,7 @@ export function getChannelOptionStates(imageCount: number, hasVideo = false): Ch
 export interface InstagramLimitReconcileResult {
   selection: ChannelSelection;
   rememberedInstagram: boolean | null;
+  tiktokAutoDisabled: boolean;
 }
 
 /**
@@ -98,9 +106,11 @@ export function reconcileChannelsForImageCount(
     nextRemembered = null;
   }
 
+  let tiktokAutoDisabled = false;
   if (!hasVideo && nextSelection.tiktok) {
     nextSelection = { ...nextSelection, tiktok: false };
+    tiktokAutoDisabled = true;
   }
 
-  return { selection: nextSelection, rememberedInstagram: nextRemembered };
+  return { selection: nextSelection, rememberedInstagram: nextRemembered, tiktokAutoDisabled };
 }
