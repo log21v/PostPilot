@@ -11,7 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({ createAdminClient: mocks.createAdminCl
 vi.mock("@/lib/media/signed", () => ({ getSignedMediaUrls: mocks.getSignedMediaUrls }));
 
 import type { Membership } from "@/lib/types/db";
-import { DEMO_ITEM_ID, readReview } from "./read";
+import { DEMO_ITEM_ID, ReadReviewError, readReview } from "./read";
 
 const MEMBER: Membership = {
   id: "m1",
@@ -25,16 +25,30 @@ const NEW_ITEM_ID = "11111111-1111-4111-8111-111111111111";
 const V1 = "22222222-2222-4222-8222-222222222222";
 
 function makeFakeDb(opts: {
-  listItems: { id: string; title: string; status: string; created_by: string | null }[];
-  singleItem?: { id: string; title: string; status: string; created_by: string | null } | null;
+  listItems: {
+    id: string;
+    title: string;
+    status: string;
+    created_by: string | null;
+    canceled_at?: string | null;
+    cancel_reason?: string | null;
+  }[];
+  singleItem?: {
+    id: string;
+    title: string;
+    status: string;
+    created_by: string | null;
+    canceled_at?: string | null;
+    cancel_reason?: string | null;
+  } | null;
   variants?: {
     id: string;
     channel: string;
     body: string;
     status: string;
     content_hash: string;
-    asset_ids: string[];
-    hashtags: string[];
+    asset_ids: string[] | null;
+    hashtags: string[] | null;
   }[];
   checks?: {
     id: string;
@@ -50,13 +64,36 @@ function makeFakeDb(opts: {
   }[];
   history?: { id: string; actor_id: string; variant_id: string | null; created_at: string; action: string }[];
   users?: Record<string, string>;
+  rejectMigration0016?: boolean;
+  variantsError?: { message: string };
+  failGetUserById?: boolean;
+  onContentItemsSelect?: (cols: string) => void;
 }) {
   const from = (table: string) => ({
-    select() {
+    select(cols = "") {
+      if (table === "content_items") opts.onContentItemsSelect?.(cols);
       const filters: Record<string, unknown> = {};
       const resolveList = () => {
-        if (table === "content_items") return { data: opts.listItems, error: null };
-        if (table === "variants") return { data: opts.variants ?? [], error: null };
+        if (table === "content_items") {
+          const inStatuses = Array.isArray(filters.status) ? filters.status : [];
+          if (
+            opts.rejectMigration0016 &&
+            (cols.includes("canceled_at") || inStatuses.includes("cancelled"))
+          ) {
+            return {
+              data: null,
+              error: {
+                code: "22P02",
+                message: 'invalid input value for enum content_status: "cancelled"',
+              },
+            };
+          }
+          return { data: opts.listItems, error: null };
+        }
+        if (table === "variants") {
+          if (opts.variantsError) return { data: null, error: opts.variantsError };
+          return { data: opts.variants ?? [], error: null };
+        }
         if (table === "approval_events") return { data: opts.history ?? [], error: null };
         if (table === "publish_records") return { data: [], error: null };
         if (table === "checks") return { data: opts.checks ?? [], error: null };
@@ -99,9 +136,12 @@ function makeFakeDb(opts: {
     from,
     auth: {
       admin: {
-        getUserById: vi.fn(async (id: string) => ({
-          data: { user: { user_metadata: { name: opts.users?.[id] ?? "Thành viên" } } },
-        })),
+        getUserById: vi.fn(async (id: string) => {
+          if (opts.failGetUserById) throw new Error("user not found");
+          return {
+            data: { user: { user_metadata: { name: opts.users?.[id] ?? "Thành viên" } } },
+          };
+        }),
       },
     },
   };
@@ -351,5 +391,96 @@ describe("readReview (C13 bổ sung)", () => {
       "https://example.supabase.co/sign/1",
       "https://example.supabase.co/sign/2",
     ]);
+  });
+
+  it("tự fallback khi DB chưa chạy migration 0016 và đọc được bài cũ kênh tin nhắn không ảnh", async () => {
+    const selects: string[] = [];
+    const db = makeFakeDb({
+      rejectMigration0016: true,
+      onContentItemsSelect: (cols) => selects.push(cols),
+      listItems: [
+        { id: NEW_ITEM_ID, title: "Bài cũ 03/12", status: "pending_review", created_by: "u-lan" },
+      ],
+      variants: [
+        {
+          id: V1,
+          channel: "message",
+          body: "Tin nhắn chăm sóc khách hàng",
+          status: "pending_review",
+          content_hash: "d".repeat(64),
+          asset_ids: null,
+          hashtags: null,
+        },
+      ],
+      users: { "u-lan": "Lan" },
+    });
+    mocks.createAdminClient.mockReturnValue(db);
+
+    const review = await readReview(MEMBER, NEW_ITEM_ID);
+    expect(review?.id).toBe(NEW_ITEM_ID);
+    expect(review?.author).toBe("Lan");
+    expect(review?.canceledAt).toBeNull();
+    expect(review?.variants[0]).toMatchObject({
+      channel: "message",
+      images: [],
+      hashtags: [],
+      video: null,
+    });
+    expect(selects).toEqual([
+      "id,title,status,created_by,canceled_at,cancel_reason",
+      "id,title,status,created_by",
+    ]);
+  });
+
+  it("không sập khi getUserById lỗi hoặc getSignedMediaUrls lỗi, vẫn trả canceledAt/cancelReason", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.getSignedMediaUrls.mockRejectedValue(new Error("storage timeout"));
+    const db = makeFakeDb({
+      failGetUserById: true,
+      listItems: [
+        {
+          id: NEW_ITEM_ID,
+          title: "Bài đã hủy",
+          status: "cancelled",
+          created_by: "u-deleted",
+          canceled_at: "2026-12-05T10:00:00Z",
+          cancel_reason: "Đổi chiến dịch",
+        },
+      ],
+      variants: [
+        {
+          id: V1,
+          channel: "facebook",
+          body: "Nội dung FB",
+          status: "cancelled",
+          content_hash: "e".repeat(64),
+          asset_ids: ["asset-1"],
+          hashtags: ["#test"],
+        },
+      ],
+    });
+    mocks.createAdminClient.mockReturnValue(db);
+
+    const review = await readReview(MEMBER, NEW_ITEM_ID);
+    expect(review?.author).toBe("Thành viên");
+    expect(review?.canceledAt).toBe("2026-12-05T10:00:00Z");
+    expect(review?.cancelReason).toBe("Đổi chiến dịch");
+    expect(review?.variants[0]?.images).toEqual([]);
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it("ném ReadReviewError có mã lỗi rõ ràng khi truy vấn variants thất bại", async () => {
+    const db = makeFakeDb({
+      listItems: [{ id: NEW_ITEM_ID, title: "Bài lỗi", status: "pending_review", created_by: null }],
+      variantsError: { message: "connection lost" },
+    });
+    mocks.createAdminClient.mockReturnValue(db);
+
+    await expect(readReview(MEMBER, NEW_ITEM_ID)).rejects.toMatchObject({
+      name: "ReadReviewError",
+      code: "DETAIL_VARIANTS_QUERY_FAILED",
+    });
+    await expect(readReview(MEMBER, NEW_ITEM_ID)).rejects.toBeInstanceOf(ReadReviewError);
   });
 });

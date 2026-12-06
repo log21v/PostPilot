@@ -158,6 +158,7 @@ export interface DraftPreviewDrawerProps {
   review: Review | null;
   canApprove: boolean;
   onClose: () => void;
+  onRetry?: () => void;
   onChanged: (itemId: string) => void;
   onRequestEdit: (item: { id: string; title: string; status: string; scheduledAtLabel?: string | null }) => void;
   onRequestCancel: (item: { id: string; title: string }) => void;
@@ -174,6 +175,7 @@ export function DraftPreviewDrawer({
   review,
   canApprove,
   onClose,
+  onRetry,
   onChanged,
   onRequestEdit,
   onRequestCancel,
@@ -552,8 +554,8 @@ export function DraftPreviewDrawer({
         className="fixed inset-0 cursor-default bg-black/35 transition-opacity"
       />
 
-      {/* Khung trượt bên phải 600px (toàn màn trên điện thoại) */}
-      <aside className="relative z-10 flex h-full w-full flex-col border-l border-border bg-background shadow-2xl sm:w-[600px] sm:max-w-[94vw]">
+      {/* Khung trượt bên phải ~55% màn hình (tối thiểu 600px, tối đa 960px, toàn màn trên điện thoại) */}
+      <aside className="relative z-10 flex h-full w-full flex-col border-l border-border bg-background shadow-2xl sm:w-[clamp(600px,55vw,960px)] sm:max-w-[94vw]">
         {/* Đầu drawer */}
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border bg-surface px-4 py-3">
           <div className="min-w-0 flex-1">
@@ -595,9 +597,15 @@ export function DraftPreviewDrawer({
           {loadError && !review && (
             <div
               role="alert"
-              className="rounded-card border border-state-action-border bg-state-action-bg p-3 text-body text-state-action"
+              className="flex flex-col items-start gap-3 rounded-card border border-state-action-border bg-state-action-bg p-4 text-body text-state-action"
             >
-              {loadError}
+              <p className="font-semibold">Không tải được chi tiết bài viết</p>
+              <p className="text-caption text-foreground">{loadError}</p>
+              {onRetry && (
+                <Button variant="secondary" type="button" onClick={onRetry}>
+                  Thử lại
+                </Button>
+              )}
             </div>
           )}
 

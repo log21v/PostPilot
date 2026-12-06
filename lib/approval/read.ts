@@ -26,6 +26,29 @@ const REVIEWABLE_STATUSES = [
   "cancelled",
 ] as const;
 
+const LEGACY_REVIEWABLE_STATUSES = REVIEWABLE_STATUSES.filter((s) => s !== "cancelled");
+
+export type ReadReviewErrorCode =
+  | "DETAIL_LIST_QUERY_FAILED"
+  | "DETAIL_ITEM_QUERY_FAILED"
+  | "DETAIL_VARIANTS_QUERY_FAILED"
+  | "DETAIL_HISTORY_QUERY_FAILED"
+  | "DETAIL_PUBLICATIONS_QUERY_FAILED"
+  | "DETAIL_CHECKS_QUERY_FAILED"
+  | "DETAIL_MEDIA_FAILED";
+
+export class ReadReviewError extends Error {
+  readonly code: ReadReviewErrorCode;
+  readonly detail?: string;
+
+  constructor(code: ReadReviewErrorCode, message: string, detail?: string) {
+    super(message);
+    this.name = "ReadReviewError";
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
 interface ContentItemRow {
   id: string;
   title: string;
@@ -52,16 +75,43 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   const db = createAdminClient();
   const { workspace_id, user_id } = membership;
 
-  const listRes = await db
+  // Tương thích ngược nếu DB chưa chạy migration 0016 (chưa có cột canceled_at/cancel_reason hoặc enum cancelled)
+  let reviewableItems: ContentItemRow[] = [];
+  let supportsCancelFields = true;
+
+  const listFullRes = await db
     .from("content_items")
-    .select("id,title,status,created_by")
+    .select("id,title,status,created_by,canceled_at,cancel_reason")
     .eq("workspace_id", workspace_id)
     .in("status", [...REVIEWABLE_STATUSES])
     .order("updated_at", { ascending: false })
     .limit(20);
-  if (listRes.error) throw new Error("Không tải được danh sách bài cần duyệt.");
 
-  const reviewableItems = (listRes.data ?? []) as ContentItemRow[];
+  if (listFullRes.error) {
+    supportsCancelFields = false;
+    const listFallbackRes = await db
+      .from("content_items")
+      .select("id,title,status,created_by")
+      .eq("workspace_id", workspace_id)
+      .in("status", [...LEGACY_REVIEWABLE_STATUSES])
+      .order("updated_at", { ascending: false })
+      .limit(20);
+    if (listFallbackRes.error) {
+      throw new ReadReviewError(
+        "DETAIL_LIST_QUERY_FAILED",
+        "Không tải được danh sách bài cần duyệt.",
+        listFallbackRes.error.message,
+      );
+    }
+    reviewableItems = (listFallbackRes.data ?? []) as ContentItemRow[];
+  } else {
+    reviewableItems = (listFullRes.data ?? []) as ContentItemRow[];
+  }
+
+  const itemSelectColumns = supportsCancelFields
+    ? "id,title,status,created_by,canceled_at,cancel_reason"
+    : "id,title,status,created_by";
+
   let item: ContentItemRow | null = null;
 
   if (requestedItemId) {
@@ -70,11 +120,17 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     if (!item) {
       const { data, error } = await db
         .from("content_items")
-        .select("id,title,status,created_by")
+        .select(itemSelectColumns)
         .eq("workspace_id", workspace_id)
         .eq("id", requestedItemId)
         .maybeSingle();
-      if (error) throw new Error("Không tải được bài cần duyệt.");
+      if (error) {
+        throw new ReadReviewError(
+          "DETAIL_ITEM_QUERY_FAILED",
+          "Không tải được thông tin bài viết.",
+          error.message,
+        );
+      }
       item = (data as ContentItemRow | null) ?? null;
     }
   } else {
@@ -85,11 +141,17 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     if (!item) {
       const { data, error } = await db
         .from("content_items")
-        .select("id,title,status,created_by")
+        .select(itemSelectColumns)
         .eq("workspace_id", workspace_id)
         .eq("id", DEMO_ITEM_ID)
         .maybeSingle();
-      if (error) throw new Error("Không tải được bài cần duyệt.");
+      if (error) {
+        throw new ReadReviewError(
+          "DETAIL_ITEM_QUERY_FAILED",
+          "Không tải được thông tin bài viết.",
+          error.message,
+        );
+      }
       item = (data as ContentItemRow | null) ?? null;
     }
   }
@@ -111,7 +173,20 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       .eq("content_item_id", item.id)
       .order("created_at", { ascending: false }),
   ]);
-  if (versions.error || history.error) throw new Error("Không tải được phiên bản hoặc lịch sử duyệt.");
+  if (versions.error) {
+    throw new ReadReviewError(
+      "DETAIL_VARIANTS_QUERY_FAILED",
+      "Không tải được nội dung các kênh của bài viết.",
+      versions.error.message,
+    );
+  }
+  if (history.error) {
+    throw new ReadReviewError(
+      "DETAIL_HISTORY_QUERY_FAILED",
+      "Không tải được lịch sử duyệt bài viết.",
+      history.error.message,
+    );
+  }
 
   const variantIds = versions.data.map((row) => String(row.id));
   const [publications, checksRes, scheduleSummary] = await Promise.all([
@@ -132,8 +207,20 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       : Promise.resolve({ data: [], error: null }),
     getItemScheduleSummary(workspace_id, item.id).catch(() => null),
   ]);
-  if (publications.error) throw new Error("Không tải được kết quả đăng.");
-  if (checksRes.error) throw new Error("Không tải được cảnh báo kiểm tra.");
+  if (publications.error) {
+    throw new ReadReviewError(
+      "DETAIL_PUBLICATIONS_QUERY_FAILED",
+      "Không tải được kết quả đăng bài.",
+      publications.error.message,
+    );
+  }
+  if (checksRes.error) {
+    throw new ReadReviewError(
+      "DETAIL_CHECKS_QUERY_FAILED",
+      "Không tải được cảnh báo kiểm tra.",
+      checksRes.error.message,
+    );
+  }
 
   const checkRows = (checksRes.data ?? []) as CheckRow[];
   const dismissedRows = checkRows.filter((row) => Boolean(row.overridden_at));
@@ -141,7 +228,17 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     (row) => row.severity === "review" && row.overridable && !row.overridden_at,
   );
 
-  const assetIds = [...new Set(versions.data.flatMap((row) => row.asset_ids as string[]))];
+  const assetIds = [
+    ...new Set(
+      versions.data.flatMap((row) =>
+        Array.isArray(row.asset_ids)
+          ? (row.asset_ids as unknown[]).filter(
+              (id): id is string => typeof id === "string" && id.length > 0,
+            )
+          : [],
+      ),
+    ),
+  ];
   type AssetMetaRow = {
     id: string;
     kind: string | null;
@@ -166,22 +263,33 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   }
   const allSignIds = [...new Set([...assetIds, ...thumbnailIds])];
   const links = allSignIds.length
-    ? await getSignedMediaUrls(user_id, workspace_id, allSignIds)
+    ? await getSignedMediaUrls(user_id, workspace_id, allSignIds).catch((err: unknown) => {
+        console.warn(
+          "[duyet/readReview] Không tạo được URL ký media:",
+          err instanceof Error ? err.message : "unknown",
+        );
+        return new Map<string, string>();
+      })
     : new Map<string, string>();
-  if (assetIds.some((id) => !links.has(id))) {
-    throw new Error("Không đọc được ảnh hoặc video của bài.");
-  }
 
   const names = new Map<string, string>();
-  const actors = new Set<string>(history.data.map((event) => String(event.actor_id)));
+  const actors = new Set<string>(
+    history.data
+      .map((event) => (event.actor_id ? String(event.actor_id) : ""))
+      .filter(Boolean),
+  );
   if (item.created_by) actors.add(item.created_by);
   for (const row of dismissedRows) {
     if (row.overridden_by) actors.add(row.overridden_by);
   }
   await Promise.all(
     [...actors].map(async (id) => {
-      const { data } = await db.auth.admin.getUserById(id);
-      names.set(id, String(data.user?.user_metadata?.name ?? "Thành viên"));
+      try {
+        const { data } = await db.auth.admin.getUserById(id);
+        names.set(id, String(data?.user?.user_metadata?.name ?? "Thành viên"));
+      } catch {
+        names.set(id, "Thành viên");
+      }
     }),
   );
 
@@ -240,7 +348,11 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       status: String(row.status),
     })),
     variants: versions.data.map((row) => {
-      const ids = row.asset_ids as string[];
+      const ids = Array.isArray(row.asset_ids)
+        ? (row.asset_ids as unknown[]).filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          )
+        : [];
       const videoId = ids.find((id) => {
         const meta = assetMetaById.get(id);
         return meta?.kind === "video" || Boolean(meta?.mime_type?.startsWith("video/"));
@@ -253,11 +365,15 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       return {
         id: String(row.id),
         channel: String(row.channel),
-        body: String(row.body),
-        hash: String(row.content_hash),
+        body: String(row.body ?? ""),
+        hash: String(row.content_hash ?? ""),
         status: String(row.status),
-        hashtags: row.hashtags as string[],
-        images: videoUrl ? [] : ids.map((id) => links.get(id)!),
+        hashtags: Array.isArray(row.hashtags) ? (row.hashtags as string[]) : [],
+        images: videoUrl
+          ? []
+          : ids
+              .map((id) => links.get(id))
+              .filter((url): url is string => typeof url === "string" && url.length > 0),
         video: videoUrl
           ? {
               url: videoUrl,
