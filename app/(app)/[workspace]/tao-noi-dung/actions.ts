@@ -545,6 +545,8 @@ export type GenerateVariantsActionResult =
       model: string;
       knowledgeUsed: KnowledgeReference[];
       knowledgeSource: "db" | "demo";
+      /** Hồ sơ doanh nghiệp: chân bài đã gắn (để trình duyệt gỡ ra khi kiểm lại). */
+      postFooter?: string;
       timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
@@ -676,6 +678,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       matrix,
       ...result,
       variants: variantsWithFooter,
+      postFooter: brand.post_footer ?? "",
       ...saved,
       model: configuredGeminiModel(),
       knowledgeUsed,

@@ -208,3 +208,18 @@ describe("aiEditDraft", () => {
     expect(res).toEqual({ mode: "full", text: "Chào [Tên khách], nội dung email.", hashtags: [] });
   });
 });
+
+describe("AI sửa cả bài: dòng nguồn theo luật PR #50, D59 (lần test thật 06/12)", () => {
+  const full = { ...BASE_INPUT, mode: "full" as const, selection: undefined };
+  it("bài tự giới thiệu (nơi đăng là chính thương hiệu, không ngày, không link) → dặn KHÔNG thêm dòng Nguồn", () => {
+    const prompt = buildAiEditPrompt({
+      ...full,
+      source: { title: "Thông báo", publisher: "Ecomdy", url: "", published_date: "" },
+    });
+    expect(prompt).toContain('KHÔNG thêm dòng "Nguồn:"');
+    expect(prompt).not.toContain("chưa rõ ngày");
+  });
+  it("nguồn bên ngoài có link → vẫn giữ dòng nguồn như cũ", () => {
+    expect(buildAiEditPrompt(full)).toContain("Giữ dòng nguồn đứng riêng");
+  });
+});

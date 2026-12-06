@@ -336,6 +336,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
   const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
   const [knowledgeSource, setKnowledgeSource] = useState<"db" | "demo">("demo");
+  // Hồ sơ doanh nghiệp: chân bài server đã gắn vào bài (để kiểm lại phía trình duyệt gỡ ra đúng).
+  const [postFooter, setPostFooter] = useState<string>("");
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
@@ -808,6 +810,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setMatrix(writeRes.matrix);
     setKnowledgeUsed(writeRes.knowledgeUsed);
     setKnowledgeSource(writeRes.knowledgeSource);
+    setPostFooter(writeRes.postFooter ?? "");
     setUsedModel(writeRes.model);
     savedVariantIds.current = writeRes.variantIds;
     setSavedContentItemId(writeRes.contentItemId);
@@ -1588,7 +1591,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   );
   const clientRecheckedReviews =
     drafts && effectiveDrafts
-      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews)
+      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews, postFooter)
       : reviews;
   const effectiveReviews = applyFlagStatesToReviews(clientRecheckedReviews, flagStatesByRef);
 
@@ -2025,6 +2028,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
             <DraftsReview
               segmentNames={segmentNames}
+              postFooter={postFooter}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}
@@ -2573,6 +2577,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           {(effectiveDrafts || writeError) && (
             <DraftsReview
               segmentNames={segmentNames}
+              postFooter={postFooter}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}

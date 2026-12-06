@@ -1109,3 +1109,15 @@ feat/mt-p3a-analyze-image
   - Nút chọn logo làm lại bằng tiếng Việt ("Chọn ảnh logo" / "Đổi logo" / "Bỏ logo", có ảnh xem trước), thay cho "Choose File / No file chosen" của trình duyệt.
   - `npm run check` xanh (1045 test), `npm run build` xanh. Đã kiểm giao diện trên máy.
 - **Đổi số migration (06/12):** `main` đã có `0011_tiktok_channel`, `0012`, `0013` của Long, nên migration hồ sơ doanh nghiệp đổi thành **`0014_business_profile.sql`** (chạy sau 0013). Đã gộp `main` mới (#76, #77), không xung đột.
+- **Test thật trên máy sau khi Thùy chạy migration 0014 (06/12, tài khoản Vy, Nắng Sân Trường Studio):**
+  - **Tạo hồ sơ (Bộ 1):** Hydrogen ~20 giây; DB lưu `draft` rồi `confirmed` (có người xác nhận, `footer_text` đồng bộ). Người mua: đại diện lớp / ban cán sự (lớp 12 cần phụ huynh đồng ý chi phí); người dùng: học sinh lớp 12, sinh viên năm cuối; 2 nhóm khách; 15 từ không dùng; lời kêu gọi đúng xưng hô.
+  - **Viết bài** (dán thông báo mở lịch, không link):
+    - Bước nhóm khách dùng đúng 2 nhóm của hồ sơ (cả 2 "Chưa rõ" vì thông báo không nói rõ lớp 12 hay sinh viên).
+    - Facebook "Đạt": không emoji, liệt kê bằng •, xưng "tụi mình" / "lớp mình", lời kêu gọi đúng nguyên văn hồ sơ, 5 hashtag của hồ sơ, **chân bài tự gắn cuối bài và không bị gắn cờ**, không có dòng nguồn.
+    - Instagram có cờ độ dài 97/80 chữ (đã kiểm: chân bài được gỡ trước khi đếm, cờ đúng).
+  - **Phát hiện 2 lỗi, đã sửa:**
+    - (1) AI sửa cả bài tự thêm "Nguồn: Nắng Sân Trường Studio, chưa rõ ngày.": prompt AI sửa chưa áp luật PR #50 / D59. Nay dùng `hasCitableSource` như bước viết bài.
+    - (2) Sau khi sửa, chân bài bị gắn cờ "Có thông tin cá nhân" (hotline): màn hình kiểm lại trên trình duyệt chưa biết chân bài. Nay server trả `postFooter` cùng kết quả viết bài, `recheckEditedDraftClient` gỡ chân bài trước khi kiểm nội dung (độ dài caption Instagram vẫn tính cả chân bài).
+  - **Chạy lại sau khi sửa:** AI sửa Instagram không còn dòng nguồn, không còn cờ hotline, chân bài giữ nguyên; Instagram "Đạt".
+  - Gọi Gemini thật: khoảng 13 lần (1 Hydrogen tạo hồ sơ; 2 lượt viết bài, mỗi lượt 4 bước; 2 lần AI sửa và kiểm lại), ước ~0,14 USD. Không bấm Gửi duyệt; DB chỉ có bản nháp.
+  - Test +4. `npm run check` xanh (1071 test), `npm run build` xanh.
