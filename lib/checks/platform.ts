@@ -222,3 +222,23 @@ export function checkChannelImageCount(
 
   return [];
 }
+
+/**
+ * Gợi ý mềm cho Instagram Reels: nên có chú thích ngắn gọn (mức `info`, bỏ qua được,
+ * KHÔNG nằm trong `HARD_PLATFORM_SPEC_RULE_IDS`).
+ */
+export function checkInstagramReelCaption(caption: string): CheckFlag[] {
+  if (caption.trim().length > 0) return [];
+  return [
+    {
+      rule_id: "IG_REEL_CAPTION_RECOMMENDED",
+      category: "platform_spec",
+      severity: "info",
+      evidence: "Chưa có chú thích cho Reels",
+      explanation: "Instagram Reels nên có chú thích ngắn gọn để tăng khả năng tiếp cận.",
+      suggestion: "Thêm 1–2 câu mô tả nội dung video và hashtag liên quan (có thể bỏ qua nếu muốn đăng không chú thích).",
+      overridable: true,
+      detected_by: "code",
+    },
+  ];
+}

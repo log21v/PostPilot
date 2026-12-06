@@ -14,6 +14,8 @@ import {
   createAttachedImageId,
   createInitialImageStages,
   failRunningImageStages,
+  hasAttachedVideo,
+  isAllowedVideoMime,
   isAttachedImageReady,
   moveImage,
   parseProcessNdjsonLine,
@@ -21,7 +23,7 @@ import {
   replaceImage as replaceImageInList,
   updateImageStage,
   validateSelectedImageFile,
-  type AllowedImageMime,
+  type AllowedMediaMime,
   type AttachedImageState,
   type ImagePipelineStage,
   type ProcessImageResult,
@@ -31,7 +33,9 @@ import {
   MAX_UPLOAD_CONCURRENCY,
   planBatchAddFiles,
   runWithConcurrency,
+  type AttachedMediaMode,
 } from "./uploadQueueLogic";
+import { extractVideoMetadataAndThumbnail } from "./videoClient";
 
 async function postJson(
   url: string,
@@ -270,26 +274,104 @@ export function useAttachedImageUpload({
       abortControllersRef.current.set(id, controller);
       const peopleAtStart = hasPeopleRef.current;
       const endpoint = `/${encodeURIComponent(workspace)}/kho-media`;
+      const isVideo = isAllowedVideoMime(file.type);
 
       let originalSaved = false;
       try {
-        patchImageById(id, {
-          status: "uploading",
-          progress: 15,
-          statusText: "Đang tải lên…",
-          errorText: null,
-        });
-        setImageStages((prev) =>
-          prev.some((s) => s.status === "running")
-            ? prev
-            : updateImageStage(createInitialImageStages(), "img_upload", { status: "running" }),
-        );
+        let videoDurationSeconds: number | null = null;
+        let videoWidth: number | undefined;
+        let videoHeight: number | undefined;
+        let thumbnailAssetId: string | null = null;
+        let thumbnailFallbackDataUrl: string | null = null;
+
+        if (isVideo) {
+          patchImageById(id, {
+            status: "uploading",
+            progress: 8,
+            statusText: "Đang kiểm tra thời lượng video…",
+            errorText: null,
+            mediaType: "video",
+            mimeType: file.type,
+          });
+          setImageStages((prev) =>
+            prev.some((s) => s.status === "running")
+              ? prev
+              : updateImageStage(createInitialImageStages(), "img_upload", { status: "running" }),
+          );
+
+          const meta = await extractVideoMetadataAndThumbnail(file);
+          if (cancelledIdsRef.current.has(id)) return;
+          videoDurationSeconds = meta.durationSeconds;
+          videoWidth = meta.width > 0 ? meta.width : undefined;
+          videoHeight = meta.height > 0 ? meta.height : undefined;
+          thumbnailFallbackDataUrl = meta.thumbnailDataUrl;
+
+          patchImageById(id, {
+            progress: 18,
+            statusText: meta.thumbnailBlob ? "Đang tải ảnh bìa video…" : "Đang chuẩn bị tải video…",
+            localPreviewUrl: meta.thumbnailDataUrl,
+            durationSeconds: meta.durationSeconds,
+            width: videoWidth ?? null,
+            height: videoHeight ?? null,
+          });
+
+          if (meta.thumbnailBlob && meta.thumbnailBlob.size > 0) {
+            const thumbTicket = await postJson(
+              `${endpoint}/upload`,
+              {
+                fileName: `${file.name.replace(/\.[^.]+$/, "") || "video"}-cover.jpg`,
+                mime: "image/jpeg",
+                size: meta.thumbnailBlob.size,
+                rightsConfirmed: true,
+              },
+              controller.signal,
+            );
+            if (cancelledIdsRef.current.has(id)) return;
+            const thumbPut = await fetch(thumbTicket.signedUrl, {
+              method: "PUT",
+              headers: {
+                "content-type": "image/jpeg",
+                "x-upsert": "false",
+              },
+              body: meta.thumbnailBlob,
+              signal: controller.signal,
+            });
+            if (!thumbPut.ok) {
+              throw new Error("Không tải được ảnh bìa video lên kho riêng.");
+            }
+            if (cancelledIdsRef.current.has(id)) return;
+            await postJson(
+              `${endpoint}/complete`,
+              {
+                assetId: thumbTicket.assetId,
+                mime: "image/jpeg",
+                hasIdentifiablePeople: peopleAtStart,
+                rightsConfirmed: true,
+              },
+              controller.signal,
+            );
+            if (cancelledIdsRef.current.has(id)) return;
+            thumbnailAssetId = thumbTicket.assetId;
+          }
+        } else {
+          patchImageById(id, {
+            status: "uploading",
+            progress: 15,
+            statusText: "Đang tải lên…",
+            errorText: null,
+          });
+          setImageStages((prev) =>
+            prev.some((s) => s.status === "running")
+              ? prev
+              : updateImageStage(createInitialImageStages(), "img_upload", { status: "running" }),
+          );
+        }
 
         const ticket = await postJson(
           `${endpoint}/upload`,
           {
             fileName: file.name,
-            mime: file.type as AllowedImageMime,
+            mime: file.type as AllowedMediaMime,
             size: file.size,
             rightsConfirmed: true,
           },
@@ -297,7 +379,10 @@ export function useAttachedImageUpload({
         );
         if (cancelledIdsRef.current.has(id)) return;
 
-        patchImageById(id, { progress: 35, statusText: "Đang lưu vào kho…" });
+        patchImageById(id, {
+          progress: isVideo ? 40 : 35,
+          statusText: isVideo ? "Đang tải video lên kho…" : "Đang lưu vào kho…",
+        });
         const uploaded = await fetch(ticket.signedUrl, {
           method: "PUT",
           headers: {
@@ -308,11 +393,18 @@ export function useAttachedImageUpload({
           signal: controller.signal,
         });
         if (!uploaded.ok) {
-          throw new Error("Không tải được ảnh lên kho riêng. Vui lòng thử lại.");
+          throw new Error(
+            isVideo
+              ? "Không tải được video lên kho riêng. Vui lòng thử lại."
+              : "Không tải được ảnh lên kho riêng. Vui lòng thử lại.",
+          );
         }
         if (cancelledIdsRef.current.has(id)) return;
 
-        patchImageById(id, { progress: 50, statusText: "Đang xác nhận…" });
+        patchImageById(id, {
+          progress: isVideo ? 62 : 50,
+          statusText: isVideo ? "Đang xác nhận video…" : "Đang xác nhận…",
+        });
         await postJson(
           `${endpoint}/complete`,
           {
@@ -320,6 +412,10 @@ export function useAttachedImageUpload({
             mime: file.type,
             hasIdentifiablePeople: peopleAtStart,
             rightsConfirmed: true,
+            ...(isVideo && videoDurationSeconds !== null ? { durationSeconds: videoDurationSeconds } : {}),
+            ...(isVideo && thumbnailAssetId ? { thumbnailAssetId } : {}),
+            ...(isVideo && videoWidth ? { width: videoWidth } : {}),
+            ...(isVideo && videoHeight ? { height: videoHeight } : {}),
           },
           controller.signal,
         );
@@ -328,8 +424,8 @@ export function useAttachedImageUpload({
 
         patchImageById(id, {
           status: "processing",
-          progress: 60,
-          statusText: "Đang kiểm ảnh…",
+          progress: isVideo ? 72 : 60,
+          statusText: isVideo ? "AI đang kiểm tra ảnh bìa…" : "Đang kiểm ảnh…",
           originalAssetId: ticket.assetId,
         });
         setImageStages((prev) =>
@@ -388,10 +484,13 @@ export function useAttachedImageUpload({
         const processed: ProcessImageResult = finalResult;
 
         patchImageById(id, { progress: 94, statusText: "Đang tải xem trước…" });
-        const [igPreviewRes, fbPreviewRes] = await Promise.all([
+        const [igPreviewRes, fbPreviewRes, thumbPreviewRes] = await Promise.all([
           getAttachedImagePreviewAction(workspace, processed.assetId),
           processed.fbAssetId && processed.fbAssetId !== processed.assetId
             ? getAttachedImagePreviewAction(workspace, processed.fbAssetId)
+            : Promise.resolve(null),
+          isVideo && thumbnailAssetId
+            ? getAttachedImagePreviewAction(workspace, thumbnailAssetId)
             : Promise.resolve(null),
         ]);
         if (cancelledIdsRef.current.has(id)) return;
@@ -402,6 +501,9 @@ export function useAttachedImageUpload({
             ? fbPreviewRes.signedUrl
             : null
           : previewUrl;
+        const thumbnailUrl = thumbPreviewRes?.ok
+          ? thumbPreviewRes.signedUrl
+          : thumbnailFallbackDataUrl;
 
         const readyState: AttachedImageState = {
           id,
@@ -410,6 +512,11 @@ export function useAttachedImageUpload({
           statusText: "",
           errorText: null,
           localPreviewUrl: null,
+          mediaType: isVideo ? "video" : "image",
+          mimeType: file.type,
+          durationSeconds: isVideo ? videoDurationSeconds : null,
+          thumbnailAssetId: isVideo ? thumbnailAssetId : null,
+          thumbnailUrl: isVideo ? thumbnailUrl : null,
           reanalyzing: false,
           originalAssetId: ticket.assetId,
           editedAssetId: processed.assetId,
@@ -417,10 +524,10 @@ export function useAttachedImageUpload({
           fileName: file.name,
           previewUrl,
           fbPreviewUrl,
-          width: processed.width ?? null,
-          height: processed.height ?? null,
-          fbWidth: processed.fbWidth ?? null,
-          fbHeight: processed.fbHeight ?? null,
+          width: processed.width ?? videoWidth ?? null,
+          height: processed.height ?? videoHeight ?? null,
+          fbWidth: processed.fbWidth ?? videoWidth ?? null,
+          fbHeight: processed.fbHeight ?? videoHeight ?? null,
           igAction: processed.igAction,
           padded: processed.padded,
           flags: processed.flags.map((f) => ({ ...f, detected_by: "image" })),
@@ -504,7 +611,17 @@ export function useAttachedImageUpload({
         return;
       }
 
-      const plan = planBatchAddFiles(list, imagesRef.current.length, MAX_SOCIAL_IMAGES_HARD);
+      const currentMode: AttachedMediaMode = hasAttachedVideo(imagesRef.current)
+        ? "video"
+        : imagesRef.current.length > 0
+          ? "image"
+          : "empty";
+      const plan = planBatchAddFiles(
+        list,
+        imagesRef.current.length,
+        MAX_SOCIAL_IMAGES_HARD,
+        currentMode,
+      );
       setErrorText(plan.errorMessage);
       setRightsWarning(null);
       if (plan.accepted.length === 0) return;
@@ -514,18 +631,24 @@ export function useAttachedImageUpload({
 
       for (const file of plan.accepted) {
         const id = createAttachedImageId();
+        const isVideo = isAllowedVideoMime(file.type);
         cancelledIdsRef.current.delete(id);
         filesByIdRef.current.set(id, file);
-        const localUrl = createObjectUrlSafe(file);
+        const localUrl = isVideo ? null : createObjectUrlSafe(file);
         if (localUrl) objectUrlsRef.current.set(id, localUrl);
 
         placeholders.push({
           id,
           status: "uploading",
           progress: 5,
-          statusText: "Đang chờ tải…",
+          statusText: isVideo ? "Đang chờ kiểm tra video…" : "Đang chờ tải…",
           errorText: null,
           localPreviewUrl: localUrl,
+          mediaType: isVideo ? "video" : "image",
+          mimeType: file.type,
+          durationSeconds: null,
+          thumbnailAssetId: null,
+          thumbnailUrl: null,
           reanalyzing: false,
           originalAssetId: "",
           editedAssetId: "",
@@ -568,8 +691,15 @@ export function useAttachedImageUpload({
         return;
       }
       if (!imagesRef.current.some((item) => item.id === id)) return;
+      const replacingIsVideo = isAllowedVideoMime(file.type);
+      if (replacingIsVideo && imagesRef.current.length > 1) {
+        setErrorText(
+          "Không thể trộn ảnh và video trong cùng một bài. Hãy gỡ hết ảnh nếu muốn chọn video.",
+        );
+        return;
+      }
 
-      // Hủy tác vụ cũ của đúng ô ảnh này (nếu có) nhưng giữ nguyên vị trí.
+      // Hủy tác vụ cũ của đúng ô ảnh/video này (nếu có) nhưng giữ nguyên vị trí.
       queueRef.current = queueRef.current.filter((t) => t.id !== id);
       const prevCtrl = abortControllersRef.current.get(id);
       if (prevCtrl) {
@@ -584,16 +714,21 @@ export function useAttachedImageUpload({
       filesByIdRef.current.delete(id);
       filesByIdRef.current.set(nextId, file);
 
-      const localUrl = createObjectUrlSafe(file);
+      const localUrl = replacingIsVideo ? null : createObjectUrlSafe(file);
       if (localUrl) objectUrlsRef.current.set(nextId, localUrl);
 
       const placeholder: AttachedImageState = {
         id: nextId,
         status: "uploading",
         progress: 5,
-        statusText: "Đang chờ tải…",
+        statusText: replacingIsVideo ? "Đang chờ kiểm tra video…" : "Đang chờ tải…",
         errorText: null,
         localPreviewUrl: localUrl,
+        mediaType: replacingIsVideo ? "video" : "image",
+        mimeType: file.type,
+        durationSeconds: null,
+        thumbnailAssetId: null,
+        thumbnailUrl: null,
         reanalyzing: false,
         originalAssetId: "",
         editedAssetId: "",

@@ -19,6 +19,10 @@ export interface FacebookPostPreviewProps {
   imageUrl?: string | null;
   /** Danh sách nhiều ảnh theo đúng thứ tự đăng bài. */
   imageUrls?: readonly string[];
+  /** Đường dẫn video (khi bài đính kèm 1 video thay cho ảnh). */
+  videoUrl?: string | null;
+  /** Ảnh bìa (poster) của video. */
+  videoPosterUrl?: string | null;
   imageAlt?: string;
   device?: PreviewDevice;
   /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
@@ -107,6 +111,8 @@ export function FacebookPostPreview({
   caption,
   imageUrl,
   imageUrls,
+  videoUrl = null,
+  videoPosterUrl = null,
   imageAlt,
   device = "desktop",
   imageMaxHeightClass = "max-h-[38vh]",
@@ -232,8 +238,34 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      {/* Ảnh: 1 ảnh giữ tỷ lệ gốc; nhiều ảnh dựng lưới xấp xỉ bố cục Facebook */}
-      {resolvedUrls.length === 0 ? (
+      {/* Video hoặc Ảnh: video hiện trình phát có nút mở rộng; ảnh giữ lưới FB */}
+      {videoUrl ? (
+        <div className="relative flex w-full items-center justify-center border-y border-border/60 bg-black">
+          <video
+            src={videoUrl}
+            poster={videoPosterUrl ?? undefined}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={`Video bài viết Facebook của ${displayName}`}
+            className={`block ${imageMaxHeightClass} w-full bg-black object-contain`}
+          />
+          {!onImageClick && (
+            <button
+              ref={lastTriggerRef}
+              type="button"
+              aria-label="Mở video toàn màn hình"
+              onClick={(event) => {
+                event.stopPropagation();
+                handleOpenImage(0, event.currentTarget);
+              }}
+              className="absolute right-2.5 top-2.5 inline-flex cursor-pointer items-center rounded-full bg-black/65 px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              Mở lớn
+            </button>
+          )}
+        </div>
+      ) : resolvedUrls.length === 0 ? (
         <div
           className={`flex aspect-[1.91/1] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
         >
@@ -353,7 +385,9 @@ export function FacebookPostPreview({
       {!onImageClick && (
         <ImageLightbox
           open={lightboxOpen}
-          urls={resolvedUrls}
+          urls={videoUrl ? undefined : resolvedUrls}
+          videoUrl={videoUrl}
+          videoPoster={videoPosterUrl}
           initialIndex={lightboxIndex}
           alt={resolvedImageAlt}
           onClose={() => setLightboxOpen(false)}

@@ -3,14 +3,20 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { requireMembership } from "@/lib/auth/membership";
 import { createAdminClient } from "@/lib/supabase/server";
-import type { AllowedImageMimeType } from "@/lib/types/db";
+import type {
+  AllowedImageMimeType,
+  AllowedMediaMimeType,
+  AllowedVideoMimeType,
+} from "@/lib/types/db";
 
 export const MEDIA_BUCKET = "media";
 
-const MIME_TO_EXT: Record<AllowedImageMimeType, string> = {
+export const MIME_TO_EXT: Record<AllowedMediaMimeType, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
 };
 
 export class MediaValidationError extends Error {
@@ -35,6 +41,14 @@ export function isAllowedImageMime(mime: string): mime is AllowedImageMimeType {
   return mime === "image/jpeg" || mime === "image/png" || mime === "image/webp";
 }
 
+export function isAllowedVideoMime(mime: string): mime is AllowedVideoMimeType {
+  return mime === "video/mp4" || mime === "video/quicktime";
+}
+
+export function isAllowedMediaMime(mime: string): mime is AllowedMediaMimeType {
+  return isAllowedImageMime(mime) || isAllowedVideoMime(mime);
+}
+
 export interface SignedUploadResult {
   assetId: string;
   storagePath: string;
@@ -44,8 +58,8 @@ export interface SignedUploadResult {
 }
 
 /**
- * Cấp signed upload URL để trình duyệt tải ảnh thẳng lên bucket riêng tư `media`.
- * Đường dẫn cố định `{workspace_id}/{asset_id}.{ext}`, từ chối mọi MIME ngoài JPEG/PNG/WebP.
+ * Cấp signed upload URL để trình duyệt tải ảnh hoặc video thẳng lên bucket riêng tư `media`.
+ * Đường dẫn cố định `{workspace_id}/{asset_id}.{ext}`, chỉ nhận JPEG/PNG/WebP và MP4/MOV.
  */
 export async function createSignedUpload(
   userId: string,
@@ -59,9 +73,9 @@ export async function createSignedUpload(
     throw new MediaValidationError("Tên file không được để trống");
   }
 
-  if (!isAllowedImageMime(mime)) {
+  if (!isAllowedMediaMime(mime)) {
     throw new MediaValidationError(
-      "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP (không nhận video hay định dạng khác)"
+      "Chỉ hỗ trợ ảnh (JPEG, PNG, WebP) hoặc video (MP4, MOV)"
     );
   }
 

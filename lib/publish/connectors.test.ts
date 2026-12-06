@@ -10,11 +10,13 @@ import {
   MetaUnknownError,
   publishFacebookMultiPhoto,
   publishFacebookPhoto,
+  publishFacebookVideo,
 } from "./facebook";
 import {
   getInstagramContainerStatus,
   publishInstagramCarousel,
   publishInstagramPhoto,
+  publishInstagramReel,
   waitForContainerFinished,
 } from "./instagram";
 
@@ -626,5 +628,86 @@ describe("getInstagramContainerStatus + waitForContainerFinished + publishInstag
       ),
     ).rejects.toThrow(/tối đa 20 ảnh/);
     expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("publishFacebookVideo — đăng video lên Page", () => {
+  it("gọi POST /{page_id}/videos với file_url, description và access_token trong body", async () => {
+    let capturedUrl = "";
+    let capturedBody = "";
+    const doFetch = vi.fn<typeof fetch>(async (url, init) => {
+      capturedUrl = String(url);
+      capturedBody = String(init?.body ?? "");
+      return jsonResponse({ id: "99001122" });
+    });
+
+    const result = await publishFacebookVideo(
+      {
+        pageId: PAGE_ID,
+        videoUrl: "https://media.example.test/reel.mp4?sig=1",
+        caption: CAPTION,
+        accessToken: TOKEN,
+        version: "v27.0",
+      },
+      { fetch: doFetch },
+    );
+
+    expect(result).toEqual({ platformPostId: "99001122", videoId: "99001122" });
+    expect(capturedUrl).toBe(`https://graph.facebook.com/v27.0/${PAGE_ID}/videos`);
+    const params = new URLSearchParams(capturedBody);
+    expect(params.get("file_url")).toBe("https://media.example.test/reel.mp4?sig=1");
+    expect(params.get("description")).toBe(CAPTION);
+    expect(params.get("access_token")).toBe(TOKEN);
+  });
+});
+
+describe("publishInstagramReel — đăng video Reels", () => {
+  it("tạo container REELS với share_to_feed=true, chờ status_code FINISHED rồi gọi media_publish", async () => {
+    const events: string[] = [];
+    let pollCount = 0;
+    const doFetch = vi.fn<typeof fetch>(async (url, init) => {
+      const urlStr = String(url);
+      if (init?.method === "GET") {
+        pollCount += 1;
+        events.push(`poll:${pollCount}`);
+        return jsonResponse({ status_code: pollCount === 1 ? "IN_PROGRESS" : "FINISHED" });
+      }
+      const params = new URLSearchParams(String(init?.body ?? ""));
+      if (urlStr.endsWith("/media")) {
+        expect(params.get("media_type")).toBe("REELS");
+        expect(params.get("video_url")).toBe("https://media.example.test/reel.mp4?sig=2");
+        expect(params.get("caption")).toBe(CAPTION);
+        expect(params.get("share_to_feed")).toBe("true");
+        events.push("create:17988888");
+        return jsonResponse({ id: "17988888" });
+      }
+      if (urlStr.endsWith("/media_publish")) {
+        expect(params.get("creation_id")).toBe("17988888");
+        events.push("publish:18088888");
+        return jsonResponse({ id: "18088888" });
+      }
+      throw new Error(`Unexpected fetch: ${urlStr}`);
+    });
+
+    const result = await publishInstagramReel(
+      {
+        igId: IG_ID,
+        videoUrl: "https://media.example.test/reel.mp4?sig=2",
+        caption: CAPTION,
+        accessToken: TOKEN,
+        version: "v27.0",
+        onFinalPublishStart: () => events.push("final_start"),
+      },
+      { fetch: doFetch, sleep: async () => {} },
+    );
+
+    expect(result).toEqual({ platformPostId: "18088888", containerId: "17988888" });
+    expect(events).toEqual([
+      "create:17988888",
+      "poll:1",
+      "poll:2",
+      "final_start",
+      "publish:18088888",
+    ]);
   });
 });

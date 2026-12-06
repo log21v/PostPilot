@@ -37,28 +37,42 @@ export async function validateInstagramImage(path: string, workspaceId: string):
   }
 }
 
-/** Create a fresh signed URL, then check the public response before handing it to Meta. */
+/**
+ * Create a fresh signed URL for an image or video in the private bucket,
+ * then verify the public HEAD response (HTTP 200) before handing it to Meta.
+ */
+export async function signedMediaForPublish(
+  path: string,
+  workspaceId: string,
+  request: typeof fetch = fetch,
+  label: "ảnh" | "tệp" = "tệp"
+): Promise<string> {
+  const cap = label === "ảnh" ? "Ảnh" : "Tệp";
+  if (!path.startsWith(`${workspaceId}/`)) {
+    throw new PublishImageError(`${cap} không thuộc thương hiệu này.`);
+  }
+  const { data, error } = await createAdminClient().storage.from(MEDIA_BUCKET)
+    .createSignedUrl(path, 7200);
+  if (error || !data?.signedUrl) throw new PublishImageError(`Không tạo được liên kết ${label} để đăng.`);
+  const url = data.signedUrl;
+  if (!url.startsWith("https://")) throw new PublishImageError(`Liên kết ${label} không an toàn.`);
+  let response: Response;
+  try {
+    response = await request(url, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(10000) });
+  } catch {
+    throw new PublishImageError(`Chưa kiểm tra được liên kết ${label}. Vui lòng thử lại.`);
+  }
+  if (response.status !== 200) {
+    throw new PublishImageError(`Liên kết ${label} chưa mở được (cần HTTP 200).`);
+  }
+  return url;
+}
+
+/** Alias giữ tương thích ngược cho luồng ảnh hiện có. */
 export async function signedImageForPublish(
   path: string,
   workspaceId: string,
   request: typeof fetch = fetch
 ): Promise<string> {
-  if (!path.startsWith(`${workspaceId}/`)) {
-    throw new PublishImageError("Ảnh không thuộc thương hiệu này.");
-  }
-  const { data, error } = await createAdminClient().storage.from(MEDIA_BUCKET)
-    .createSignedUrl(path, 7200);
-  if (error || !data?.signedUrl) throw new PublishImageError("Không tạo được liên kết ảnh để đăng.");
-  const url = data.signedUrl;
-  if (!url.startsWith("https://")) throw new PublishImageError("Liên kết ảnh không an toàn.");
-  let response: Response;
-  try {
-    response = await request(url, { method: "HEAD", redirect: "error", signal: AbortSignal.timeout(10000) });
-  } catch {
-    throw new PublishImageError("Chưa kiểm tra được liên kết ảnh. Vui lòng thử lại.");
-  }
-  if (response.status !== 200) {
-    throw new PublishImageError("Liên kết ảnh chưa mở được (cần HTTP 200).");
-  }
-  return url;
+  return signedMediaForPublish(path, workspaceId, request, "ảnh");
 }

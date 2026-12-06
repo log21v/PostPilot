@@ -636,6 +636,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   pageName={resolveFacebookPageName(workspaceName)}
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                   imageUrls={current.images}
+                  videoUrl={current.video?.url ?? null}
+                  videoPosterUrl={current.video?.posterUrl ?? null}
                   device={previewDevice}
                   imageMaxHeightClass="max-h-[34vh]"
                 />
@@ -644,6 +646,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   username={resolveInstagramUsername(workspaceName)}
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                   imageUrls={current.images}
+                  videoUrl={current.video?.url ?? null}
+                  videoPosterUrl={current.video?.posterUrl ?? null}
                   device={previewDevice}
                   imageMaxHeightClass="max-h-[34vh]"
                 />

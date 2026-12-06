@@ -8,10 +8,18 @@ import { draftRefOf } from "./draftEditLogic";
 export const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"] as const);
 export type AllowedImageMime = "image/jpeg" | "image/png" | "image/webp";
 
+export const ALLOWED_VIDEO_MIMES = new Set(["video/mp4", "video/quicktime"] as const);
+export type AllowedVideoMime = "video/mp4" | "video/quicktime";
+
+export type AllowedMediaMime = AllowedImageMime | AllowedVideoMime;
+
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+export const MAX_VIDEO_BYTES = 45 * 1024 * 1024;
+export const MIN_VIDEO_DURATION_SECONDS = 3;
+export const MAX_VIDEO_DURATION_SECONDS = 90;
 
 export const MISSING_SOCIAL_IMAGE_ERROR =
-  "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
+  "Bài Facebook/Instagram cần 1 ảnh hoặc 1 video. Bấm Thêm ảnh/video ở cột trái.";
 
 export type ImageProcessStep = "check" | "resize" | "crop";
 export type InstagramCropAction = "keep" | "crop_4x5" | "crop_191";
@@ -162,8 +170,18 @@ export interface AttachedImageState {
   statusText?: string;
   /** Thông báo lỗi riêng của ảnh này khi status === "error". */
   errorText?: string | null;
-  /** URL tạm (ObjectURL) để hiện ảnh mờ ngay trong lúc đang tải lên. */
+  /** URL tạm (ObjectURL hoặc ảnh bìa trích từ video) để hiện ngay trong lúc đang tải lên. */
   localPreviewUrl?: string | null;
+  /** Loại tệp đính kèm: ảnh (mặc định) hoặc video. */
+  mediaType?: "image" | "video";
+  /** MIME thật của tệp (ví dụ video/mp4, video/quicktime). */
+  mimeType?: string;
+  /** Thời lượng video (giây), chỉ có với video. */
+  durationSeconds?: number | null;
+  /** ID ảnh bìa đã lưu trong bảng assets cho video. */
+  thumbnailAssetId?: string | null;
+  /** Signed URL (hoặc data URL) ảnh bìa của video. */
+  thumbnailUrl?: string | null;
   /** Đang chạy lại riêng bước AI đọc ảnh sau khi đổi ô "Ảnh có người nhận diện được". */
   reanalyzing?: boolean;
   originalAssetId: string;
@@ -205,23 +223,67 @@ export function isAllowedImageMime(mime: string): mime is AllowedImageMime {
   return ALLOWED_IMAGE_MIMES.has(mime as AllowedImageMime);
 }
 
-/** Kiểm tra file ảnh và xác nhận quyền trước khi tải lên. Trả null nếu hợp lệ. */
+export function isAllowedVideoMime(mime: string): mime is AllowedVideoMime {
+  return ALLOWED_VIDEO_MIMES.has(mime as AllowedVideoMime);
+}
+
+export function isAllowedMediaMime(mime: string): mime is AllowedMediaMime {
+  return isAllowedImageMime(mime) || isAllowedVideoMime(mime);
+}
+
+export function isAttachedVideo(
+  item: Pick<AttachedImageState, "mediaType" | "mimeType"> | null | undefined,
+): boolean {
+  if (!item) return false;
+  if (item.mediaType === "video") return true;
+  return typeof item.mimeType === "string" && item.mimeType.startsWith("video/");
+}
+
+export function hasAttachedVideo(
+  items: readonly Pick<AttachedImageState, "mediaType" | "mimeType">[],
+): boolean {
+  return items.some((item) => isAttachedVideo(item));
+}
+
+export function validateVideoDurationSeconds(durationSeconds: number): string | null {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    return "Không đọc được thời lượng video. Hãy chọn tệp MP4 hoặc MOV hợp lệ.";
+  }
+  if (durationSeconds < MIN_VIDEO_DURATION_SECONDS) {
+    return `Video quá ngắn (tối thiểu ${MIN_VIDEO_DURATION_SECONDS} giây). Hãy chọn video dài từ ${MIN_VIDEO_DURATION_SECONDS} đến ${MAX_VIDEO_DURATION_SECONDS} giây.`;
+  }
+  if (durationSeconds > MAX_VIDEO_DURATION_SECONDS) {
+    return `Video dài quá ${MAX_VIDEO_DURATION_SECONDS} giây. Hãy cắt ngắn còn tối đa ${MAX_VIDEO_DURATION_SECONDS} giây để đăng Facebook và Instagram Reels.`;
+  }
+  return null;
+}
+
+/** Kiểm tra file ảnh/video và xác nhận quyền trước khi tải lên. Trả null nếu hợp lệ. */
 export function validateSelectedImageFile(
   file: { type: string; size: number } | null,
   rightsConfirmed: boolean,
 ): string | null {
-  if (!file) return "Hãy chọn 1 ảnh JPEG, PNG hoặc WebP từ máy.";
+  if (!file) return "Hãy chọn ảnh (JPEG, PNG, WebP) hoặc video (MP4, MOV) từ máy.";
+  if (isAllowedVideoMime(file.type)) {
+    if (!Number.isFinite(file.size) || file.size < 1 || file.size > MAX_VIDEO_BYTES) {
+      return "Video cần có dung lượng không quá 45 MB.";
+    }
+    if (!rightsConfirmed) {
+      return "Hãy tích xác nhận bạn có quyền sử dụng ảnh/video này cho thương hiệu.";
+    }
+    return null;
+  }
   if (file.type.startsWith("video/")) {
-    return "Chưa hỗ trợ video. Hãy chọn ảnh JPEG, PNG hoặc WebP.";
+    return "Chỉ hỗ trợ video định dạng MP4 hoặc MOV.";
   }
   if (!isAllowedImageMime(file.type)) {
-    return "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP (không nhận định dạng khác).";
+    return "Chỉ hỗ trợ ảnh (JPEG, PNG, WebP) hoặc video (MP4, MOV).";
   }
   if (!Number.isFinite(file.size) || file.size < 1 || file.size > MAX_IMAGE_BYTES) {
     return "Ảnh cần có dung lượng không quá 20 MB.";
   }
   if (!rightsConfirmed) {
-    return "Hãy tích xác nhận bạn có quyền sử dụng ảnh này cho thương hiệu.";
+    return "Hãy tích xác nhận bạn có quyền sử dụng ảnh/video này cho thương hiệu.";
   }
   return null;
 }
@@ -281,11 +343,40 @@ export function previewUrlForChannel(
   return attached.previewUrl ?? null;
 }
 
-/** Trả danh sách URL xem trước theo thứ tự cho kênh FB/IG (chỉ ảnh sẵn sàng, bỏ ảnh đang tải hoặc lỗi). */
+export interface ChannelVideoPreview {
+  videoUrl: string;
+  posterUrl: string | null;
+  durationSeconds: number | null;
+}
+
+/** Trả thông tin video xem trước cho kênh FB/IG nếu bài đang đính kèm 1 video sẵn sàng. */
+export function videoPreviewForChannel(
+  channel: string,
+  images:
+    | readonly Pick<
+        AttachedImageState,
+        "status" | "mediaType" | "mimeType" | "previewUrl" | "fbPreviewUrl" | "thumbnailUrl" | "localPreviewUrl" | "durationSeconds"
+      >[]
+    | null
+    | undefined,
+): ChannelVideoPreview | null {
+  if (!images || images.length === 0 || !isSocialImageChannel(channel)) return null;
+  const video = images.find((item) => isAttachedVideo(item) && (!item.status || item.status === "ready"));
+  if (!video) return null;
+  const videoUrl = channel === "facebook" ? (video.fbPreviewUrl ?? video.previewUrl) : video.previewUrl;
+  if (!videoUrl || !videoUrl.trim()) return null;
+  return {
+    videoUrl,
+    posterUrl: video.thumbnailUrl ?? video.localPreviewUrl ?? null,
+    durationSeconds: video.durationSeconds ?? null,
+  };
+}
+
+/** Trả danh sách URL xem trước theo thứ tự cho kênh FB/IG (chỉ ảnh sẵn sàng, bỏ video và ảnh đang tải/lỗi). */
 export function previewUrlsForChannel(
   channel: string,
   images:
-    | readonly Pick<AttachedImageState, "status" | "previewUrl" | "fbPreviewUrl">[]
+    | readonly Pick<AttachedImageState, "status" | "mediaType" | "mimeType" | "previewUrl" | "fbPreviewUrl">[]
     | null
     | undefined,
 ): string[] {
@@ -293,6 +384,7 @@ export function previewUrlsForChannel(
   const out: string[] = [];
   for (const img of images) {
     if (img.status && img.status !== "ready") continue;
+    if (isAttachedVideo(img)) continue;
     const url = channel === "facebook" ? (img.fbPreviewUrl ?? img.previewUrl) : img.previewUrl;
     if (url && url.trim()) out.push(url);
   }

@@ -351,3 +351,98 @@ export async function publishInstagramCarousel(
     childContainerIds,
   };
 }
+
+export interface InstagramReelPublishInput {
+  /** IG user ID (tài khoản professional liên kết Page). */
+  igId: string;
+  /** URL ký tạm trỏ tới file video MP4/MOV (hạn ≥ 1 giờ). */
+  videoUrl: string;
+  caption: string;
+  accessToken: string;
+  /** Mặc định lấy từ serverEnv().META_GRAPH_VERSION; truyền vào để test. */
+  version?: string;
+  /** Gọi ngay trước bước công khai cuối POST /{igId}/media_publish. */
+  onFinalPublishStart?: () => void;
+  /** Tùy chọn poll container (mặc định chờ tối đa 90 giây). */
+  poll?: {
+    timeoutMs?: number;
+    intervalMs?: number;
+    maxIntervalMs?: number;
+  };
+}
+
+export interface InstagramReelPublishResult {
+  /** ID Reel Instagram sau khi đăng, lưu vào PublishRecord.platform_post_id. */
+  platformPostId: string;
+  /** ID container REELS đã tạo. */
+  containerId: string;
+}
+
+const DEFAULT_REEL_POLL_TIMEOUT_MS = 90_000;
+const DEFAULT_REEL_POLL_INTERVAL_MS = 2_000;
+const DEFAULT_REEL_POLL_MAX_INTERVAL_MS = 5_000;
+
+/**
+ * Đăng video Reels lên Instagram:
+ * 1. POST /{ig_id}/media { media_type: "REELS", video_url, caption, share_to_feed: "true" }.
+ * 2. Poll GET /{container_id}?fields=status_code cho tới FINISHED (mặc định tối đa ~90 giây).
+ * 3. Gọi onFinalPublishStart() rồi POST /{ig_id}/media_publish { creation_id }.
+ */
+export async function publishInstagramReel(
+  input: InstagramReelPublishInput,
+  deps: InstagramPollDeps = {},
+): Promise<InstagramReelPublishResult> {
+  const channel: ChannelType = "instagram";
+  const version = resolveGraphVersion(channel, input.version);
+  const videoUrl = assertImageUrl(channel, input.videoUrl);
+  const caption = assertCaption(channel, input.caption);
+
+  const container = await postGraphEdge({
+    channel,
+    action: "tạo khung video Reels",
+    version,
+    id: input.igId,
+    idLabel: "ID tài khoản Instagram",
+    edge: "media",
+    fields: {
+      media_type: "REELS",
+      video_url: videoUrl,
+      caption,
+      share_to_feed: "true",
+    },
+    accessToken: input.accessToken,
+    fetch: deps.fetch,
+  });
+
+  await waitForContainerFinished(
+    {
+      containerId: container.id,
+      accessToken: input.accessToken,
+      version,
+      timeoutMs: input.poll?.timeoutMs ?? DEFAULT_REEL_POLL_TIMEOUT_MS,
+      intervalMs: input.poll?.intervalMs ?? DEFAULT_REEL_POLL_INTERVAL_MS,
+      maxIntervalMs: input.poll?.maxIntervalMs ?? DEFAULT_REEL_POLL_MAX_INTERVAL_MS,
+      label: "video Reels",
+    },
+    deps,
+  );
+
+  input.onFinalPublishStart?.();
+
+  const published = await postGraphEdge({
+    channel,
+    action: "đăng video Reels",
+    version,
+    id: input.igId,
+    idLabel: "ID tài khoản Instagram",
+    edge: "media_publish",
+    fields: { creation_id: container.id },
+    accessToken: input.accessToken,
+    fetch: deps.fetch,
+  });
+
+  return {
+    platformPostId: published.id,
+    containerId: container.id,
+  };
+}

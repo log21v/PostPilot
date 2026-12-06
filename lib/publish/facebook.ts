@@ -79,6 +79,8 @@ export interface GraphPostRequest {
   /** Tham số gửi trong body; chưa gồm access_token. */
   fields: Record<string, string>;
   accessToken: string;
+  /** Giới hạn thời gian chờ (ms); mặc định 30_000. */
+  timeoutMs?: number;
   fetch?: typeof fetch;
 }
 
@@ -196,6 +198,7 @@ export async function postGraphEdge(request: GraphPostRequest): Promise<GraphPos
   body.set("access_token", accessToken);
 
   const doFetch = request.fetch ?? globalThis.fetch.bind(globalThis);
+  const timeoutMs = request.timeoutMs ?? TIMEOUT_MS;
 
   let response: Response;
   try {
@@ -203,7 +206,7 @@ export async function postGraphEdge(request: GraphPostRequest): Promise<GraphPos
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new MetaUnknownError(channel, unknownMessage(channel, action));
@@ -456,4 +459,52 @@ export async function publishFacebookMultiPhoto(
   });
 
   return { platformPostId: post.postId ?? post.id, photoIds };
+}
+
+export interface FacebookVideoPublishInput {
+  pageId: string;
+  /** Signed URL tạm thời trỏ tới file video MP4/MOV; Meta tự kéo về từ URL này. */
+  videoUrl: string;
+  caption: string;
+  accessToken: string;
+  /** Mặc định lấy từ serverEnv().META_GRAPH_VERSION; truyền vào để test. */
+  version?: string;
+}
+
+export interface FacebookVideoPublishResult {
+  /** ID video/bài trên Page. Lưu vào PublishRecord.platform_post_id. */
+  platformPostId: string;
+  /** ID video Graph tạo. */
+  videoId: string;
+}
+
+const FB_VIDEO_TIMEOUT_MS = 60_000;
+
+/**
+ * Đăng video lên Facebook Page: POST /{page_id}/videos với body
+ * file_url, description, access_token (timeout 60 giây).
+ */
+export async function publishFacebookVideo(
+  input: FacebookVideoPublishInput,
+  deps: MetaFetchDeps = {},
+): Promise<FacebookVideoPublishResult> {
+  const channel: ChannelType = "facebook";
+  const version = resolveGraphVersion(channel, input.version);
+  const videoUrl = assertImageUrl(channel, input.videoUrl);
+  const description = assertCaption(channel, input.caption);
+
+  const video = await postGraphEdge({
+    channel,
+    action: "đăng video lên Page",
+    version,
+    id: input.pageId,
+    idLabel: "ID Page Facebook",
+    edge: "videos",
+    fields: { file_url: videoUrl, description },
+    accessToken: input.accessToken,
+    timeoutMs: FB_VIDEO_TIMEOUT_MS,
+    fetch: deps.fetch,
+  });
+
+  return { platformPostId: video.postId ?? video.id, videoId: video.id };
 }

@@ -1002,37 +1002,49 @@ export async function reanalyzeAttachedImageAction(
   const db = createAdminClient();
   const { data: original, error: originalError } = await db
     .from("assets")
-    .select("id,storage_path,kind")
+    .select("id,storage_path,kind,thumbnail_asset_id")
     .eq("workspace_id", member.workspace_id)
     .eq("id", originalAssetId)
     .maybeSingle();
   if (
     originalError ||
     !original ||
-    original.kind !== "original" ||
+    (original.kind !== "original" && original.kind !== "video") ||
     !String(original.storage_path).startsWith(`${member.workspace_id}/`)
   ) {
-    return { ok: false, error: "Không tìm thấy ảnh gốc của thương hiệu." };
+    return { ok: false, error: "Không tìm thấy ảnh hoặc video gốc của thương hiệu." };
   }
 
-  // Cập nhật cờ has_identifiable_people cho ảnh gốc và các bản dẫn xuất đã tạo.
+  const thumbnailAssetId =
+    original.kind === "video" && typeof original.thumbnail_asset_id === "string" && original.thumbnail_asset_id.trim()
+      ? original.thumbnail_asset_id.trim()
+      : null;
+
+  // Cập nhật cờ has_identifiable_people cho ảnh/video gốc và các bản dẫn xuất (hoặc ảnh bìa video).
   const { error: updateOrigError } = await db
     .from("assets")
     .update({ has_identifiable_people: hasIdentifiablePeople })
     .eq("workspace_id", member.workspace_id)
     .eq("id", originalAssetId);
   if (updateOrigError) {
-    return { ok: false, error: "Chưa cập nhật được thiết lập ảnh trong kho." };
+    return { ok: false, error: "Chưa cập nhật được thiết lập tệp trong kho." };
   }
   await db
     .from("assets")
     .update({ has_identifiable_people: hasIdentifiablePeople })
     .eq("workspace_id", member.workspace_id)
     .eq("original_asset_id", originalAssetId);
+  if (thumbnailAssetId) {
+    await db
+      .from("assets")
+      .update({ has_identifiable_people: hasIdentifiablePeople })
+      .eq("workspace_id", member.workspace_id)
+      .eq("id", thumbnailAssetId);
+  }
 
   if (hasIdentifiablePeople && !isGeminiPaidKey()) {
     console.info(
-      "[image] Bỏ qua AI đọc ảnh (reanalyzeAttachedImageAction): ảnh được đánh dấu có người nhưng GEMINI_PAID_KEY chưa bật.",
+      "[image] Bỏ qua AI đọc ảnh (reanalyzeAttachedImageAction): tệp được đánh dấu có người nhưng GEMINI_PAID_KEY chưa bật.",
       { workspaceId: member.workspace_id, originalAssetId },
     );
     return {
@@ -1043,9 +1055,36 @@ export async function reanalyzeAttachedImageAction(
     };
   }
 
+  let targetPath = String(original.storage_path);
+  if (original.kind === "video") {
+    if (!thumbnailAssetId) {
+      return {
+        ok: true,
+        flags: [],
+        warning: "Video chưa có ảnh bìa để AI kiểm tra; cần người xem kỹ trước khi đăng.",
+        description: null,
+      };
+    }
+    const { data: thumb, error: thumbErr } = await db
+      .from("assets")
+      .select("id,storage_path")
+      .eq("workspace_id", member.workspace_id)
+      .eq("id", thumbnailAssetId)
+      .maybeSingle();
+    if (thumbErr || !thumb || !String(thumb.storage_path).startsWith(`${member.workspace_id}/`)) {
+      return {
+        ok: true,
+        flags: [],
+        warning: "Không tìm thấy ảnh bìa video để AI kiểm tra; cần người xem kỹ trước khi đăng.",
+        description: null,
+      };
+    }
+    targetPath = String(thumb.storage_path);
+  }
+
   const { data: file, error: downloadError } = await db.storage
     .from(MEDIA_BUCKET)
-    .download(original.storage_path);
+    .download(targetPath);
   if (downloadError || !file || file.size > MAX_ORIGINAL_BYTES) {
     return { ok: false, error: "Không đọc được ảnh gốc trong kho riêng." };
   }
