@@ -89,8 +89,12 @@ export interface PreviewViewportFrameProps {
   device: PreviewDevice;
   onDeviceChange: (device: PreviewDevice) => void;
   title?: string;
-  /** Giới hạn chiều cao vùng cuộn bên trong để trang ngoài không dài ra. */
+  /** Phần phụ bên phải thanh tiêu đề (trạng thái, nút chỉnh sửa...) đặt cạnh công tắc thiết bị. */
+  headerActions?: ReactNode;
+  /** Giới hạn chiều cao vùng cuộn bên trong khi không dùng flex fillHeight. */
   scrollMaxHeightClass?: string;
+  /** Dùng chiều cao còn lại của khung cha (flex-1 min-h-0) và chỉ cuộn bên trong khung xem trước. */
+  fillHeight?: boolean;
   children: ReactNode;
 }
 
@@ -98,16 +102,33 @@ export function PreviewViewportFrame({
   device,
   onDeviceChange,
   title = "Hiển thị trên nền tảng",
+  headerActions,
   scrollMaxHeightClass = "max-h-[calc(100vh-240px)]",
+  fillHeight = false,
   children,
 }: PreviewViewportFrameProps) {
   return (
-    <div className="flex flex-col overflow-hidden rounded-card border border-border bg-state-draft-bg/75">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-2">
+    <div
+      className={[
+        "flex flex-col overflow-hidden rounded-card border border-border bg-state-draft-bg/75",
+        fillHeight ? "min-h-0 flex-1" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface px-3 py-1.5">
         <span className="text-caption font-semibold text-foreground">{title}</span>
-        <PreviewDeviceToggle value={device} onChange={onDeviceChange} />
+        <div className="flex flex-wrap items-center gap-2">
+          {headerActions}
+          <PreviewDeviceToggle value={device} onChange={onDeviceChange} />
+        </div>
       </div>
-      <div className={`overflow-y-auto p-3 sm:p-4 ${scrollMaxHeightClass}`}>
+      <div
+        className={[
+          "overflow-y-auto p-3",
+          fillHeight ? "min-h-0 flex-1" : `sm:p-4 ${scrollMaxHeightClass}`,
+        ].join(" ")}
+      >
         <div className="mx-auto w-full">{children}</div>
       </div>
     </div>

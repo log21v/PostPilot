@@ -6,6 +6,13 @@ import { z } from "zod";
  * (route handler, server action, server component). "server-only" sẽ báo lỗi build
  * nếu lỡ import vào client component.
  */
+/** Chuẩn hóa cờ GEMINI_PAID_KEY: chấp nhận "true" hoặc "1" (không phân biệt hoa thường, bỏ khoảng trắng). */
+export function parseGeminiPaidKey(raw: string | undefined): boolean {
+  if (typeof raw !== "string") return false;
+  const normalized = raw.trim().toLowerCase();
+  return normalized === "true" || normalized === "1";
+}
+
 const ServerEnv = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1),
@@ -15,8 +22,10 @@ const ServerEnv = z.object({
   GEMINI_MODEL: z.string().min(1).default("gemini-3.8-flash"),
   // MT-P2 (D47): model rà soát cho bước 4 và đọc ảnh; gặp 503/429 tự về gemini-3.8-flash (lib/pipeline/gemini.ts).
   GEMINI_REVIEW_MODEL: z.string().min(1).default("gemini-4-hydrogen"),
-  // Chỉ đặt "true" khi GEMINI_API_KEY là key trả phí (D36); mặc định "false" để chặn gửi ảnh có người lên key miễn phí.
-  GEMINI_PAID_KEY: z.enum(["true", "false"]).catch("false"),
+  // Chỉ đặt "true" (hoặc "1") khi GEMINI_API_KEY là key trả phí (D36); mặc định "false" để chặn gửi ảnh có người lên key miễn phí.
+  GEMINI_PAID_KEY: z
+    .preprocess((v) => (typeof v === "string" && parseGeminiPaidKey(v) ? "true" : "false"), z.enum(["true", "false"]))
+    .catch("false"),
   META_GRAPH_VERSION: z.string().default("v27.0"),
   META_APP_ID: z.string().optional(),
   META_APP_SECRET: z.string().optional(),
@@ -50,11 +59,7 @@ export function requireGeminiKey(): string {
   return key;
 }
 
-/** Trả true chỉ khi GEMINI_PAID_KEY="true" (key trả phí, D36); thiếu hoặc giá trị lạ đều trả false. */
+/** Trả true khi GEMINI_PAID_KEY là "true" hoặc "1" (không phân biệt hoa thường, bỏ khoảng trắng, D36). */
 export function isGeminiPaidKey(): boolean {
-  try {
-    return serverEnv().GEMINI_PAID_KEY === "true";
-  } catch {
-    return process.env.GEMINI_PAID_KEY === "true";
-  }
+  return parseGeminiPaidKey(process.env.GEMINI_PAID_KEY);
 }

@@ -79,7 +79,8 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     });
   }
   const bannedFolded = new Set(banned.map((t) => t.toLowerCase()));
-  for (const f of checkContent(text)) {
+  const ignoreNames = [ctx.brand.name, ctx.source?.publisher ?? ""].filter(Boolean);
+  for (const f of checkContent(text, { ignoreNames })) {
     if (f.rule_id === "CNT-07") {
       const rest = termsOf(f).filter((t) => !bannedFolded.has(t.toLowerCase()));
       if (rest.length === 0) continue;

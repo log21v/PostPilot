@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getAvatarInitial, hasLink, parseCaptionSegments } from "./captionLogic";
+import { ImageLightbox } from "./ImageLightbox";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface InstagramPostPreviewProps {
@@ -10,6 +11,10 @@ export interface InstagramPostPreviewProps {
   imageUrl?: string | null;
   imageAlt?: string;
   device?: PreviewDevice;
+  /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
+  imageMaxHeightClass?: string;
+  /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
+  onImageClick?: () => void;
 }
 
 function isLongInstagramCaption(caption: string): boolean {
@@ -92,10 +97,15 @@ export function InstagramPostPreview({
   imageUrl,
   imageAlt,
   device = "desktop",
+  imageMaxHeightClass = "max-h-[38vh]",
+  onImageClick,
 }: InstagramPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const imageButtonRef = useRef<HTMLButtonElement | null>(null);
   const isMobile = device === "mobile";
   const displayUsername = username.trim() || "tai_khoan_cua_ban";
+  const resolvedImageAlt = imageAlt || `Ảnh bài viết Instagram của ${displayUsername}`;
   const initial = getAvatarInitial(displayUsername);
   const segments = parseCaptionSegments(caption);
   const captionHasLink = hasLink(caption);
@@ -143,19 +153,31 @@ export function InstagramPostPreview({
         </span>
       </div>
 
-      {/* Ảnh giữ tỷ lệ ảnh đã cắt sẵn cho IG, giới hạn chiều cao để vừa một màn */}
+      {/* Ảnh giữ tỷ lệ ảnh đã cắt sẵn cho IG, giới hạn chiều cao để vừa một màn; bấm vào mở ảnh lớn */}
       {imageUrl ? (
         <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl}
-            alt={imageAlt || `Ảnh bài viết Instagram của ${displayUsername}`}
-            className="block max-h-[48vh] w-full object-contain"
-          />
+          <button
+            ref={imageButtonRef}
+            type="button"
+            aria-label="Xem ảnh lớn"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (onImageClick) onImageClick();
+              else setLightboxOpen(true);
+            }}
+            className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imageUrl}
+              alt={resolvedImageAlt}
+              className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
+            />
+          </button>
         </div>
       ) : (
         <div
-          className={`flex aspect-[4/5] max-h-[48vh] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+          className={`flex aspect-[4/5] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
         >
           Chưa có ảnh
         </div>
@@ -224,6 +246,15 @@ export function InstagramPostPreview({
 
         <p className={`mt-2 ${metaTextClass} text-muted-foreground`}>Vừa xong</p>
       </div>
+      {!onImageClick && (
+        <ImageLightbox
+          open={lightboxOpen}
+          src={imageUrl ?? null}
+          alt={resolvedImageAlt}
+          onClose={() => setLightboxOpen(false)}
+          returnFocusTo={imageButtonRef}
+        />
+      )}
     </div>
   );
 }

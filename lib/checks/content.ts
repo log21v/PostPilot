@@ -12,6 +12,7 @@ import {
   POLICY_SOURCES,
   formatPolicySource,
 } from "@/lib/policy";
+import { findGibberishTokens } from "./gibberish";
 import { findTerms, isUnaccented, maskValue } from "./text";
 import { splitSentences } from "./sentence";
 
@@ -105,6 +106,8 @@ const URL_RE = /(?<![@\w.-])(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(\/\S*)?
 export interface ContentCheckOptions {
   /** Lớp 1 `workspace_prohibited_terms`: từ/cụm thương hiệu cấm tuyệt đối. */
   prohibitedTerms?: readonly string[];
+  /** Tên thương hiệu/nguồn cần bỏ qua khi kiểm chuỗi ký tự vô nghĩa (CNT-GIBBERISH). */
+  ignoreNames?: readonly string[];
 }
 
 function termFlag(
@@ -293,6 +296,24 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
       suggestion: "Chỉ giữ hotline/email chính thức của thương hiệu.",
       overridable: true,
     });
+  }
+
+  // CNT-GIBBERISH: chuỗi ký tự Latin vô nghĩa / gõ nhầm bàn phím (từng câu).
+  for (const sentence of units) {
+    const gibberish = findGibberishTokens(sentence, { ignoreNames: options.ignoreNames });
+    if (gibberish.length > 0) {
+      flags.push(
+        termFlag(
+          "CNT-GIBBERISH",
+          gibberish,
+          "review",
+          `Có chuỗi ký tự không có nghĩa: “${gibberish.join("”, “")}”`,
+          "Xóa hoặc sửa thành từ có nghĩa",
+          true,
+          "quy tắc đội 06/12",
+        ),
+      );
+    }
   }
 
   return flags;

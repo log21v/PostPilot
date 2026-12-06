@@ -26,6 +26,7 @@ const RULE_TITLES: Readonly<Record<string, string>> = {
   "CNT-06": "Dấu hiệu lừa đảo hoặc link rút gọn",
   "CNT-07": "Lời hứa tuyệt đối",
   "CNT-08": "Nhóm hàng bị hạn chế",
+  "CNT-GIBBERISH": "Có chuỗi ký tự vô nghĩa",
   NUMBER_NOT_IN_SOURCES: "Con số không có trong nguồn",
   BRAND_SOURCE_DATE: "Thiếu ngày công bố",
   SOURCE_DATE_MISSING: "Thiếu nguồn hoặc ngày",

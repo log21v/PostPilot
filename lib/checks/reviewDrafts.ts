@@ -241,6 +241,7 @@ const SYSTEM_INSTRUCTION = [
   "Đối chiếu từng bản với khối QUY TẮC NỀN TẢNG đúng theo kênh: vi phạm quy định nền tảng/câu tương tác/định dạng email → platform_spec; nội dung cấm tuyệt đối/đặc điểm cá nhân/lách luật → sensitive_topic. Áp dụng nguyên tắc hiểu ngữ cảnh: tin tức/giáo dục/phòng chống rủi ro được phép, cam kết thương mại quá đà thì cảnh báo.",
   "Bỏ mất điều kiện của ưu đãi trong brief (ví dụ số người tối thiểu, không cộng dồn) → missing_info.",
   "Từ/claim cấm của thương hiệu, kể cả biến thể như \"xịn nhất\", \"đẹp nhất\" → banned_term.",
+  "Chuỗi ký tự vô nghĩa hoặc gõ nhầm bàn phím (ví dụ \"asdfghjkl\", \"audmanaijvbajbvcac\") → platform_spec (mức review, trích nguyên văn chuỗi lỗi).",
   "`excerpt` phải trích nguyên văn từ bản nháp. Chỉ dùng `variant_ref` có trong danh sách. Không có lỗi thì trả mảng rỗng.",
   "MỖI CÂU TỐI ĐA MỘT CỜ: nếu một câu có nhiều vấn đề (ví dụ vừa có chi tiết không có trong nguồn vừa có từ ngữ nhạy cảm hoặc chủ đề hạn chế), hãy gộp thành MỘT cờ duy nhất cho câu đó (`excerpt` là câu đó), nêu đủ mọi vấn đề trong `explanation` và cách sửa chung trong `suggestion`.",
   "Nếu có khối ỨNG VIÊN CẢNH BÁO: xét từng ứng viên theo ngữ cảnh cả bài và nguồn/brief, trả kết quả vào `candidate_verdicts` với `keep: true` (đúng lỗi thật, như số liệu bịa/claim quá đà) hoặc `keep: false` (cảnh báo sai ngữ cảnh, như số thứ tự Bước 1/2, thành ngữ \"giết thời gian\", cụm từ bình thường \"cách tốt nhất\"), kèm `reason` tiếng Việt ngắn gọn.",

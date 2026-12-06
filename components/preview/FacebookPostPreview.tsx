@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
+import { ImageLightbox } from "./ImageLightbox";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface FacebookPostPreviewProps {
@@ -11,6 +12,10 @@ export interface FacebookPostPreviewProps {
   imageUrl?: string | null;
   imageAlt?: string;
   device?: PreviewDevice;
+  /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
+  imageMaxHeightClass?: string;
+  /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
+  onImageClick?: () => void;
 }
 
 function isLongFacebookCaption(caption: string): boolean {
@@ -94,10 +99,15 @@ export function FacebookPostPreview({
   imageUrl,
   imageAlt,
   device = "desktop",
+  imageMaxHeightClass = "max-h-[38vh]",
+  onImageClick,
 }: FacebookPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const imageButtonRef = useRef<HTMLButtonElement | null>(null);
   const isMobile = device === "mobile";
   const displayName = pageName.trim() || "Trang của bạn";
+  const resolvedImageAlt = imageAlt || `Ảnh bài viết Facebook của ${displayName}`;
   const initial = getAvatarInitial(displayName, avatarText);
   const segments = parseCaptionSegments(caption);
   const canCollapse = isLongFacebookCaption(caption);
@@ -183,19 +193,31 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      {/* Ảnh giữ tỷ lệ gốc, giới hạn chiều cao để vừa một màn */}
+      {/* Ảnh giữ tỷ lệ gốc, giới hạn chiều cao để vừa một màn; bấm vào mở ảnh lớn */}
       {imageUrl ? (
         <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={imageUrl}
-            alt={imageAlt || `Ảnh bài viết Facebook của ${displayName}`}
-            className="block max-h-[48vh] w-full object-contain"
-          />
+          <button
+            ref={imageButtonRef}
+            type="button"
+            aria-label="Xem ảnh lớn"
+            onClick={(event) => {
+              event.stopPropagation();
+              if (onImageClick) onImageClick();
+              else setLightboxOpen(true);
+            }}
+            className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={imageUrl}
+              alt={resolvedImageAlt}
+              className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
+            />
+          </button>
         </div>
       ) : (
         <div
-          className={`flex aspect-[1.91/1] max-h-[48vh] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+          className={`flex aspect-[1.91/1] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
         >
           Chưa có ảnh
         </div>
@@ -230,6 +252,15 @@ export function FacebookPostPreview({
           </div>
         </div>
       </div>
+      {!onImageClick && (
+        <ImageLightbox
+          open={lightboxOpen}
+          src={imageUrl ?? null}
+          alt={resolvedImageAlt}
+          onClose={() => setLightboxOpen(false)}
+          returnFocusTo={imageButtonRef}
+        />
+      )}
     </div>
   );
 }

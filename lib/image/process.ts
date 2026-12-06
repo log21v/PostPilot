@@ -15,6 +15,10 @@ type Progress = (step: Step) => void;
 type Analyzer = typeof analyzeImage;
 type ProcessOptions = { paidKey?: boolean };
 
+/** Cảnh báo khi ảnh được đánh dấu có người nhưng GEMINI_PAID_KEY chưa bật (D36). */
+export const PAID_KEY_IMAGE_WARNING =
+  "Chưa cho AI xem ảnh vì ảnh được đánh dấu có người và hệ thống chưa bật chế độ bảo mật trả phí. Người duyệt tự xem kỹ ảnh.";
+
 /**
  * Xử lý ảnh gốc đã xác nhận trong kho riêng. Không nhận bytes/path từ client.
  * Ảnh có người chỉ gửi qua Gemini khi GEMINI_PAID_KEY=true (key trả phí, D36); mặc định bỏ qua AI.
@@ -49,7 +53,11 @@ export async function processOriginalImage(
   let warning: string | null = null;
   const paidKey = options.paidKey ?? isGeminiPaidKey();
   if (original.has_identifiable_people && !paidKey) {
-    warning = "Chưa kiểm được nội dung ảnh có người: cần xác nhận key trả phí trước khi dùng AI.";
+    console.info(
+      "[image] Bỏ qua AI đọc ảnh (processOriginalImage): ảnh được đánh dấu có người nhưng GEMINI_PAID_KEY chưa bật.",
+      { workspaceId, originalId },
+    );
+    warning = PAID_KEY_IMAGE_WARNING;
   } else {
     try {
       // Ảnh đưa vào AI đã xoay theo EXIF, giảm kích thước và bỏ metadata gốc; ảnh có người chỉ gửi khi key trả phí (D36).

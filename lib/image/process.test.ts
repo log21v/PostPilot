@@ -5,7 +5,7 @@ const { membership, admin } = vi.hoisted(() => ({ membership: vi.fn(), admin: vi
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/membership", () => ({ requireMembership: membership }));
 vi.mock("@/lib/supabase/server", () => ({ createAdminClient: admin }));
-import { processOriginalImage } from "./process";
+import { PAID_KEY_IMAGE_WARNING, processOriginalImage } from "./process";
 
 const workspace = "workspace-1";
 const originalId = "ac41ba5d-faa6-4f76-979e-a51d81f94c7a";
@@ -111,10 +111,21 @@ describe("xử lý ảnh sau signed upload", () => {
     const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
     expect(analyze).not.toHaveBeenCalled();
     expect(result.calls).toBe(0);
-    expect(result.warning).toContain("key trả phí");
+    expect(result.warning).toBe(PAID_KEY_IMAGE_WARNING);
     expect(inserted).toHaveLength(2);
     expect(inserted[0]).toMatchObject({ has_identifiable_people: true, kind: "edited" });
     expect(inserted[1]).toMatchObject({ has_identifiable_people: true, kind: "edited" });
+  });
+
+  it("chấp nhận GEMINI_PAID_KEY dạng TRUE, 1 hoặc có khoảng trắng để gửi ảnh có người lên Gemini", async () => {
+    original.has_identifiable_people = true;
+    for (const raw of ["true", "TRUE", " 1 ", " True "]) {
+      vi.stubEnv("GEMINI_PAID_KEY", raw);
+      const analyze = vi.fn().mockResolvedValue({ regions: [], flags: [], model: "mock-model", usedFallback: false });
+      const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
+      expect(analyze).toHaveBeenCalledTimes(1);
+      expect(result.warning).toBeNull();
+    }
   });
 
   it("key trả phí: vẫn gửi ảnh có người lên Gemini, trả cờ IMG-MINOR-FACE và dùng vùng crop", async () => {
