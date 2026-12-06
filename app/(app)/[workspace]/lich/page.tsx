@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
@@ -5,26 +6,24 @@ import { Notice } from "@/components/ui";
 import { canApprove } from "@/lib/approval/status";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
-import { listWorkspaceScheduleByMonth } from "@/lib/scheduler/schedule";
-import { getCurrentVnYearMonth } from "@/lib/scheduler/time";
+import {
+  loadWorkspacePlanFeed,
+  parseContentTypeFilterParam,
+  parsePlatformFilterParam,
+} from "@/lib/platform-feed";
+import {
+  getCalendarRange,
+  getTodayVnDate,
+  parseCalendarDateParam,
+  parseCalendarViewParam,
+} from "@/lib/scheduler/calendar";
 import { ScheduleView } from "./_components/ScheduleView";
 
-const MONTH_PARAM_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
+export const metadata: Metadata = {
+  title: "Kế hoạch — PostPilot",
+};
 
-function parseMonthParam(
-  raw: string | string[] | undefined,
-  fallback: { year: number; month: number },
-): { year: number; month: number } {
-  const value = typeof raw === "string" ? raw : Array.isArray(raw) ? raw[0] : "";
-  const match = MONTH_PARAM_RE.exec(value.trim());
-  if (!match) return fallback;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (year < 2020 || year > 2100) return fallback;
-  return { year, month };
-}
-
-async function ScheduleBody({
+async function PlanBody({
   params,
   searchParams,
 }: PageProps<"/[workspace]/lich">) {
@@ -58,36 +57,51 @@ async function ScheduleBody({
   const workspaceName =
     (await myWorkspaces()).find((item) => item.slug === workspace)?.name ?? "thương hiệu này";
 
-  const todayVn = getCurrentVnYearMonth();
-  const { year, month } = parseMonthParam(resolvedSearch.month, todayVn);
-  const data = await listWorkspaceScheduleByMonth(
-    membership.workspace_id,
-    workspace,
-    workspaceName,
-    year,
-    month,
+  const todayVn = getTodayVnDate();
+  // Tương thích ngược nếu đường dẫn cũ dùng ?month=YYYY-MM
+  const hasMonthOnly = !resolvedSearch.date && Boolean(resolvedSearch.month);
+  const view = parseCalendarViewParam(resolvedSearch.view, hasMonthOnly ? "month" : "week");
+  const anchorDate = parseCalendarDateParam(
+    resolvedSearch.date,
+    todayVn,
+    resolvedSearch.month,
   );
+  const platform = parsePlatformFilterParam(resolvedSearch.platform);
+  const contentType = parseContentTypeFilterParam(resolvedSearch.type);
+
+  const range = getCalendarRange(view, anchorDate);
+  const initialFeed = await loadWorkspacePlanFeed({
+    workspaceId: membership.workspace_id,
+    workspaceSlug: workspace,
+    workspaceName,
+    userId: membership.user_id,
+    startUtcIso: range.startUtcIso,
+    endUtcIso: range.endUtcIso,
+  });
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-page font-semibold text-foreground">Lịch đăng</h1>
+          <h1 className="text-page font-semibold text-foreground">Kế hoạch</h1>
           <p className="mt-1 text-body text-muted-foreground">
-            Theo dõi và quản lý các bài đã hẹn giờ đăng của {data.workspaceName} (giờ Việt Nam).
+            Xem trước các bài đã lên lịch và đã đăng của {workspaceName} trên Facebook, Instagram và TikTok.
           </p>
         </div>
         <Link
           href={`/${encodeURIComponent(workspace)}/duyet`}
           className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-4 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          Đi tới màn Duyệt để hẹn bài mới
+          Mở Chờ duyệt để hẹn giờ bài mới
         </Link>
       </header>
 
       <ScheduleView
-        key={`${data.year}-${data.month}`}
-        data={data}
+        initialFeed={initialFeed}
+        initialView={view}
+        initialDate={anchorDate}
+        initialPlatform={platform}
+        initialContentType={contentType}
         todayVn={todayVn}
         canManage={canApprove(membership.role)}
       />
@@ -95,12 +109,16 @@ async function ScheduleBody({
   );
 }
 
-export default function SchedulePage(props: PageProps<"/[workspace]/lich">) {
+export default function PlanPage(props: PageProps<"/[workspace]/lich">) {
   return (
     <Suspense
-      fallback={<div className="min-h-[240px] rounded-card border border-border bg-surface p-5 text-body text-muted-foreground">Đang tải lịch đăng…</div>}
+      fallback={
+        <div className="min-h-[240px] rounded-card border border-border bg-surface p-5 text-body text-muted-foreground">
+          Đang tải kế hoạch…
+        </div>
+      }
     >
-      <ScheduleBody {...props} />
+      <PlanBody {...props} />
     </Suspense>
   );
 }

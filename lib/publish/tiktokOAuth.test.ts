@@ -9,6 +9,7 @@ import {
   ensureValidTikTokAccessToken,
   exchangeTikTokCode,
   hasTikTokPublishScope,
+  hasTikTokReadScope,
   parseTikTokScopes,
   refreshTikTokToken,
   resolveTikTokRedirectUri,
@@ -32,7 +33,7 @@ describe("tiktokOAuth", () => {
       redirectUri: "https://post-pilot-azure-ten.vercel.app/api/tiktok/callback",
       state: "signed.state",
     });
-    expect(rawUrl).toContain("scope=user.info.basic,video.publish");
+    expect(rawUrl).toContain("scope=user.info.basic,video.publish,video.list");
     expect(rawUrl).not.toContain("scope=user.info.basic%2Cvideo.publish");
 
     const url = new URL(rawUrl);
@@ -46,10 +47,11 @@ describe("tiktokOAuth", () => {
     expect(url.searchParams.get("state")).toBe("signed.state");
   });
 
-  it("parseTikTokScopes và hasTikTokPublishScope tách đúng danh sách quyền TikTok cấp", () => {
-    expect(parseTikTokScopes("user.info.basic,video.publish")).toEqual([
+  it("parseTikTokScopes, hasTikTokPublishScope và hasTikTokReadScope tách đúng danh sách quyền TikTok cấp", () => {
+    expect(parseTikTokScopes("user.info.basic,video.publish,video.list")).toEqual([
       "user.info.basic",
       "video.publish",
+      "video.list",
     ]);
     expect(parseTikTokScopes("user.info.basic video.publish")).toEqual([
       "user.info.basic",
@@ -58,6 +60,9 @@ describe("tiktokOAuth", () => {
     expect(hasTikTokPublishScope("user.info.basic,video.publish")).toBe(true);
     expect(hasTikTokPublishScope("user.info.basic")).toBe(false);
     expect(hasTikTokPublishScope(null)).toBe(false);
+    expect(hasTikTokReadScope("user.info.basic,video.publish,video.list")).toBe(true);
+    expect(hasTikTokReadScope("user.info.basic,video.publish")).toBe(false);
+    expect(hasTikTokReadScope(null)).toBe(false);
   });
 
   it("signTikTokOAuthState và verifyTikTokOAuthState xác thực đúng, chặn sửa đổi và hết hạn", () => {
