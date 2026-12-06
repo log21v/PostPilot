@@ -91,6 +91,25 @@ import {
   previewUrlForChannel,
   type InstagramCropAction,
 } from "./attachImageLogic";
+import {
+  combineCaptionWithHashtags,
+  resolveFacebookPageName,
+  resolveInstagramUsername,
+} from "@/components/preview/captionLogic";
+import {
+  PreviewModeToggle,
+  type PostViewMode,
+} from "@/components/preview/PreviewModeToggle";
+
+const FacebookPostPreview = dynamic(
+  () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
+  { ssr: false }
+);
+
+const InstagramPostPreview = dynamic(
+  () => import("@/components/preview/InstagramPostPreview").then((m) => m.InstagramPostPreview),
+  { ssr: false }
+);
 
 const SensitiveFixModal = dynamic(
   () => import("./SensitiveFixModal").then((m) => m.SensitiveFixModal),
@@ -162,6 +181,7 @@ export interface AiEditRequestPayload {
 
 export interface DraftsReviewProps {
   workspace: string;
+  workspaceName?: string;
   drafts: readonly VariantDraft[] | null;
   draftFlags: readonly VariantFlag[];
   matrix: VariantMatrix | null;
@@ -555,6 +575,7 @@ function InlineDiffCaptionBox({
 
 function DraftCard({
   draft,
+  workspaceName,
   review,
   segmentName,
   facts,
@@ -582,6 +603,7 @@ function DraftCard({
   attachedImage = null,
 }: {
   draft: VariantDraft;
+  workspaceName?: string;
   review?: DraftReview;
   segmentName?: string;
   facts: readonly Fact[];
@@ -617,6 +639,7 @@ function DraftCard({
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
   const [editing, setEditing] = useState(false);
+  const [viewMode, setViewMode] = useState<PostViewMode>("text");
   const [editValue, setEditValue] = useState("");
   const [aiInstruction, setAiInstruction] = useState("");
   const [popoverInstruction, setPopoverInstruction] = useState("");
@@ -855,6 +878,7 @@ function DraftCard({
     setVersionHistory((prev) =>
       prev.versions.length > 1 ? pushDraftVersion(prev, formatted) : createVersionHistory(formatted),
     );
+    setViewMode("text");
     setEditing(true);
   }
 
@@ -1134,6 +1158,10 @@ function DraftCard({
       ? computeInlineDiff(fixQueue.baseRawText, fixQueue.latestRawText)
       : null;
 
+  const supportsPostPreview = draft.channel === "facebook" || draft.channel === "instagram";
+  const showPostPreview = supportsPostPreview && viewMode === "preview" && !editing && !hasQueuePreview;
+  const channelPreviewUrl = previewUrlForChannel(draft.channel, attachedImage);
+
   return (
     <article
       className="flex flex-col justify-between rounded-card border border-border bg-surface p-3.5"
@@ -1157,6 +1185,13 @@ function DraftCard({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            {supportsPostPreview && !editing && !hasQueuePreview && (
+              <PreviewModeToggle
+                value={viewMode}
+                onChange={setViewMode}
+                disabled={aiBusy || queueProgress.active}
+              />
+            )}
             {hasFlags ? (
               <button
                 type="button"
@@ -1211,8 +1246,7 @@ function DraftCard({
         )}
 
         {(() => {
-          const channelPreviewUrl = previewUrlForChannel(draft.channel, attachedImage);
-          if (editing || !channelPreviewUrl || !attachedImage) return null;
+          if (editing || showPostPreview || !channelPreviewUrl || !attachedImage) return null;
           const isInstagram = draft.channel === "instagram";
           const igCropNote =
             isInstagram && attachedImage.igAction === "crop_4x5"
@@ -1470,6 +1504,22 @@ function DraftCard({
             onDiscard={handleDiscardFlagFixPreview}
             onApply={handleApplyFlagFixPreview}
           />
+        ) : showPostPreview ? (
+          <div className="mt-3">
+            {draft.channel === "facebook" ? (
+              <FacebookPostPreview
+                pageName={resolveFacebookPageName(workspaceName)}
+                caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                imageUrl={channelPreviewUrl}
+              />
+            ) : (
+              <InstagramPostPreview
+                username={resolveInstagramUsername(workspaceName)}
+                caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                imageUrl={channelPreviewUrl}
+              />
+            )}
+          </div>
         ) : showWarnings && textLocated ? (
           <>
             <HighlightedText
@@ -1660,6 +1710,7 @@ function DraftCard({
 
 export function DraftsReview({
   workspace,
+  workspaceName,
   drafts,
   isWriting,
   writeError,
@@ -1866,6 +1917,7 @@ export function DraftsReview({
             <DraftCard
               key={ref}
               draft={d}
+              workspaceName={workspaceName}
               review={reviewByRef.get(ref)}
               segmentName={d.segment_id ? names.get(d.segment_id) : undefined}
               facts={facts}

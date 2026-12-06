@@ -1598,6 +1598,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           {(effectiveDrafts || writeError) && (
             <DraftsReview
               workspace={workspace}
+              workspaceName={data.workspaceName}
               drafts={effectiveDrafts}
               draftFlags={draftFlags}
               matrix={matrix}

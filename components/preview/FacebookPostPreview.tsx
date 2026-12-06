@@ -1,0 +1,217 @@
+"use client";
+
+import { useState } from "react";
+import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
+
+export interface FacebookPostPreviewProps {
+  pageName: string;
+  avatarText?: string;
+  caption: string;
+  imageUrl?: string | null;
+  imageAlt?: string;
+}
+
+function isLongFacebookCaption(caption: string): boolean {
+  if (!caption) return false;
+  return caption.split("\n").length > 5 || caption.length > 260;
+}
+
+function GlobeIcon() {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.3}
+      aria-hidden="true"
+      className="inline-block h-3.5 w-3.5 shrink-0"
+    >
+      <circle cx="8" cy="8" r="6.25" />
+      <path d="M1.75 8h12.5" />
+      <path d="M8 1.75c1.7 1.7 2.5 3.85 2.5 6.25S9.7 12.55 8 14.25C6.3 12.55 5.5 10.4 5.5 8S6.3 3.45 8 1.75Z" />
+    </svg>
+  );
+}
+
+function ThumbUpIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M6.5 9.2V16.5H3.8a1 1 0 0 1-1-1v-5.3a1 1 0 0 1 1-1h2.7Z" />
+      <path d="M6.5 9.2 9.4 3.8a1.4 1.4 0 0 1 2.6.7v3.2h3.5a1.5 1.5 0 0 1 1.46 1.84l-1.1 5.2A1.8 1.8 0 0 1 14.1 16.5H6.5" />
+    </svg>
+  );
+}
+
+function CommentIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M3.5 9.5c0-3.2 2.9-5.8 6.5-5.8s6.5 2.6 6.5 5.8-2.9 5.8-6.5 5.8c-.9 0-1.8-.17-2.6-.47L3.8 16l.85-2.85A5.5 5.5 0 0 1 3.5 9.5Z" />
+    </svg>
+  );
+}
+
+function ShareIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      <path d="M11.5 4.5 16.5 9.5l-5 5v-3c-4.2 0-6.7 1.3-8 4 .7-4.3 3.2-7.5 8-8v-3Z" />
+    </svg>
+  );
+}
+
+export function FacebookPostPreview({
+  pageName,
+  avatarText,
+  caption,
+  imageUrl,
+  imageAlt,
+}: FacebookPostPreviewProps) {
+  const [expanded, setExpanded] = useState(false);
+  const displayName = pageName.trim() || "Trang của bạn";
+  const initial = getAvatarInitial(displayName, avatarText);
+  const segments = parseCaptionSegments(caption);
+  const canCollapse = isLongFacebookCaption(caption);
+
+  return (
+    <div
+      aria-label={`Xem trước bài Facebook của ${displayName}`}
+      className="mx-auto w-full max-w-[500px] overflow-hidden rounded-card border border-border bg-surface text-foreground shadow-xs"
+    >
+      {/* Header giống Facebook Page */}
+      <div className="flex items-center justify-between gap-2.5 px-4 pt-3.5 pb-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div
+            aria-hidden="true"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1877F2]/12 text-body font-bold text-[#1877F2] select-none"
+          >
+            {initial}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-body font-semibold leading-tight text-foreground">
+              {displayName}
+            </p>
+            <p className="mt-0.5 flex items-center gap-1 text-caption leading-tight text-muted-foreground">
+              <span>Vừa xong</span>
+              <span aria-hidden="true">·</span>
+              <GlobeIcon />
+            </p>
+          </div>
+        </div>
+        <span
+          aria-hidden="true"
+          className="shrink-0 px-1 text-section leading-none tracking-widest text-muted-foreground select-none"
+        >
+          ···
+        </span>
+      </div>
+
+      {/* Caption */}
+      {caption.trim().length > 0 && (
+        <div className="px-4 pb-3">
+          <div
+            className={[
+              "whitespace-pre-wrap break-words text-body leading-relaxed text-foreground",
+              canCollapse && !expanded ? "line-clamp-5" : "",
+            ].join(" ")}
+          >
+            {segments.map((segment, index) => {
+              if (
+                segment.type === "hashtag" ||
+                segment.type === "link" ||
+                segment.type === "mention"
+              ) {
+                return (
+                  <span key={index} className="text-[#1877F2]">
+                    {segment.text}
+                  </span>
+                );
+              }
+              return <span key={index}>{segment.text}</span>;
+            })}
+          </div>
+          {canCollapse && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              className="mt-1 cursor-pointer text-caption font-semibold text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              {expanded ? "Thu gọn" : "Xem thêm"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Ảnh full chiều rộng, giữ tỷ lệ gốc */}
+      {imageUrl ? (
+        <div className="w-full border-y border-border/60 bg-background">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={imageUrl}
+            alt={imageAlt || `Ảnh bài viết Facebook của ${displayName}`}
+            className="block h-auto w-full"
+          />
+        </div>
+      ) : (
+        <div className="flex aspect-[1.91/1] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg text-caption text-muted-foreground">
+          Chưa có ảnh
+        </div>
+      )}
+
+      {/* Thanh đếm + 3 nút trang trí */}
+      <div className="px-4 py-2">
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-1.5 pb-2 text-caption text-muted-foreground select-none"
+        >
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1877F2] text-white">
+            <ThumbUpIcon className="h-3 w-3" />
+          </span>
+          <span>Thích</span>
+        </div>
+        <div
+          aria-hidden="true"
+          className="grid grid-cols-3 border-t border-border pt-1.5 text-caption font-medium text-muted-foreground select-none"
+        >
+          <div className="flex items-center justify-center gap-1.5 py-1.5">
+            <ThumbUpIcon />
+            <span>Thích</span>
+          </div>
+          <div className="flex items-center justify-center gap-1.5 py-1.5">
+            <CommentIcon />
+            <span>Bình luận</span>
+          </div>
+          <div className="flex items-center justify-center gap-1.5 py-1.5">
+            <ShareIcon />
+            <span>Chia sẻ</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
