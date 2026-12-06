@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
+import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface FacebookPostPreviewProps {
   pageName: string;
@@ -9,6 +10,7 @@ export interface FacebookPostPreviewProps {
   caption: string;
   imageUrl?: string | null;
   imageAlt?: string;
+  device?: PreviewDevice;
 }
 
 function isLongFacebookCaption(caption: string): boolean {
@@ -91,32 +93,46 @@ export function FacebookPostPreview({
   caption,
   imageUrl,
   imageAlt,
+  device = "desktop",
 }: FacebookPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const isMobile = device === "mobile";
   const displayName = pageName.trim() || "Trang của bạn";
   const initial = getAvatarInitial(displayName, avatarText);
   const segments = parseCaptionSegments(caption);
   const canCollapse = isLongFacebookCaption(caption);
 
+  const bodyTextClass = isMobile ? "text-caption" : "text-body";
+  const metaTextClass = isMobile ? "text-[0.75rem]" : "text-caption";
+  const padX = isMobile ? "px-3" : "px-4";
+
   return (
     <div
       aria-label={`Xem trước bài Facebook của ${displayName}`}
-      className="mx-auto w-full max-w-[500px] overflow-hidden rounded-card border border-border bg-surface text-foreground shadow-xs"
+      className={[
+        "mx-auto w-full overflow-hidden bg-surface text-foreground",
+        isMobile
+          ? "max-w-[360px] rounded-[24px] border-2 border-input shadow-sm"
+          : "max-w-[500px] rounded-card border border-border shadow-xs",
+      ].join(" ")}
     >
       {/* Header giống Facebook Page */}
-      <div className="flex items-center justify-between gap-2.5 px-4 pt-3.5 pb-2.5">
+      <div className={`flex items-center justify-between gap-2.5 ${padX} pt-3.5 pb-2.5`}>
         <div className="flex min-w-0 items-center gap-2.5">
           <div
             aria-hidden="true"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#1877F2]/12 text-body font-bold text-[#1877F2] select-none"
+            className={[
+              "flex shrink-0 items-center justify-center rounded-full bg-[#1877F2]/12 font-bold text-[#1877F2] select-none",
+              isMobile ? "h-8 w-8 text-caption" : "h-10 w-10 text-body",
+            ].join(" ")}
           >
             {initial}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-body font-semibold leading-tight text-foreground">
+            <p className={`truncate ${bodyTextClass} font-semibold leading-tight text-foreground`}>
               {displayName}
             </p>
-            <p className="mt-0.5 flex items-center gap-1 text-caption leading-tight text-muted-foreground">
+            <p className={`mt-0.5 flex items-center gap-1 ${metaTextClass} leading-tight text-muted-foreground`}>
               <span>Vừa xong</span>
               <span aria-hidden="true">·</span>
               <GlobeIcon />
@@ -133,10 +149,10 @@ export function FacebookPostPreview({
 
       {/* Caption */}
       {caption.trim().length > 0 && (
-        <div className="px-4 pb-3">
+        <div className={`${padX} pb-3`}>
           <div
             className={[
-              "whitespace-pre-wrap break-words text-body leading-relaxed text-foreground",
+              `whitespace-pre-wrap break-words ${bodyTextClass} leading-relaxed text-foreground`,
               canCollapse && !expanded ? "line-clamp-5" : "",
             ].join(" ")}
           >
@@ -159,7 +175,7 @@ export function FacebookPostPreview({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="mt-1 cursor-pointer text-caption font-semibold text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              className={`mt-1 cursor-pointer ${metaTextClass} font-semibold text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
             >
               {expanded ? "Thu gọn" : "Xem thêm"}
             </button>
@@ -167,27 +183,29 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      {/* Ảnh full chiều rộng, giữ tỷ lệ gốc */}
+      {/* Ảnh giữ tỷ lệ gốc, giới hạn chiều cao để vừa một màn */}
       {imageUrl ? (
-        <div className="w-full border-y border-border/60 bg-background">
+        <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageUrl}
             alt={imageAlt || `Ảnh bài viết Facebook của ${displayName}`}
-            className="block h-auto w-full"
+            className="block max-h-[48vh] w-full object-contain"
           />
         </div>
       ) : (
-        <div className="flex aspect-[1.91/1] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg text-caption text-muted-foreground">
+        <div
+          className={`flex aspect-[1.91/1] max-h-[48vh] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+        >
           Chưa có ảnh
         </div>
       )}
 
       {/* Thanh đếm + 3 nút trang trí */}
-      <div className="px-4 py-2">
+      <div className={`${padX} py-2`}>
         <div
           aria-hidden="true"
-          className="flex items-center gap-1.5 pb-2 text-caption text-muted-foreground select-none"
+          className={`flex items-center gap-1.5 pb-2 ${metaTextClass} text-muted-foreground select-none`}
         >
           <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1877F2] text-white">
             <ThumbUpIcon className="h-3 w-3" />
@@ -196,7 +214,7 @@ export function FacebookPostPreview({
         </div>
         <div
           aria-hidden="true"
-          className="grid grid-cols-3 border-t border-border pt-1.5 text-caption font-medium text-muted-foreground select-none"
+          className={`grid grid-cols-3 border-t border-border pt-1.5 ${metaTextClass} font-medium text-muted-foreground select-none`}
         >
           <div className="flex items-center justify-center gap-1.5 py-1.5">
             <ThumbUpIcon />

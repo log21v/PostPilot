@@ -1,6 +1,6 @@
 "use client";
 // Người giữ: Thùy (C11, C12 — T13). Điểm dừng 2: tab theo nền tảng (màu thương hiệu) + sửa caption + báo cáo cách làm.
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -100,6 +100,10 @@ import {
   PreviewModeToggle,
   type PostViewMode,
 } from "@/components/preview/PreviewModeToggle";
+import {
+  PreviewViewportFrame,
+  type PreviewDevice,
+} from "@/components/preview/PreviewViewportFrame";
 
 const FacebookPostPreview = dynamic(
   () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
@@ -179,6 +183,14 @@ export interface AiEditRequestPayload {
   flagIssues?: readonly AiEditFlagIssue[];
 }
 
+export interface LivePreviewSnapshot {
+  ref: string;
+  channel: VariantDraft["channel"];
+  caption: string;
+  imageUrl: string | null;
+  segmentName?: string;
+}
+
 export interface DraftsReviewProps {
   workspace: string;
   workspaceName?: string;
@@ -231,6 +243,13 @@ export interface DraftsReviewProps {
     padded: boolean;
     igAction?: InstagramCropAction;
   } | null;
+  /** Khi bố cục Trái sửa – Phải xem đang bật trên màn rộng (lg+): ẩn công tắc ở lg+, chỉ giữ trên màn hẹp. */
+  splitPreviewLayout?: boolean;
+  /** Thiết bị xem trước dùng chung giữa các tab Facebook/Instagram. */
+  previewDevice?: PreviewDevice;
+  onPreviewDeviceChange?: (device: PreviewDevice) => void;
+  /** Báo bản nháp đang hoạt động (gồm cả chữ đang gõ theo thời gian thực) cho khung xem trước bên phải. */
+  onActivePreviewChange?: (snapshot: LivePreviewSnapshot | null) => void;
 }
 
 function SparkleSendIcon() {
@@ -601,6 +620,11 @@ function DraftCard({
   onRecheckDraft,
   onEditingStateChange,
   attachedImage = null,
+  splitPreviewLayout = false,
+  previewDevice = "desktop",
+  onPreviewDeviceChange,
+  onLiveCaptionChange,
+  onFocusPreview,
 }: {
   draft: VariantDraft;
   workspaceName?: string;
@@ -635,6 +659,11 @@ function DraftCard({
     padded: boolean;
     igAction?: InstagramCropAction;
   } | null;
+  splitPreviewLayout?: boolean;
+  previewDevice?: PreviewDevice;
+  onPreviewDeviceChange?: (device: PreviewDevice) => void;
+  onLiveCaptionChange?: (ref: string, rawText: string | null) => void;
+  onFocusPreview?: (ref: string) => void;
 }) {
   const ref = refOf(draft);
   const status = summarizeDraftStatus(review);
@@ -696,6 +725,23 @@ function DraftCard({
       onEditingStateChange?.(ref, false);
     };
   }, [ref, isEditingOrPreviewing, onEditingStateChange]);
+
+  const liveRawForPreview = editing
+    ? editValue
+    : hasQueuePreview && fixQueue.latestRawText
+      ? fixQueue.latestRawText
+      : null;
+
+  useEffect(() => {
+    if (!onLiveCaptionChange) return;
+    onLiveCaptionChange(ref, liveRawForPreview);
+  }, [ref, liveRawForPreview, onLiveCaptionChange]);
+
+  useEffect(() => {
+    return () => {
+      onLiveCaptionChange?.(ref, null);
+    };
+  }, [ref, onLiveCaptionChange]);
 
   const selectionPopover = useTextareaSelectionRect({
     textareaRef: editTextareaRef,
@@ -880,6 +926,7 @@ function DraftCard({
     );
     setViewMode("text");
     setEditing(true);
+    onFocusPreview?.(ref);
   }
 
   function handleDone() {
@@ -1164,6 +1211,7 @@ function DraftCard({
 
   return (
     <article
+      onClick={() => onFocusPreview?.(ref)}
       className="flex flex-col justify-between rounded-card border border-border bg-surface p-3.5"
       aria-label={`Bài ${CHANNEL_LABELS[draft.channel]}${segmentName ? ` · ${segmentName}` : ""}`}
     >
@@ -1186,11 +1234,13 @@ function DraftCard({
 
           <div className="flex flex-wrap items-center gap-1.5">
             {supportsPostPreview && !editing && !hasQueuePreview && (
-              <PreviewModeToggle
-                value={viewMode}
-                onChange={setViewMode}
-                disabled={aiBusy || queueProgress.active}
-              />
+              <div className={splitPreviewLayout ? "lg:hidden" : undefined}>
+                <PreviewModeToggle
+                  value={viewMode}
+                  onChange={setViewMode}
+                  disabled={aiBusy || queueProgress.active}
+                />
+              </div>
             )}
             {hasFlags ? (
               <button
@@ -1505,21 +1555,65 @@ function DraftCard({
             onApply={handleApplyFlagFixPreview}
           />
         ) : showPostPreview ? (
-          <div className="mt-3">
-            {draft.channel === "facebook" ? (
-              <FacebookPostPreview
-                pageName={resolveFacebookPageName(workspaceName)}
-                caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
-                imageUrl={channelPreviewUrl}
-              />
-            ) : (
-              <InstagramPostPreview
-                username={resolveInstagramUsername(workspaceName)}
-                caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
-                imageUrl={channelPreviewUrl}
-              />
+          <>
+            <div className={splitPreviewLayout ? "mt-3 lg:hidden" : "mt-3"}>
+              <PreviewViewportFrame
+                device={previewDevice}
+                onDeviceChange={onPreviewDeviceChange ?? (() => {})}
+                title={`${CHANNEL_LABELS[draft.channel]} · Hiển thị trên nền tảng`}
+                scrollMaxHeightClass="max-h-[calc(100vh-260px)]"
+              >
+                {draft.channel === "facebook" ? (
+                  <FacebookPostPreview
+                    pageName={resolveFacebookPageName(workspaceName)}
+                    caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                    imageUrl={channelPreviewUrl}
+                    device={previewDevice}
+                  />
+                ) : (
+                  <InstagramPostPreview
+                    username={resolveInstagramUsername(workspaceName)}
+                    caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                    imageUrl={channelPreviewUrl}
+                    device={previewDevice}
+                  />
+                )}
+              </PreviewViewportFrame>
+            </div>
+            {splitPreviewLayout && (
+              <div className="hidden lg:block">
+                {showWarnings && textLocated ? (
+                  <>
+                    <HighlightedText
+                      text={textLocated.text}
+                      marks={textMarks}
+                      idPrefix={idPrefix}
+                      flashNumber={flashNumber}
+                      anchorNumbers={textAnchorNumbers}
+                      className="mt-2 whitespace-pre-line text-body text-foreground"
+                    />
+                    {draft.hashtags.length > 0 && hashtagLocated && (
+                      <HighlightedText
+                        text={hashtagLocated.text}
+                        marks={hashtagMarks}
+                        idPrefix={idPrefix}
+                        flashNumber={flashNumber}
+                        anchorNumbers={hashtagAnchorNumbers}
+                        className="mt-1.5 text-caption text-brand-dark"
+                      />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p className="mt-2 whitespace-pre-line text-body text-foreground">{draft.text}</p>
+                    {draft.hashtags.length > 0 && (
+                      <p className="mt-1.5 text-caption text-brand-dark">{draft.hashtags.join(" ")}</p>
+                    )}
+                  </>
+                )}
+              </div>
             )}
-          </div>
+          </>
         ) : showWarnings && textLocated ? (
           <>
             <HighlightedText
@@ -1744,13 +1838,87 @@ export function DraftsReview({
   onEditingStateChange,
   onOpenSummary,
   attachedImage = null,
+  splitPreviewLayout = false,
+  previewDevice,
+  onPreviewDeviceChange,
+  onActivePreviewChange,
 }: DraftsReviewProps) {
   const [selectedChannel, setSelectedChannel] = useState<VariantDraft["channel"] | null>(null);
   const [openWarningRefs, setOpenWarningRefs] = useState<Set<string>>(() => new Set());
+  const [internalDevice, setInternalDevice] = useState<PreviewDevice>("desktop");
+  const [liveRawByRef, setLiveRawByRef] = useState<Record<string, string>>({});
+  const [focusedPreviewRef, setFocusedPreviewRef] = useState<string | null>(null);
 
-  const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
+  const effectiveDevice = previewDevice ?? internalDevice;
+  const handleDeviceChange = onPreviewDeviceChange ?? setInternalDevice;
+
+  const handleLiveCaptionChange = useCallback((ref: string, rawText: string | null) => {
+    setLiveRawByRef((prev) => {
+      if (rawText === null) {
+        if (!(ref in prev)) return prev;
+        const next = { ...prev };
+        delete next[ref];
+        return next;
+      }
+      if (prev[ref] === rawText) return prev;
+      return { ...prev, [ref]: rawText };
+    });
+  }, []);
+
+  const names = useMemo(() => new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name])), []);
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
+
+  const safeDrafts = drafts ?? [];
+  const tabs = safeDrafts.length > 0 ? buildDraftPlatformTabs(safeDrafts, reviews) : [];
+  const showTabs = shouldShowPlatformTabs(tabs);
+  const activeChannel = tabs.length > 0 ? resolveActivePlatformTab(tabs, selectedChannel) : null;
+  const activeTab = tabs.find((t) => t.channel === activeChannel) ?? tabs[0];
+  const visibleDrafts = activeTab ? activeTab.drafts : safeDrafts;
+
+  const activePreviewDraft =
+    !isWriting && !writeError && visibleDrafts.length > 0
+      ? (visibleDrafts.find((d) => refOf(d) === focusedPreviewRef) ?? visibleDrafts[0])
+      : null;
+
+  const activePreviewRef = activePreviewDraft ? refOf(activePreviewDraft) : null;
+  const activePreviewLiveRaw = activePreviewRef ? liveRawByRef[activePreviewRef] : undefined;
+  const activePreviewCaption = (() => {
+    if (!activePreviewDraft) return "";
+    if (typeof activePreviewLiveRaw === "string") {
+      const parsed = parseEditedDraftContent(activePreviewLiveRaw);
+      return combineCaptionWithHashtags(parsed.text || activePreviewLiveRaw.trim(), parsed.hashtags);
+    }
+    return combineCaptionWithHashtags(activePreviewDraft.text, activePreviewDraft.hashtags);
+  })();
+
+  const activePreviewImageUrl = activePreviewDraft
+    ? previewUrlForChannel(activePreviewDraft.channel, attachedImage)
+    : null;
+
+  useEffect(() => {
+    if (!onActivePreviewChange) return;
+    if (!activePreviewDraft || !activePreviewRef) {
+      onActivePreviewChange(null);
+      return;
+    }
+    onActivePreviewChange({
+      ref: activePreviewRef,
+      channel: activePreviewDraft.channel,
+      caption: activePreviewCaption,
+      imageUrl: activePreviewImageUrl,
+      segmentName: activePreviewDraft.segment_id
+        ? names.get(activePreviewDraft.segment_id)
+        : undefined,
+    });
+  }, [
+    onActivePreviewChange,
+    activePreviewDraft,
+    activePreviewRef,
+    activePreviewCaption,
+    activePreviewImageUrl,
+    names,
+  ]);
 
   function toggleWarningRef(ref: string) {
     setOpenWarningRefs((prev) => {
@@ -1808,11 +1976,6 @@ export function DraftsReview({
 
   if (!drafts || drafts.length === 0) return null;
 
-  const tabs = buildDraftPlatformTabs(drafts, reviews);
-  const showTabs = shouldShowPlatformTabs(tabs);
-  const activeChannel = resolveActivePlatformTab(tabs, selectedChannel);
-  const activeTab = tabs.find((t) => t.channel === activeChannel) ?? tabs[0];
-  const visibleDrafts = activeTab ? activeTab.drafts : drafts;
   const canSubmit = !isChecking && !!reviews && blockingCount === 0 && !submittedForApproval;
 
   return (
@@ -1943,6 +2106,11 @@ export function DraftsReview({
               onRecheckDraft={onRecheckDraft}
               onEditingStateChange={onEditingStateChange}
               attachedImage={attachedImage}
+              splitPreviewLayout={splitPreviewLayout}
+              previewDevice={effectiveDevice}
+              onPreviewDeviceChange={handleDeviceChange}
+              onLiveCaptionChange={handleLiveCaptionChange}
+              onFocusPreview={setFocusedPreviewRef}
             />
           );
         })}

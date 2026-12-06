@@ -11,6 +11,7 @@ import {
   resolveInstagramUsername,
 } from "@/components/preview/captionLogic";
 import { PreviewModeToggle, type PostViewMode } from "@/components/preview/PreviewModeToggle";
+import { PreviewViewportFrame, type PreviewDevice } from "@/components/preview/PreviewViewportFrame";
 import { Badge, Button, PlatformIcon, type SystemStatus } from "@/components/ui";
 import type { Review } from "@/lib/approval/read";
 import { isSelfResponsibilityReason } from "@/lib/checks/circumvention";
@@ -161,6 +162,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
   const [publishError, setPublishError] = useState("");
   const [activeVariantId, setActiveVariantId] = useState(review.variants[0]?.id ?? "");
   const [viewMode, setViewMode] = useState<PostViewMode>("text");
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
 
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
@@ -545,21 +547,28 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
                 {viewMode === "preview" &&
                 (current.channel === "facebook" || current.channel === "instagram") ? (
-                  <div className="py-1">
+                  <PreviewViewportFrame
+                    device={previewDevice}
+                    onDeviceChange={setPreviewDevice}
+                    title={`${label(current.channel)} · Hiển thị trên nền tảng`}
+                    scrollMaxHeightClass="max-h-[calc(100vh-260px)]"
+                  >
                     {current.channel === "facebook" ? (
                       <FacebookPostPreview
                         pageName={resolveFacebookPageName(workspaceName)}
                         caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                         imageUrl={current.images[0] ?? null}
+                        device={previewDevice}
                       />
                     ) : (
                       <InstagramPostPreview
                         username={resolveInstagramUsername(workspaceName)}
                         caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                         imageUrl={current.images[0] ?? null}
+                        device={previewDevice}
                       />
                     )}
-                  </div>
+                  </PreviewViewportFrame>
                 ) : (
                   <>
                     {current.images.length > 0 && (

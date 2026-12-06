@@ -40,18 +40,29 @@ import {
   isSocialImageChannel,
   mergeImageFlagsIntoReviews,
   MISSING_SOCIAL_IMAGE_ERROR,
+  previewUrlForChannel,
   reviewFlagsForAttachedImage,
   type AttachedImageState,
 } from "./attachImageLogic";
 import { ChannelListBox } from "./ChannelListBox";
 import {
   DEFAULT_CHANNEL_SELECTION,
+  formatSelectedChannelsSummary,
   getSelectedChannelKeys,
   toggleChannelSelection,
   type ChannelKey,
   type ChannelSelection,
 } from "./channelListBoxLogic";
-import type { AiEditRequestPayload } from "./DraftsReview";
+import type { AiEditRequestPayload, LivePreviewSnapshot } from "./DraftsReview";
+import {
+  combineCaptionWithHashtags,
+  resolveFacebookPageName,
+  resolveInstagramUsername,
+} from "@/components/preview/captionLogic";
+import {
+  PreviewViewportFrame,
+  type PreviewDevice,
+} from "@/components/preview/PreviewViewportFrame";
 import {
   applyClientRechecks,
   applyDraftEdits,
@@ -116,6 +127,16 @@ const DraftsReview = dynamic(
 
 const SummaryDrawer = dynamic(
   () => import("./SummaryDrawer").then((m) => m.SummaryDrawer),
+  { ssr: false }
+);
+
+const FacebookPostPreview = dynamic(
+  () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
+  { ssr: false }
+);
+
+const InstagramPostPreview = dynamic(
+  () => import("@/components/preview/InstagramPostPreview").then((m) => m.InstagramPostPreview),
   { ssr: false }
 );
 
@@ -258,8 +279,27 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [submittedItemId, setSubmittedItemId] = useState<string | null>(null);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
+  const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
+  const [activePreview, setActivePreview] = useState<LivePreviewSnapshot | null>(null);
   const pipelineRun = useRef<number>(0);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
+
+  const handleActivePreviewChange = useCallback((next: LivePreviewSnapshot | null) => {
+    setActivePreview((prev) => {
+      if (prev === next) return prev;
+      if (!prev || !next) return next;
+      if (
+        prev.ref === next.ref &&
+        prev.channel === next.channel &&
+        prev.caption === next.caption &&
+        prev.imageUrl === next.imageUrl &&
+        prev.segmentName === next.segmentName
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   /** T20: thời gian từng lần gọi Gemini của lần chạy gần nhất mỗi bước; riêng bước "edit" cộng dồn mọi lần sửa. */
   const [timings, setTimings] = useState<StepTiming[]>([]);
@@ -1278,6 +1318,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     needsRecheckCount === 0 &&
     !submittedForApproval;
   const hasDrafts = !!effectiveDrafts && effectiveDrafts.length > 0;
+  const isReviewReady = Boolean(
+    hasDrafts && !isWriting && !isChecking && effectiveReviews && effectiveReviews.length > 0,
+  );
   const showWaiting =
     hasStarted &&
     !hasDrafts &&
@@ -1293,6 +1336,402 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const submittedEditedCount = submittedDrafts
     ? submittedDrafts.filter((d) => editedRefs.has(draftRefOf(d))).length
     : 0;
+
+  const attachedImageProp = attachedImage
+    ? {
+        previewUrl: attachedImage.previewUrl,
+        fbPreviewUrl: attachedImage.fbPreviewUrl ?? null,
+        fileName: attachedImage.fileName,
+        padded: attachedImage.padded,
+        igAction: attachedImage.igAction,
+      }
+    : null;
+
+  const submitFooterContent = (
+    <div className="flex flex-col gap-1.5">
+      <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
+        {isSubmitting ? "Đang gửi duyệt…" : submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+      </Button>
+
+      {isEditingAnyDraft && !submittedForApproval && (
+        <p role="status" className="text-caption text-state-waiting">
+          Bấm Xong để lưu chỉnh sửa trước khi gửi duyệt.
+        </p>
+      )}
+
+      {!isChecking && !isWriting && draftNotPersisted && (
+        <p role="alert" className="text-caption text-state-action">
+          Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.
+        </p>
+      )}
+
+      {!isChecking && !isWriting && !submittedForApproval && missingSocialImage && (
+        <p role="status" className="text-caption text-state-action">
+          {MISSING_SOCIAL_IMAGE_ERROR}
+        </p>
+      )}
+
+      {submitError && (
+        <p role="alert" className="text-caption text-state-action">
+          {submitError}
+        </p>
+      )}
+
+      {!isChecking && needsRecheckCount > 0 && (
+        <p role="status" className="text-caption text-state-waiting">
+          Có {needsRecheckCount} bài vừa sửa theo cảnh báo chưa kiểm tra lại. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài trước khi gửi duyệt.
+        </p>
+      )}
+
+      {!isChecking && effectiveReviews && blockingCount > 0 && (
+        <p role="status" className="text-caption text-state-action">
+          Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
+        </p>
+      )}
+
+      {submittedForApproval && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
+          <span>
+            {submittedEditedCount > 0
+              ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Chờ duyệt.`
+              : "Đã chuyển bản nháp sang mục Chờ duyệt."}
+            {submittedDismissedCount > 0
+              ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
+              : ""}
+          </span>
+          {workspace && (
+            <Link
+              href={
+                submittedItemId
+                  ? `/${workspace}/duyet?item=${encodeURIComponent(submittedItemId)}`
+                  : `/${workspace}/duyet`
+              }
+              className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Mở mục Chờ duyệt
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const summaryDrawerElement =
+    hasSummarySection && showSummaryDrawer ? (
+      <SummaryDrawer
+        open={showSummaryDrawer}
+        onClose={() => setShowSummaryDrawer(false)}
+        title="Tóm tắt bài gốc"
+        notice={
+          hasDrafts && factsDirtyAfterDrafts
+            ? 'Bạn vừa đổi danh sách ý chính. Bấm "Viết lại" để áp dụng.'
+            : undefined
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <FactsReview
+            facts={facts}
+            flags={factFlags}
+            selected={selectedFacts}
+            onToggle={handleToggleFact}
+            isLoading={isExtracting}
+            error={extractError}
+            onRetry={handleStartWrite}
+            manualDraft={manualDraft}
+            onManualDraftChange={setManualDraft}
+            showManual={showManual}
+            onShowManual={() => setShowManual(true)}
+          />
+
+          {segmentStepSkipped && (
+            <p className="border-t border-border pt-3 text-caption text-muted-foreground">
+              Thương hiệu này viết bài chung, không chia nhóm khách.
+            </p>
+          )}
+
+          {facts && (facts.length > 0 || isIdeaMode) && !segmentStepSkipped && (
+            <SegmentsReview
+              rows={segmentRows}
+              flags={segmentFlags}
+              isLoading={isAssessing}
+              error={assessError}
+              canAssess={(isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy}
+              onAssess={handleRetryAssess}
+              onChangeStatus={handleChangeSegmentStatus}
+              expertDraft={expertDraft}
+              onExpertDraftChange={setExpertDraft}
+              expertNote={expertNote}
+              onSaveExpertNote={handleSaveExpertNote}
+            />
+          )}
+        </div>
+      </SummaryDrawer>
+    ) : null;
+
+  if (isReviewReady) {
+    const validActivePreview =
+      activePreview && effectiveDrafts?.some((d) => draftRefOf(d) === activePreview.ref)
+        ? activePreview
+        : effectiveDrafts && effectiveDrafts.length > 0
+          ? {
+              ref: draftRefOf(effectiveDrafts[0]),
+              channel: effectiveDrafts[0].channel,
+              caption: combineCaptionWithHashtags(effectiveDrafts[0].text, effectiveDrafts[0].hashtags),
+              imageUrl: previewUrlForChannel(effectiveDrafts[0].channel, attachedImageProp),
+            }
+          : null;
+    const canShowLivePlatformPreview =
+      validActivePreview !== null &&
+      (validActivePreview.channel === "facebook" || validActivePreview.channel === "instagram");
+    const livePreviewTitle = canShowLivePlatformPreview
+      ? `${validActivePreview.channel === "facebook" ? "Facebook" : "Instagram"} · Hiển thị trên nền tảng`
+      : "Hiển thị trên nền tảng";
+
+    return (
+      <div
+        data-full-bleed-workspace=""
+        className={[
+          "relative flex flex-col lg:grid lg:h-[calc(100vh-3.5625rem)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:overflow-hidden",
+          hasStarted ? "pb-14 lg:pb-0" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        {/* KHUNG TRÁI (Meta Business Suite): toàn bộ nội dung bài + công cụ sửa bài + thiết lập/ảnh */}
+        <section
+          ref={rightPaneRef}
+          aria-label="Chỉnh sửa bài viết"
+          className="flex flex-col border-b border-border bg-background lg:h-full lg:overflow-hidden lg:border-b-0 lg:border-r"
+        >
+          <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
+            <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
+              <h1 className="text-page font-semibold text-foreground">Tạo bài mới</h1>
+              <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
+            </header>
+
+            <details className="rounded-card border border-border bg-surface px-3 py-2">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control text-caption font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                <span>
+                  Đầu vào &amp; kênh đăng{" "}
+                  <span className="font-normal text-muted-foreground">
+                    · {formatSelectedChannelsSummary(channels)}
+                  </span>
+                </span>
+                <span className="text-caption font-medium text-brand-dark underline underline-offset-2">
+                  Mở / thu gọn
+                </span>
+              </summary>
+              <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3">
+                <ChannelListBox
+                  selection={channels}
+                  onToggle={handleToggleChannel}
+                  disabled={isPipelineBusy}
+                />
+
+                <div>
+                  <Field
+                    id="source-input"
+                    as="textarea"
+                    label="Link bài gốc hoặc nội dung"
+                    hint="Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng."
+                    textareaProps={{
+                      rows: 3,
+                      value: sourceText,
+                      placeholder: data.sourcePlaceholder,
+                      onChange: (event) => setSourceText(event.target.value),
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={
+                      factsDirtyAfterDrafts && hasDrafts && segmentRows
+                        ? handleContinueFromSegments
+                        : handleStartWrite
+                    }
+                    disabled={
+                      isPipelineBusy ||
+                      !sourceText.trim() ||
+                      selectedChannelList.length === 0 ||
+                      (factsDirtyAfterDrafts && hasDrafts && !isIdeaMode && selectedFacts.size === 0)
+                    }
+                  >
+                    {isPipelineBusy ? "Đang viết bài…" : "Viết lại"}
+                  </Button>
+
+                  {facts && (
+                    <Button
+                      variant="secondary"
+                      onClick={handleToggleSummaryDrawer}
+                      disabled={isPipelineBusy}
+                    >
+                      {showSummaryDrawer ? "Ẩn tóm tắt" : "Sửa tóm tắt"}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </details>
+
+            <AttachImagePanel
+              workspace={workspace}
+              attached={attachedImage}
+              onChange={handleAttachedImageChange}
+              disabled={submittedForApproval}
+              missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
+            />
+
+            {showTopicSummary && facts && (
+              <div className="flex flex-col gap-1 rounded-control border border-border bg-surface px-3 py-2 text-caption">
+                <p
+                  className="line-clamp-2 text-foreground"
+                  title={activeTopic || "Toàn bộ ý chính từ bài gốc"}
+                >
+                  <span className="font-semibold">Chủ đề: </span>
+                  <span>{activeTopic ? truncateReportTopic(activeTopic, 110) : "Toàn bộ ý chính"}</span>
+                  <span className="text-muted-foreground"> · {getTopicModeLabel(activeMode)}</span>
+                </p>
+                <p className="text-muted-foreground">
+                  <span className="font-semibold text-foreground">Ý chính: </span>
+                  <span className="tabular-nums">
+                    {selectedFacts.size}/{facts.length} ý
+                  </span>
+                </p>
+                {!showSegmentsChoice && segmentSummary && (
+                  <p className="truncate text-muted-foreground" title={segmentSummary.full}>
+                    <span className="font-semibold text-foreground">Nhóm khách: </span>
+                    <span>{segmentSummary.short}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {saveWarning && (
+              <p role="status" className="text-caption text-muted-foreground">
+                {saveWarning}
+              </p>
+            )}
+
+            {draftSaveWarning && (
+              <p role="status" className="text-caption text-muted-foreground">
+                {draftSaveWarning}
+              </p>
+            )}
+
+            <DraftsReview
+              workspace={workspace}
+              workspaceName={data.workspaceName}
+              drafts={effectiveDrafts}
+              draftFlags={draftFlags}
+              matrix={matrix}
+              isWriting={isWriting}
+              writeError={writeError}
+              onRetryWrite={handleContinueFromSegments}
+              reviews={effectiveReviews}
+              isChecking={isChecking}
+              reviewError={reviewError}
+              onRetryReview={handleRetryReview}
+              onShowManual={() => {
+                setShowManual(true);
+                setShowSummaryDrawer(true);
+              }}
+              showManual={showManual}
+              submittedForApproval={submittedForApproval}
+              onSubmitForApproval={handleSubmitForApproval}
+              hideSubmitFooter
+              facts={facts ?? []}
+              knowledgeUsed={knowledgeUsed}
+              knowledgeSource={knowledgeSource}
+              model={usedModel}
+              reviewModel={reviewModel}
+              reviewUsedFallback={reviewUsedFallback}
+              topic={activeTopic}
+              editedRefs={editedRefs}
+              onSaveEdit={handleSaveDraftEdit}
+              onRevertEdit={handleRevertDraftEdit}
+              onAiEdit={handleAiEdit}
+              onApplyFlagFix={handleApplyFlagFix}
+              onDismissFlag={handleDismissFlag}
+              onRestoreDismissed={handleRestoreDismissed}
+              dismissedCountByRef={dismissedCountByRef}
+              dirtyRecheckRefs={dirtyRecheckRefs}
+              onRecheckDraft={handleRecheckSingleDraft}
+              onEditingStateChange={handleEditingStateChange}
+              onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
+              attachedImage={attachedImageProp}
+              splitPreviewLayout
+              previewDevice={previewDevice}
+              onPreviewDeviceChange={setPreviewDevice}
+              onActivePreviewChange={handleActivePreviewChange}
+            />
+          </div>
+
+          {hasStarted && (
+            <PipelineProgress
+              stages={stages}
+              quickCheckState={quickCheckState}
+              pausePoint={pausePoint}
+              quickCheckNote={quickCheckNote}
+              draftReviewState={draftReviewState}
+              timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
+            />
+          )}
+
+          {/* Màn hẹp (< lg): giữ thanh Gửi duyệt dính đáy */}
+          <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:hidden">
+            {submitFooterContent}
+          </div>
+        </section>
+
+        {/* KHUNG PHẢI (màn rộng lg+): Hiển thị trên nền tảng cập nhật thời gian thực + Gửi duyệt dính đáy */}
+        <aside
+          aria-label="Hiển thị trên nền tảng"
+          className="relative hidden bg-surface lg:flex lg:h-full lg:flex-col lg:overflow-hidden"
+        >
+          <div className="flex flex-1 flex-col overflow-hidden p-4">
+            {canShowLivePlatformPreview ? (
+              <PreviewViewportFrame
+                device={previewDevice}
+                onDeviceChange={setPreviewDevice}
+                title={livePreviewTitle}
+                scrollMaxHeightClass="max-h-[calc(100vh-230px)]"
+              >
+                {validActivePreview.channel === "facebook" ? (
+                  <FacebookPostPreview
+                    pageName={resolveFacebookPageName(data.workspaceName)}
+                    caption={validActivePreview.caption}
+                    imageUrl={validActivePreview.imageUrl}
+                    device={previewDevice}
+                  />
+                ) : (
+                  <InstagramPostPreview
+                    username={resolveInstagramUsername(data.workspaceName)}
+                    caption={validActivePreview.caption}
+                    imageUrl={validActivePreview.imageUrl}
+                    device={previewDevice}
+                  />
+                )}
+              </PreviewViewportFrame>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center rounded-card border border-dashed border-input bg-background px-4 py-8 text-center">
+                <p className="text-section font-semibold text-foreground">Hiển thị trên nền tảng</p>
+                <p className="mt-1 max-w-sm text-caption text-muted-foreground">
+                  Chế độ xem trước theo giao diện mạng xã hội hiện hỗ trợ bài Facebook và Instagram.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="shrink-0 border-t border-border bg-surface px-4 py-2.5">
+            {submitFooterContent}
+          </div>
+        </aside>
+
+        {summaryDrawerElement}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -1636,142 +2075,20 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
-              attachedImage={
-                attachedImage
-                  ? {
-                      previewUrl: attachedImage.previewUrl,
-                      fbPreviewUrl: attachedImage.fbPreviewUrl ?? null,
-                      fileName: attachedImage.fileName,
-                      padded: attachedImage.padded,
-                      igAction: attachedImage.igAction,
-                    }
-                  : null
-              }
+              attachedImage={attachedImageProp}
+              previewDevice={previewDevice}
+              onPreviewDeviceChange={setPreviewDevice}
             />
           )}
         </div>
 
         {/* Drawer trượt từ cạnh phải chứa danh sách ý chính + nhóm khách gọn */}
-        {hasSummarySection && showSummaryDrawer && (
-          <SummaryDrawer
-            open={showSummaryDrawer}
-            onClose={() => setShowSummaryDrawer(false)}
-            title="Tóm tắt bài gốc"
-            notice={
-              hasDrafts && factsDirtyAfterDrafts
-                ? 'Bạn vừa đổi danh sách ý chính. Bấm "Viết lại" để áp dụng.'
-                : undefined
-            }
-          >
-            <div className="flex flex-col gap-3">
-              <FactsReview
-                facts={facts}
-                flags={factFlags}
-                selected={selectedFacts}
-                onToggle={handleToggleFact}
-                isLoading={isExtracting}
-                error={extractError}
-                onRetry={handleStartWrite}
-                manualDraft={manualDraft}
-                onManualDraftChange={setManualDraft}
-                showManual={showManual}
-                onShowManual={() => setShowManual(true)}
-              />
-
-              {segmentStepSkipped && (
-                <p className="border-t border-border pt-3 text-caption text-muted-foreground">
-                  Thương hiệu này viết bài chung, không chia nhóm khách.
-                </p>
-              )}
-
-              {facts && (facts.length > 0 || isIdeaMode) && !segmentStepSkipped && (
-                <SegmentsReview
-                  rows={segmentRows}
-                  flags={segmentFlags}
-                  isLoading={isAssessing}
-                  error={assessError}
-                  canAssess={(isIdeaMode || selectedFacts.size > 0) && !isPipelineBusy}
-                  onAssess={handleRetryAssess}
-                  onChangeStatus={handleChangeSegmentStatus}
-                  expertDraft={expertDraft}
-                  onExpertDraftChange={setExpertDraft}
-                  expertNote={expertNote}
-                  onSaveExpertNote={handleSaveExpertNote}
-                />
-              )}
-            </div>
-          </SummaryDrawer>
-        )}
+        {summaryDrawerElement}
 
         {/* Nút Gửi duyệt luôn nhìn thấy ở cuối khung phải */}
         {hasDrafts && (
           <div className="sticky bottom-11 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4 lg:bottom-0">
-            <div className="flex flex-col gap-1.5">
-              <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
-                {isSubmitting ? "Đang gửi duyệt…" : submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
-              </Button>
-
-              {isEditingAnyDraft && !submittedForApproval && (
-                <p role="status" className="text-caption text-state-waiting">
-                  Bấm Xong để lưu chỉnh sửa trước khi gửi duyệt.
-                </p>
-              )}
-
-              {!isChecking && !isWriting && draftNotPersisted && (
-                <p role="alert" className="text-caption text-state-action">
-                  Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.
-                </p>
-              )}
-
-              {!isChecking && !isWriting && !submittedForApproval && missingSocialImage && (
-                <p role="status" className="text-caption text-state-action">
-                  {MISSING_SOCIAL_IMAGE_ERROR}
-                </p>
-              )}
-
-              {submitError && (
-                <p role="alert" className="text-caption text-state-action">
-                  {submitError}
-                </p>
-              )}
-
-              {!isChecking && needsRecheckCount > 0 && (
-                <p role="status" className="text-caption text-state-waiting">
-                  Có {needsRecheckCount} bài vừa sửa theo cảnh báo chưa kiểm tra lại. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài trước khi gửi duyệt.
-                </p>
-              )}
-
-              {!isChecking && effectiveReviews && blockingCount > 0 && (
-                <p role="status" className="text-caption text-state-action">
-                  Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
-                </p>
-              )}
-
-              {submittedForApproval && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
-                  <span>
-                    {submittedEditedCount > 0
-                      ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Chờ duyệt.`
-                      : "Đã chuyển bản nháp sang mục Chờ duyệt."}
-                    {submittedDismissedCount > 0
-                      ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
-                      : ""}
-                  </span>
-                  {workspace && (
-                    <Link
-                      href={
-                        submittedItemId
-                          ? `/${workspace}/duyet?item=${encodeURIComponent(submittedItemId)}`
-                          : `/${workspace}/duyet`
-                      }
-                      className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      Mở mục Chờ duyệt
-                    </Link>
-                  )}
-                </div>
-              )}
-            </div>
+            {submitFooterContent}
           </div>
         )}
       </section>
