@@ -1,12 +1,29 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import {
+  combineCaptionWithHashtags,
+  resolveFacebookPageName,
+  resolveInstagramUsername,
+} from "@/components/preview/captionLogic";
+import { PreviewModeToggle, type PostViewMode } from "@/components/preview/PreviewModeToggle";
 import { Badge, Button, PlatformIcon, type SystemStatus } from "@/components/ui";
 import type { Review } from "@/lib/approval/read";
 import { isSelfResponsibilityReason } from "@/lib/checks/circumvention";
+
+const FacebookPostPreview = dynamic(
+  () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
+  { ssr: false },
+);
+
+const InstagramPostPreview = dynamic(
+  () => import("@/components/preview/InstagramPostPreview").then((m) => m.InstagramPostPreview),
+  { ssr: false },
+);
 
 const CHANNEL_ORDER = ["facebook", "instagram", "email", "message"] as const;
 
@@ -143,6 +160,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
   const [publishChannelsResult, setPublishChannelsResult] = useState<ChannelOutcome[] | null>(null);
   const [publishError, setPublishError] = useState("");
   const [activeVariantId, setActiveVariantId] = useState(review.variants[0]?.id ?? "");
+  const [viewMode, setViewMode] = useState<PostViewMode>("text");
 
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
@@ -517,31 +535,57 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         : ""}
                     </span>
                   </div>
-                  <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
-                </div>
-
-                {current.images.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {current.images.map((src) => (
-                      <Image
-                        key={src}
-                        src={src}
-                        unoptimized
-                        width={324}
-                        height={405}
-                        className="max-h-72 w-auto max-w-full rounded-control border border-border object-contain"
-                        alt={`Ảnh đính kèm bài ${label(current.channel)}`}
-                      />
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(current.channel === "facebook" || current.channel === "instagram") && (
+                      <PreviewModeToggle value={viewMode} onChange={setViewMode} />
+                    )}
+                    <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
                   </div>
-                )}
-
-                <div className="whitespace-pre-line break-words text-body leading-relaxed text-foreground">
-                  {current.body}
                 </div>
 
-                {current.hashtags.length > 0 && (
-                  <p className="break-words text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
+                {viewMode === "preview" &&
+                (current.channel === "facebook" || current.channel === "instagram") ? (
+                  <div className="py-1">
+                    {current.channel === "facebook" ? (
+                      <FacebookPostPreview
+                        pageName={resolveFacebookPageName(workspaceName)}
+                        caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                        imageUrl={current.images[0] ?? null}
+                      />
+                    ) : (
+                      <InstagramPostPreview
+                        username={resolveInstagramUsername(workspaceName)}
+                        caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                        imageUrl={current.images[0] ?? null}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {current.images.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {current.images.map((src) => (
+                          <Image
+                            key={src}
+                            src={src}
+                            unoptimized
+                            width={324}
+                            height={405}
+                            className="max-h-72 w-auto max-w-full rounded-control border border-border object-contain"
+                            alt={`Ảnh đính kèm bài ${label(current.channel)}`}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="whitespace-pre-line break-words text-body leading-relaxed text-foreground">
+                      {current.body}
+                    </div>
+
+                    {current.hashtags.length > 0 && (
+                      <p className="break-words text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
+                    )}
+                  </>
                 )}
 
                 {review.canEdit && ["approved", "pending_review"].includes(current.status) && (
