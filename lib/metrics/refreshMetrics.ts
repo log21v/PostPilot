@@ -13,7 +13,12 @@ import {
   type AccountDailyPoint,
 } from "./accountMetrics";
 import { fetchPostMetrics, type MetricsFailureReason, type PostMetricsResult } from "./graphMetrics";
-import { fetchTikTokMetrics } from "./tiktokMetrics";
+import {
+  TIKTOK_PRIVATE_SANDBOX_NOTE,
+  fetchTikTokMetrics,
+  isValidTikTokVideoId,
+  matchTikTokVideoForPost,
+} from "./tiktokMetrics";
 
 export type SyncChannel = "facebook" | "instagram" | "tiktok";
 const ALL_CHANNELS: readonly SyncChannel[] = ["facebook", "instagram", "tiktok"];
@@ -331,39 +336,60 @@ export async function refreshWorkspaceMetrics(
     });
   }
 
-  // 2. Lấy số liệu video & tài khoản TikTok (nếu kết nối còn hiệu lực)
+  // 2. Lấy số liệu video & tài khoản TikTok (nếu kết nối còn hiệu lực).
+  // Lỗi TikTok không được làm hỏng đồng bộ Facebook/Instagram.
   const tiktokToken = tokens.get("tiktok");
   if (tiktokToken && !isOverDeadline()) {
-    const ttConn = connByChannel.get("tiktok");
-    const ttRes = await fetchTikTokMetrics({
-      accessToken: tiktokToken,
-      grantedScope: ttConn?.granted_scope ?? null,
-      videoIds: tiktokRunnable.map((r) => r.platform_post_id),
-      now,
-      fetch: deps.fetch,
-    });
-    if (ttRes.tokenError) {
-      tokenProblem.add("tiktok");
-    } else {
-      accountPoints.push(...ttRes.accountPoints);
-      otherErrors.push(...ttRes.errors);
-      for (const r of tiktokRunnable) {
-        const vm = ttRes.videos.get(r.platform_post_id.trim());
-        if (!vm) continue;
-        rows.push({
-          workspace_id: workspaceId,
-          publish_record_id: r.id,
-          variant_id: r.variant_id,
-          views: vm.views,
-          reach: null,
-          likes: vm.likes,
-          comments: vm.comments,
-          shares: vm.shares,
-          saves: null,
-          permalink: vm.permalink,
-          captured_at: capturedAt,
-        });
+    try {
+      const ttConn = connByChannel.get("tiktok");
+      const ttRes = await fetchTikTokMetrics({
+        accessToken: tiktokToken,
+        grantedScope: ttConn?.granted_scope ?? null,
+        videoIds: tiktokRunnable.map((r) => r.platform_post_id),
+        lookbackDays: deps.lookbackDays ?? 90,
+        now,
+        fetch: deps.fetch,
+      });
+      if (ttRes.tokenError) {
+        tokenProblem.add("tiktok");
+        otherErrors.push(...ttRes.errors);
+      } else {
+        accountPoints.push(...ttRes.accountPoints);
+        otherErrors.push(...ttRes.errors);
+        const usedVideoIds = new Set<string>();
+        let unmatchedPublishIds = 0;
+        for (const r of tiktokRunnable) {
+          const vm = matchTikTokVideoForPost(
+            { platformPostId: r.platform_post_id, publishedAt: r.published_at },
+            ttRes.videos,
+            ttRes.listedVideos,
+            usedVideoIds,
+          );
+          if (!vm) {
+            if (!isValidTikTokVideoId(r.platform_post_id)) unmatchedPublishIds++;
+            continue;
+          }
+          rows.push({
+            workspace_id: workspaceId,
+            publish_record_id: r.id,
+            variant_id: r.variant_id,
+            views: vm.views,
+            reach: null,
+            likes: vm.likes,
+            comments: vm.comments,
+            shares: vm.shares,
+            saves: null,
+            permalink: vm.permalink,
+            captured_at: capturedAt,
+          });
+        }
+        if (unmatchedPublishIds > 0 && ttRes.errors.length === 0) {
+          otherErrors.push(TIKTOK_PRIVATE_SANDBOX_NOTE);
+        }
       }
+    } catch {
+      console.warn("[metrics][tiktok] unexpected_sync_error");
+      otherErrors.push("TikTok: chưa đọc được số liệu (lỗi không xác định khi đồng bộ)");
     }
   }
 
@@ -412,7 +438,7 @@ export async function refreshWorkspaceMetrics(
 
   const shortError =
     otherErrors.length > 0
-      ? otherErrors[0].slice(0, 160)
+      ? otherErrors[0].slice(0, 240)
       : tokenProblem.size > 0
         ? `Token ${[...tokenProblem].join(", ")} cần kết nối lại`
         : null;
