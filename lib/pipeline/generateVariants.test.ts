@@ -196,7 +196,8 @@ describe("generateVariants (mock Gemini)", () => {
     for (const line of [fbLine, igLine]) {
       expect(line).toContain("tối đa 90 ký tự");
       expect(line).toContain("dòng trống");
-      expect(line).toContain("✅");
+      expect(line).toContain("dấu •");
+      expect(line).toContain("KHÔNG dùng emoji"); // Long 06/12/2026
     }
     expect(fbLine).toContain("3–7 hashtag");
     expect(igLine).toContain("đúng 5 hashtag");

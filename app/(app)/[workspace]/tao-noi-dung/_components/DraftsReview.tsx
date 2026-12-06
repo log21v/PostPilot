@@ -213,6 +213,10 @@ export interface LivePreviewSnapshot {
 
 export interface DraftsReviewProps {
   workspace: string;
+  /** Hồ sơ doanh nghiệp: chân bài (gỡ ra khi kiểm lại phía trình duyệt). */
+  postFooter?: string;
+  /** Hồ sơ doanh nghiệp: tên nhóm khách theo hồ sơ của workspace (mặc định bộ mẫu). */
+  segmentNames?: ReadonlyMap<string, string>;
   workspaceName?: string;
   drafts: readonly VariantDraft[] | null;
   draftFlags: readonly VariantFlag[];
@@ -652,7 +656,9 @@ function DraftCard({
   onPreviewDeviceChange,
   onLiveCaptionChange,
   onFocusPreview,
+  postFooter,
 }: {
+  postFooter?: string;
   draft: VariantDraft;
   workspaceName?: string;
   review?: DraftReview;
@@ -890,7 +896,7 @@ function DraftCard({
             hashtags: parsedPreview.hashtags,
           };
           const prevCombined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
-          return recheckEditedDraftClient(previewDraft, review, prevCombined);
+          return recheckEditedDraftClient(previewDraft, review, prevCombined, postFooter);
         })()
       : review;
 
@@ -1912,6 +1918,8 @@ function DraftCard({
 
 export function DraftsReview({
   workspace,
+  postFooter,
+  segmentNames,
   workspaceName,
   drafts,
   isWriting,
@@ -1978,7 +1986,10 @@ export function DraftsReview({
     });
   }, []);
 
-  const names = useMemo(() => new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name])), []);
+  const names = useMemo(
+    () => segmentNames ?? new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name])),
+    [segmentNames],
+  );
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
 
@@ -2202,6 +2213,7 @@ export function DraftsReview({
           return (
             <DraftCard
               key={ref}
+              postFooter={postFooter}
               draft={d}
               workspaceName={workspaceName}
               review={reviewByRef.get(ref)}

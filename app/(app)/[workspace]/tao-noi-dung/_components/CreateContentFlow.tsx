@@ -1,6 +1,6 @@
 "use client";
 // MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
@@ -15,7 +15,7 @@ import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/ti
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
-import { DEMO_SEGMENTS, skipsSegmentStep } from "@/lib/pipeline/segments";
+import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, ImageRelevance, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
@@ -217,6 +217,12 @@ interface CreateContentFlowProps {
   data: DemoCreateFlow;
 }
 
+/** Mã ảnh Instagram khi bài có đúng 1 ảnh (server đọc cờ ảnh theo mã này); nhiều ảnh hoặc không ảnh thì null. */
+function singleImageAssetId(images: readonly AttachedImageState[]): string | null {
+  const ids = assetIdsForChannel("instagram", images);
+  return ids.length === 1 ? ids[0] : null;
+}
+
 export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
@@ -312,6 +318,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [segmentFlags, setSegmentFlags] = useState<SegmentFlag[]>([]);
   // D58: workspace + chế độ không có bước nhóm khách (chỉ viết bài công khai chung).
   const [segmentStepSkipped, setSegmentStepSkipped] = useState<boolean>(false);
+  // Hồ sơ doanh nghiệp: tên nhóm khách của workspace (server trả cùng bước nhóm khách).
+  const [segmentNameList, setSegmentNameList] = useState<{ id: string; name: string }[] | null>(null);
   const [assessError, setAssessError] = useState<StepError | null>(null);
   const [expertDraft, setExpertDraft] = useState<string>("");
   const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
@@ -328,6 +336,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
   const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
   const [knowledgeSource, setKnowledgeSource] = useState<"db" | "demo">("demo");
+  // Hồ sơ doanh nghiệp: chân bài server đã gắn vào bài (để kiểm lại phía trình duyệt gỡ ra đúng).
+  const [postFooter, setPostFooter] = useState<string>("");
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
@@ -666,6 +676,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       userBrief: currentUserBrief || undefined,
       ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
       ...(Object.keys(imageFlags).length > 0 ? { imageFlags } : {}),
+      // Q-AG-31: server đọc image_flags khi bài có đúng 1 ảnh; nhiều ảnh thì dùng cờ trình duyệt gửi.
+      imageAssetId: singleImageAssetId(attachedImagesRef.current),
       ...(variantIds ? { variantIds } : {}),
     });
 
@@ -798,6 +810,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setMatrix(writeRes.matrix);
     setKnowledgeUsed(writeRes.knowledgeUsed);
     setKnowledgeSource(writeRes.knowledgeSource);
+    setPostFooter(writeRes.postFooter ?? "");
     setUsedModel(writeRes.model);
     savedVariantIds.current = writeRes.variantIds;
     setSavedContentItemId(writeRes.contentItemId);
@@ -1026,21 +1039,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
-    const skipSegments = skipsSegmentStep(workspace);
-    setSegmentStepSkipped(skipSegments);
+    setSegmentStepSkipped(false);
     try {
       setAssessError(null);
-      if (skipSegments) {
-        // D58, D59: thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
-        setSegmentRows([]);
-        setSegmentFlags([]);
-        setStage("assess_segments", {
-          status: "done",
-          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
-        });
-        await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
-        return;
-      }
       setIsAssessing(true);
       setStage("retrieve_rag", {
         status: "pending",
@@ -1070,6 +1071,20 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         return;
       }
 
+      if (assessRes.segmentNames) setSegmentNameList(assessRes.segmentNames);
+      if (assessRes.segments.length === 0) {
+        // Hồ sơ doanh nghiệp không có nhóm khách (D58, D59 cho Nắng Sân Trường Studio): server không gọi Gemini,
+        // màn hình bỏ bước này và viết bài chung.
+        setSegmentStepSkipped(true);
+        setSegmentRows([]);
+        setSegmentFlags([]);
+        setStage("assess_segments", {
+          status: "done",
+          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
+        });
+        await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
+        return;
+      }
       setSegmentRows(assessRes.segments);
       setSegmentFlags(assessRes.flags);
       setUsedModel(assessRes.model);
@@ -1151,6 +1166,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         setStage("assess_segments", { status: "error", summary: res.error });
         return;
       }
+      if (res.segmentNames) setSegmentNameList(res.segmentNames);
       setSegmentRows(res.segments);
       setSegmentFlags(res.flags);
       setUsedModel(res.model);
@@ -1239,6 +1255,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
         ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
         ...(Object.keys(singleImageFlags).length > 0 ? { imageFlags: singleImageFlags } : {}),
+        // Q-AG-31: server đọc image_flags khi bài có đúng 1 ảnh; nhiều ảnh thì dùng cờ trình duyệt gửi.
+      imageAssetId: singleImageAssetId(attachedImagesRef.current),
         ...(variantId ? { variantIds: [variantId] } : {}),
         inputMode,
         userBrief: userBrief || undefined,
@@ -1573,7 +1591,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   );
   const clientRecheckedReviews =
     drafts && effectiveDrafts
-      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews)
+      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews, postFooter)
       : reviews;
   const effectiveReviews = applyFlagStatesToReviews(clientRecheckedReviews, flagStatesByRef);
 
@@ -1634,7 +1652,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     !extractError &&
     !writeError &&
     (isPipelineBusy || !hasSummarySection || quickCheckState === "passed");
-  const segmentNames = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
+  const segmentNames = useMemo(
+    () => new Map((segmentNameList ?? DEMO_SEGMENTS).map((s) => [s.id, s.name])),
+    [segmentNameList],
+  );
   const segmentSummary =
     segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows, segmentNames) : null;
   const submittedEditedCount = submittedDrafts
@@ -1763,6 +1784,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {facts && (facts.length > 0 || isIdeaMode) && !segmentStepSkipped && (
             <SegmentsReview
+              segmentNames={segmentNames}
               rows={segmentRows}
               flags={segmentFlags}
               isLoading={isAssessing}
@@ -2005,6 +2027,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             )}
 
             <DraftsReview
+              segmentNames={segmentNames}
+              postFooter={postFooter}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}
@@ -2494,6 +2518,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               </h2>
 
               <SegmentsReview
+              segmentNames={segmentNames}
                 compact
                 rows={segmentRows}
                 flags={segmentFlags}
@@ -2551,6 +2576,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {(effectiveDrafts || writeError) && (
             <DraftsReview
+              segmentNames={segmentNames}
+              postFooter={postFooter}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}

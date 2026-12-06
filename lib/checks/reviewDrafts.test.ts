@@ -12,7 +12,18 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 
-import { ECOMDY_DEMO_BRAND, NST_DEMO_BRAND } from "@/lib/pipeline/brand";
+import { ECOMDY_DEMO_BRAND as ECOMDY_DEMO_BASE, NST_DEMO_BRAND as NST_DEMO_BASE } from "@/lib/pipeline/brand";
+
+// Long 06/12/2026: hồ sơ mẫu không còn từ cấm viết cứng (từ không dùng lấy từ hồ sơ doanh nghiệp).
+// Test luật từ cấm dùng hồ sơ thử có từ cấm, như một hồ sơ doanh nghiệp đã xác nhận.
+const ECOMDY_DEMO_BRAND = {
+  ...ECOMDY_DEMO_BASE,
+  banned_terms: ["đảm bảo", "cam kết hiệu quả", "100%", "tốt nhất thị trường", "chắc chắn tăng"],
+};
+const NST_DEMO_BRAND = {
+  ...NST_DEMO_BASE,
+  banned_terms: ["đảm bảo", "cam kết", "100%", "rẻ nhất", "đẹp nhất", "số 1", "duy nhất", "chắc chắn"],
+};
 import type { Fact } from "@/lib/pipeline/extractFacts";
 import type { GenerateFn } from "@/lib/pipeline/gemini";
 import { A5_CASES } from "./fixtures/a5_smart_plus";
@@ -50,7 +61,9 @@ const SMART_PLUS: Omit<ReviewInput, "drafts"> = {
 
 const NST: Omit<ReviewInput, "drafts"> = { brand: NST_DEMO_BRAND, mode: "campaign", facts: [], chunks: [NST_BRIEF] };
 
-describe("TC-CHK-01 (= FIX-06): 6 bản lỗi mẫu bảng A5", () => {
+// Test đầu tiên của file phải nạp module lần đầu (~2 giây khi chạy riêng); chạy cả bộ song song dễ quá 5 giây
+// mặc định (báo cáo D60, 05/12). Nâng giới hạn cho nhóm này, không đổi nội dung kiểm.
+describe("TC-CHK-01 (= FIX-06): 6 bản lỗi mẫu bảng A5", { timeout: 20_000 }, () => {
   for (const c of A5_CASES) {
     it(c.id, async () => {
       const { deps } = mock(c.ai.map((a) => ({ ...a, variant_ref: c.draft.ref })));

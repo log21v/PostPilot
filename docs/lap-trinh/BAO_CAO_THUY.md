@@ -976,3 +976,148 @@ feat/mt-p3a-analyze-image
   3. `NULL` = chưa kiểm được (ảnh có người mà không có key trả phí, AI lỗi, ảnh tải lên trước migration). Thùy đổi thành cờ `IMG-UNCHECKED`.
   4. Ngân ghi cột lúc lưu ảnh đã cắt trong `processOriginalImage` (`lib/image/process.ts`, của Ngân), và thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts`.
   5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.
+
+## Giấy 2.17 — server đọc `image_flags`, B09 theo giá mới, M1 trên bộ nhỏ — 05/12/2026 (giờ VN)
+- Người giao: Long (giấy 2.17, việc 2, 4, 5). Nhánh: `feat/doc-image-flags-server` · PR: #60 · Trạng thái: **việc 2 xong phần code; việc 4 chờ Long xác nhận; việc 5 có số M1, M2 chưa làm**.
+- **Việc 1 (D60):** đã gộp ở PR #54, không làm lại.
+
+### Việc 2 — Server đọc `assets.image_flags`
+- DB (chỉ đọc, 05/12): cột `image_flags` đã có (migration 0008 chạy 11:36). Cả 7 ảnh (`original` 4, `edited` 3) đều **NULL**: chưa có code nào ghi cột (phần ghi trong `lib/image/process.ts` là của Ngân).
+- Đã làm:
+  - `lib/pipeline/assetImageFlags.ts` (mới):
+    - `loadAssetImageFlags` đọc cột theo **mã ảnh và `workspace_id` của Membership** (không tin workspace từ trình duyệt). Ảnh không thuộc workspace, lỗi đọc, NULL hoặc sai định dạng thì trả `null`.
+    - `parseStoredImageFlags` kiểm định dạng (mảng `CheckFlag`, `[]` = đã kiểm, không có vấn đề).
+    - `resolveImageFlagsByRef`: server có dữ liệu thì **dùng cờ server, bỏ cờ trình duyệt gửi**, chỉ gắn cho Facebook/Instagram. Server chưa có dữ liệu (`null`) thì giữ cờ trình duyệt như trước, đã có cờ "chưa kiểm được" của PR #56.
+  - `tao-noi-dung/actions.ts`: `reviewDraftsAction` nhận `imageAssetId` (mã ảnh 4:5 đã chọn), đọc cờ ở server trước khi kiểm.
+  - `CreateContentFlow.tsx`: gửi `imageAssetId` ở lần kiểm đầu và khi kiểm lại 1 bản.
+- Vì sao NULL chưa đổi thành cờ "chưa kiểm được" ở server:
+  - Cột đang NULL cho mọi ảnh, kể cả ảnh AI đã kiểm. Đổi ngay thì mọi bài có ảnh đều bị gắn nhầm "chưa kiểm được".
+  - Khi Ngân ghi cột (mảng khi kiểm được, NULL khi không kiểm được), đổi 1 dòng trong `resolveImageFlagsByRef` là xong. **Q-AG-36** (Long, Ngân): đổi lúc nào?
+- Test: `lib/pipeline/assetImageFlags.test.ts` (8 test, DB giả). `npm run check` xanh (856 test), `npm run build` xanh. Gọi Gemini: 0 lần.
+
+### Việc 4 — B09 theo giá mới (chờ Long xác nhận)
+- Giá Long đưa: `gemini-3.8-flash` gấp đôi từ 01/01/2027, thành $1,50 vào / $7,50 ra mỗi 1M token (bằng `gemini-4-hydrogen`).
+- Tính lại từ số token B09 đo 03/12 (bài Smart+ đầy đủ, 1 lượt bước 1–4):
+
+  | Bước | Model | Token vào | Ra + suy nghĩ | Hiện tại (USD) | Từ 01/01/2027 (USD) |
+  |---|---|---|---|---|---|
+  | 1 Trích dữ kiện | Flash | 2.409 | 3.153 | 0,0136 | 0,0273 |
+  | 2 Nhóm khách | Flash | 1.979 | 506 | 0,0034 | 0,0068 |
+  | 3 Viết bài | Flash | 4.394 | 3.862 | 0,0178 | 0,0356 |
+  | 4 Kiểm bài | Hydrogen | 4.645 | 1.470 | 0,0180 | 0,0180 |
+  | **1 lượt** | | | | **~0,053** | **~0,088** |
+
+- 1 ảnh (Hydrogen, không đổi giá): ~0,009 USD. **1 bài có 1 ảnh: ~0,06 USD hiện tại, ~0,10 USD từ 01/01/2027.**
+- Nắng Sân Trường Studio không có bước nhóm khách (D58, D59), nên rẻ hơn khoảng 0,003 / 0,007 USD.
+- Giả định: token suy nghĩ tính như token ra. Số token là 1 bài Smart+ dài (7.871 ký tự); bài ngắn rẻ hơn.
+
+### Việc 5 — M1 trên bộ nhỏ (C19/B10)
+- Script mới `scripts/do-m1.ts` (chạy tay, không nằm trong `npm test`):
+  - Chạy bước 1 và 2 **1 lần** cho mỗi thông báo B04 (tải từ link gốc, như màn hình: `LOW`, 5 tệp Ecomdy).
+  - So với **từng** bản chấm độc lập. Không làm bảng thống nhất (Long chốt 01/12 19:15).
+- Bản chấm dùng, cả hai đều có dấu thời gian **trước** lần chạy này (TC-MEAS-01):
+  - Long: nhánh `cham/b06-long` commit 3ecf14b, 01/12 02:43.
+  - Thùy: `docs/noi-dung/B06_CHAM_THUY.md`, 01/12.
+- Chạy 05/12 khoảng 15:00, 1 lần duy nhất (TC-MEAS-05: không chạy lại để chọn lần đẹp).
+- Kết quả công cụ:
+
+  | # | Thông báo | S1 | S2 | S3 | S4 | S5 |
+  |---|---|---|---|---|---|---|
+  | 1 | Smart+ | Áp dụng | Áp dụng sản phẩm khác | Áp dụng | Áp dụng | Chưa rõ |
+  | 2 | GMV Max UK | Chưa rõ | Có điều kiện | Chưa rõ | Chưa rõ | Chưa rõ |
+  | 3 | TikTok Ad Network (US) | Chưa rõ | Chưa rõ | Áp dụng | Chưa rõ | Chưa rõ |
+
+- **M1:**
+
+  | Bản chấm | Đúng 15 ô | Đúng 10 ô (bỏ Smart+) | Tệp bị sót | Công cụ nói Chưa rõ | Recall theo tệp (15 ô) |
+  |---|---|---|---|---|---|
+  | Long | 11/15 (73%) | 8/10 (80%) | 0 | 9/15 | S1 1/1; S2 1/2; S3 2/2; S4 1/1; S5 0/1 |
+  | Thùy | 11/15 (73%) | 6/10 (60%) | 0 | 9/15 | S1 1/1; S2 1/1; S3 2/2; S4 1/1; S5 không đủ mẫu |
+
+- Đồng thuận 2 người chấm (trước khi so công cụ): trùng 9/15 ô (60%), Cohen's kappa 0,44.
+- Nhận xét:
+  - Công cụ **không sót tệp nào** (không có ô đáp án Áp dụng/Có điều kiện mà công cụ nói Không áp dụng).
+  - Công cụ hay nói "Chưa rõ" (9/15). Lệch lớn nhất với bản Thùy là dòng 2: Thùy chấm "Không áp dụng" cho S1, S3, S4; công cụ và Long chấm "Chưa rõ".
+  - Ô 3-S3: công cụ nói "Áp dụng", cả 2 bản chấm "Có điều kiện" (chỉ nhắm thị trường Mỹ). Công cụ **bỏ sót điều kiện thị trường**.
+  - Smart+ là ví dụ dùng khi làm công cụ (TC-MEAS-02), nên số 10 ô sạch hơn số 15 ô.
+- **Câu bắt buộc khi trích số (TC-MEAS-03 d):** "Đo trên 3 thông báo công khai × 5 tệp = 15 ô; đáp án do 2 thành viên đội gán, không phải nhân viên Ecomdy; cỡ mẫu nhỏ, chỉ mang tính chỉ báo."
+- Gọi Gemini thật: **6 lần** (Flash), ~0,04 USD.
+- **M2 chưa làm:** TC-MEAS-04 yêu cầu viết định nghĩa "câu khớp dữ kiện" trước, và **người đếm không phải người viết prompt** (Thùy viết prompt). Thùy đề xuất chạy bước 3–4 trên 3 thông báo rồi Long đếm (**Q-AG-37**).
+
+### Việc 3 — Chạy lại Vercel
+- Đã chạy 05/12 khoảng 15:45, xem mục kế tiếp.
+
+
+## Chạy lại Vercel kiểm D59, D60 (giấy 2.17 việc 3) — 05/12/2026 khoảng 15:45 (giờ VN)
+- Bản deploy: `main` ff72ce4 (đã có #53 D59, #54 D60, #56, #59). Thùy tự đăng nhập tài khoản Vy (Nắng Sân Trường Studio). Không bấm Gửi duyệt; DB chỉ có bản nháp (`content_items.status = draft`).
+- Đầu vào: dán thông báo hư cấu của chính studio, **không link**: mở gói chụp ngoại cảnh buổi chiều từ 10/12/2026, đặt lịch trước 20/12/2026 tặng album 20 trang, có câu "Cả lớp lột xác…" và "Tag 3 người bạn cùng lớp để nhận quà". Chọn chủ đề "Ra mắt gói chụp kỷ yếu ngoại cảnh buổi chiều" (**Tin cập nhật**).
+- Kết quả:
+
+  | Kiểm | Kết quả |
+  |---|---|
+  | D59: bài tự giới thiệu không có dòng "Nguồn" | **Đạt.** DB `sources`: nơi đăng "Nắng Sân Trường Studio", ngày NULL, link NULL. Bài Facebook và Instagram không có dòng "Nguồn:" |
+  | D59: Nắng Sân Trường Studio chế độ Cập nhật bỏ bước nhóm khách | **Đạt.** Màn hình không còn dòng "Nhóm khách"; DB chỉ có 2 bản (facebook, instagram), không có bản theo nhóm |
+  | D60a: cờ câu tương tác ghi nguồn Instagram §2.3 | **Đạt.** Thẻ "Lời kêu gọi câu tương tác" (Cần người duyệt), icon "i" ghi `CHINH_SACH_INSTAGRAM_2026.md — Mục 2, ý 3` |
+  | D60b: cụm mới ("lột xác") có cờ cảnh báo | **Chưa kiểm được trên web:** bài Gemini viết không dùng cụm "lột xác". Đã có test `d60.test.ts` |
+  | D60c: không còn gợi ý đổi tên nền tảng | Không gặp trường hợp này trong bài; đã có test |
+  | Kho tri thức | Tra 3 tài liệu của thương hiệu |
+
+- Ghi chú:
+  - Bảng `checks` lưu 1 dòng mỗi bài, dạng thẻ gộp (`AI_PLATFORM_SPEC`, review, bỏ qua được); cờ code `POL_ENGAGEMENT_BAIT` nằm trong thẻ gộp, đúng cách gộp hiện có.
+  - Màn hình bản mới (sau MT-P4) không còn hiện dòng "Thời gian gọi Gemini", nên lần này không có số giây từng bước.
+- Gọi Gemini thật: **3 lần** (bước 1, 3, 4; bước 2 được bỏ qua), ước ~0,03 USD (bài ngắn, theo giá B09 hiện tại).
+
+## Hồ sơ doanh nghiệp + humanizer tiếng Việt + bỏ emoji, bỏ từ cấm cứng — 06/12/2026 (giờ VN)
+- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: #74 · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0014** trên Supabase.
+- **Thay đổi chính:**
+  1. **Cài đặt:** 2 tab "Giọng văn" và "Nhóm khách" (dữ liệu mẫu) thay bằng tab **"Hồ sơ doanh nghiệp"**:
+     - **Phần A, doanh nghiệp nhập 1 lần:** tên thương hiệu; logo; ngành nghề (danh sách 15 ngành, có "Khác"); sản phẩm/dịch vụ chính; khu vực hoạt động; mục tiêu kinh doanh; giọng văn (chọn tính chất + cách xưng hô + mô tả); bài viết mẫu (link); hình ảnh tham chiếu (key visual).
+     - **Phần B, `gemini-4-hydrogen` suy ra:** tóm tắt; tính cách; **người quyết định mua và người dùng**; nhóm khách; quy tắc giọng văn; từ không dùng; chủ đề tránh; lưu ý theo ngành; lời kêu gọi; hashtag; số chữ.
+     - Người dùng sửa được rồi bấm **"Xác nhận hồ sơ"**. Pipeline viết bài chỉ dùng hồ sơ đã xác nhận.
+  2. **Pipeline đọc hồ sơ:**
+     - Viết bài, kiểm bài, AI sửa bài và bước nhóm khách lấy giọng văn, từ không dùng, lời kêu gọi, hashtag, số chữ và **nhóm khách** từ hồ sơ đã xác nhận của workspace.
+     - Chưa có hồ sơ (hoặc chưa chạy migration) thì dùng hồ sơ mẫu như cũ.
+     - Hồ sơ không có nhóm khách thì server bỏ bước nhóm khách (không gọi Gemini). Luật riêng cho Nắng Sân Trường Studio nay chuyển thành luật chung.
+  3. **Bỏ từ cấm viết cứng** (Long): `banned_terms` của 2 hồ sơ mẫu để trống. Từ không dùng lấy từ hồ sơ doanh nghiệp (AI đề ra theo ngành + chính sách chung); luật chính sách chung (`lib/policy`) giữ nguyên.
+  4. **Bỏ emoji** (Long): luật viết bài không còn gạch đầu dòng bằng emoji (liệt kê dùng •); bài còn emoji thì có cờ "Cần người duyệt" (`VOICE_EMOJI`, bỏ qua được). Bỏ danh sách "emoji cấm" cũ.
+  5. **Humanizer tiếng Việt** (`lib/pipeline/humanizerVi.ts`, viết lại từ blader/humanizer, giấy phép MIT):
+     - Quy tắc trong prompt viết bài và AI sửa bài: giữ nguyên mọi dữ kiện, số, ngày; tránh "không chỉ… mà còn…", rào đón, câu khẩu hiệu, từ thổi phồng, mượn uy tín mơ hồ, câu kiểu chatbot, emoji, in đậm.
+     - Kiểm bằng code: cờ `VOICE_AI_TONE` mức Thông tin. Không tốn thêm lần gọi AI.
+- **File:**
+  - mới: `supabase/migrations/0014_business_profile.sql`, `lib/pipeline/businessProfileSchema.ts`, `businessProfile.ts`, `businessProfileServer.ts`, `workspaceBrand.ts`, `humanizerVi.ts`, `cai-dat/actions.ts`, `cai-dat/_components/BusinessProfilePanel.tsx`, `profileFormLogic.ts`, `scripts/thu-ho-so-dn.ts`;
+  - sửa: `lib/types/db.ts` (thêm trường tùy chọn của bảng `brand_profiles`), `brand.ts`, `generateVariants.ts`, `aiEditDraft.ts`, `draftChecks.ts`, `reviewDrafts.ts`, `tao-noi-dung/actions.ts`, `CreateContentFlow.tsx`, `SegmentsReview.tsx`, `DraftsReview.tsx`, `cai-dat/page.tsx`, `SettingsTabs.tsx`.
+- **Migration 0014:** thêm cột vào `brand_profiles`: `business_input`, `ai_profile` (jsonb), `profile_status` (none/draft/confirmed), `profile_model`, `generated_at`, `confirmed_at`, `confirmed_by`. Chạy lại nhiều lần được, không xóa cột hay dữ liệu cũ. **Thùy không chạy trên Supabase** (quyền chỉ đọc): cần Long chạy trên SQL Editor sau khi gộp.
+- **Test:**
+  - Thêm 5 file test: `businessProfile`, `humanizerVi`, `workspaceBrand`, `businessProfileServer`, `profileFormLogic`.
+  - Sửa test cũ: hồ sơ thử có từ cấm cho các test luật từ cấm; test prompt không còn emoji; nâng giới hạn thời gian nhóm A5 lên 20 giây vì test đầu file hay quá 5 giây khi chạy song song.
+  - `npm run check` xanh (1004+ test), `npm run build` xanh.
+- **Chạy thật Hydrogen** (`scripts/thu-ho-so-dn.ts`, ví dụ trung tâm học thêm THCS ở Đà Nẵng, không ghi DB):
+  - Lần 1 lỗi: hashtag AI trả không đúng định dạng nên lược đồ từ chối. Đã sửa: tự chuẩn hóa hashtag, mảng, độ dài, số chữ thay vì từ chối.
+  - Lần 2 đạt, 10,7 giây: người mua "Phụ huynh có con đang học THCS", người dùng "Học sinh THCS", bài nhắm phụ huynh; 2 nhóm khách (lớp 6–8, lớp 9); giọng ấm áp, không áp lực điểm số, không emoji; từ không dùng gồm "cam kết đỗ", "100%", "mất gốc", "con nhà người ta".
+  - Gọi Gemini thật: **2 lần** (Hydrogen), ~0,026 USD.
+- **Chưa làm / cần Long:**
+  - (1) Chạy migration 0014.
+  - (2) Bài đã viết trước đây không đổi; workspace cần vào Cài đặt tạo và xác nhận hồ sơ.
+  - (3) Chưa thử trên Vercel.
+  - (4) Bảng `audience_segments` cũ không dùng nữa (nhóm khách nằm trong `ai_profile`).
+- **Gộp PR #60 vào nhánh này** (06/12): #60 và #74 cùng sửa `tao-noi-dung/actions.ts` và file báo cáo nên xung đột. Thùy đã gộp và giải xung đột, giữ cả hai phần. Sau #70 (nhiều ảnh), server chỉ đọc `image_flags` khi bài có **đúng 1 ảnh**; bài nhiều ảnh dùng cờ trình duyệt gửi như cũ (gồm cờ "chưa kiểm được"). Đọc nhiều ảnh ở server sẽ làm khi có dữ liệu cờ trong DB. Long gộp #60 trước rồi #74, hoặc chỉ gộp #74 (đã chứa #60).
+- **Kiểm giao diện trên máy (tài khoản Vy, 06/12):** tab "Hồ sơ doanh nghiệp" hiện đúng, 15 ngành, chọn ngành ẩn/hiện ô "Ngành nghề của bạn", bấm tạo khi thiếu thông tin thì hiện lời nhắc và không gọi AI. Đã sửa 2 lỗi giao diện: nút "Lưu thay đổi" giả của màn Cài đặt hiện ở tab Hồ sơ (đã ẩn); lời nhắc lỗi hiện ở đầu trang nên bị khuất (nay hiện ngay dưới nút vừa bấm). Chưa thử bấm tạo hồ sơ thật vì DB chưa chạy migration 0014.
+- **Gộp `main` mới (06/12, có kênh TikTok #73, #75):** xung đột ở `CHANNEL_RULES`; giữ luật Instagram không emoji, thêm luật TikTok của Long và áp luôn "không dùng emoji" cho TikTok.
+- **Chỉnh theo Thùy (06/12):**
+  - Giọng văn còn **7 lựa chọn**, mỗi lựa chọn một hướng rõ ràng, có câu giải thích: Trang trọng, Gần gũi, Tươi sáng, Ấm áp, Chuyên gia, Hài hước, Sang trọng. Thêm ô **"Giọng văn khác (tự nhập)"**.
+  - **Bỏ ảnh tham chiếu.** Thêm **Chân bài**: đoạn cố định (địa chỉ, hotline, website, tối đa 6 dòng) tự gắn vào cuối mọi bài Facebook, Instagram, TikTok (`lib/pipeline/postFooter.ts`). Lưu cả vào cột `footer_text` có sẵn. Khi kiểm bài, chân bài được gỡ ra trước, để số điện thoại và địa chỉ không bị gắn cờ. AI sửa cả bài cũng gỡ ra rồi gắn lại. AI viết bài được dặn không tự chép thông tin liên hệ.
+  - Nút chọn logo làm lại bằng tiếng Việt ("Chọn ảnh logo" / "Đổi logo" / "Bỏ logo", có ảnh xem trước), thay cho "Choose File / No file chosen" của trình duyệt.
+  - `npm run check` xanh (1045 test), `npm run build` xanh. Đã kiểm giao diện trên máy.
+- **Đổi số migration (06/12):** `main` đã có `0011_tiktok_channel`, `0012`, `0013` của Long, nên migration hồ sơ doanh nghiệp đổi thành **`0014_business_profile.sql`** (chạy sau 0013). Đã gộp `main` mới (#76, #77), không xung đột.
+- **Test thật trên máy sau khi Thùy chạy migration 0014 (06/12, tài khoản Vy, Nắng Sân Trường Studio):**
+  - **Tạo hồ sơ (Bộ 1):** Hydrogen ~20 giây; DB lưu `draft` rồi `confirmed` (có người xác nhận, `footer_text` đồng bộ). Người mua: đại diện lớp / ban cán sự (lớp 12 cần phụ huynh đồng ý chi phí); người dùng: học sinh lớp 12, sinh viên năm cuối; 2 nhóm khách; 15 từ không dùng; lời kêu gọi đúng xưng hô.
+  - **Viết bài** (dán thông báo mở lịch, không link):
+    - Bước nhóm khách dùng đúng 2 nhóm của hồ sơ (cả 2 "Chưa rõ" vì thông báo không nói rõ lớp 12 hay sinh viên).
+    - Facebook "Đạt": không emoji, liệt kê bằng •, xưng "tụi mình" / "lớp mình", lời kêu gọi đúng nguyên văn hồ sơ, 5 hashtag của hồ sơ, **chân bài tự gắn cuối bài và không bị gắn cờ**, không có dòng nguồn.
+    - Instagram có cờ độ dài 97/80 chữ (đã kiểm: chân bài được gỡ trước khi đếm, cờ đúng).
+  - **Phát hiện 2 lỗi, đã sửa:**
+    - (1) AI sửa cả bài tự thêm "Nguồn: Nắng Sân Trường Studio, chưa rõ ngày.": prompt AI sửa chưa áp luật PR #50 / D59. Nay dùng `hasCitableSource` như bước viết bài.
+    - (2) Sau khi sửa, chân bài bị gắn cờ "Có thông tin cá nhân" (hotline): màn hình kiểm lại trên trình duyệt chưa biết chân bài. Nay server trả `postFooter` cùng kết quả viết bài, `recheckEditedDraftClient` gỡ chân bài trước khi kiểm nội dung (độ dài caption Instagram vẫn tính cả chân bài).
+  - **Chạy lại sau khi sửa:** AI sửa Instagram không còn dòng nguồn, không còn cờ hotline, chân bài giữ nguyên; Instagram "Đạt".
+  - Gọi Gemini thật: khoảng 13 lần (1 Hydrogen tạo hồ sơ; 2 lượt viết bài, mỗi lượt 4 bước; 2 lần AI sửa và kiểm lại), ước ~0,14 USD. Không bấm Gửi duyệt; DB chỉ có bản nháp.
+  - Test +4. `npm run check` xanh (1071 test), `npm run build` xanh.

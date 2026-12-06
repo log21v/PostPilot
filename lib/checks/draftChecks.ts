@@ -4,6 +4,7 @@ import type { BrandProfileDraft } from "@/lib/pipeline/brand";
 import type { InputMode } from "@/lib/pipeline/extractFacts";
 import type { SourceInfo, VariantFlag, VariantFlagCode } from "@/lib/pipeline/generateVariants";
 import { formatDateVi } from "@/lib/pipeline/generateVariants";
+import { checkAiTone, checkEmoji } from "@/lib/pipeline/humanizerVi";
 import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
@@ -58,7 +59,7 @@ function countWords(text: string): number {
  * - quy cách Instagram (TC-2);
  * - mọi con số phải có trong dữ kiện/brief/nguồn (TC-GEN-04, F-B2-06, F-B2-07): block, bỏ qua được có ghi nhận (D58);
  * - chế độ Cập nhật: email/tin nhắn thiếu ngày công bố → info (quy tắc thương hiệu, A5 dòng 6);
- * - giọng văn: số chữ và emoji cấm theo hồ sơ (F-B2-13, F-B2-14) → review.
+ * - giọng văn: số chữ theo hồ sơ (F-B2-14) → review; bài có emoji → review (Long 06/12: bỏ emoji); dấu hiệu "giọng AI" → info (humanizer).
  */
 export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFlag[] {
   const text = fullText(draft);
@@ -154,19 +155,10 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
       });
     }
   }
-  const emojis = (ctx.brand.banned_emojis ?? []).filter((e) => text.includes(e));
-  if (emojis.length) {
-    flags.push({
-      rule_id: "VOICE_EMOJI",
-      category: "voice",
-      severity: "review",
-      evidence: emojis.join(" "),
-      explanation: `Emoji ngoài nhóm thương hiệu ${ctx.brand.name} cho phép.`,
-      suggestion: "Đổi sang emoji trong nhóm cho phép của thương hiệu.",
-      overridable: true,
-      detected_by: "code",
-    });
-  }
+  // Long 06/12/2026: bỏ emoji khỏi bài; humanizer tiếng Việt: dấu hiệu "giọng AI" (mức Thông tin).
+  const readerText = [draft.subject ?? "", draft.text].filter(Boolean).join("\n");
+  flags.push(...checkEmoji(readerText));
+  flags.push(...checkAiTone(readerText));
 
   return flags;
 }

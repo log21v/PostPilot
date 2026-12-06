@@ -7,6 +7,7 @@ import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import { groupFlagsBySentence, locateFlagSentence } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
+import { channelHasPostFooter, stripPostFooter } from "@/lib/pipeline/postFooter";
 import { locateFlags } from "./flagHighlightLogic";
 
 /** Bản chỉnh sửa tay theo ref bản nháp (ví dụ "facebook:public", "email:S1"). */
@@ -168,21 +169,26 @@ export function recheckEditedDraftClient(
   draft: VariantDraft,
   baseReview?: DraftReview,
   previousCombinedText?: string,
+  /** Hồ sơ doanh nghiệp: chân bài tự gắn cuối bài; gỡ ra trước khi kiểm nội dung (hotline, địa chỉ không phải lỗi). */
+  postFooter?: string,
 ): DraftReview {
   const ref = draftRefOf(draft);
   const combined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+  // Độ dài caption Instagram tính cả chân bài (đó là độ dài thật khi đăng).
   const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+  const bodyText = channelHasPostFooter(draft.channel) ? stripPostFooter(draft.text, postFooter) : draft.text;
+  const bodyCombined = [draft.subject, bodyText, draft.hashtags.join(" ")].filter(Boolean).join("\n");
 
   const freshFlags: CheckFlag[] = [
-    ...checkConversationalOpening(draft.channel, draft.text),
-    ...checkSocialLayout(draft.channel, draft.text),
+    ...checkConversationalOpening(draft.channel, bodyText),
+    ...checkSocialLayout(draft.channel, bodyText),
     ...(draft.channel === "instagram"
       ? checkInstagramCaption(captionWithTags).map((f) => ({ ...f, detected_by: "code" as const }))
       : []),
     ...(draft.channel === "facebook" || draft.channel === "instagram"
       ? checkChannelHashtags(draft.channel, captionWithTags)
       : []),
-    ...checkContent(combined).map((f) => ({ ...f, detected_by: "code" as const })),
+    ...checkContent(bodyCombined).map((f) => ({ ...f, detected_by: "code" as const })),
   ];
 
   const preserved = (baseReview?.flags ?? []).filter((f) => {
@@ -214,6 +220,7 @@ export function applyClientRechecks(
   originals: readonly VariantDraft[],
   edits: DraftEditsMap,
   baseReviews: readonly DraftReview[] | null,
+  postFooter?: string,
 ): DraftReview[] | null {
   if (!baseReviews) return null;
   const originalByRef = new Map(originals.map((d) => [draftRefOf(d), d]));
@@ -234,7 +241,7 @@ export function applyClientRechecks(
       );
     }
     const prevCombined = [original.subject, original.text, original.hashtags.join(" ")].filter(Boolean).join("\n");
-    return recheckEditedDraftClient(draft, base, prevCombined);
+    return recheckEditedDraftClient(draft, base, prevCombined, postFooter);
   });
 }
 

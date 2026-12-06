@@ -45,7 +45,7 @@ import {
   MAX_SELECTION_LENGTH,
   sanitizeEditInstruction,
 } from "@/lib/pipeline/aiEditDraft";
-import { DEMO_BRANDS } from "@/lib/pipeline/brand";
+import { loadAssetImageFlags, resolveImageFlagsByRef } from "@/lib/pipeline/assetImageFlags";
 import { generateVariants, sanitizeTopic, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import {
@@ -67,7 +67,8 @@ import {
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
-import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
+import { demoWorkspaceBrand, loadWorkspaceBrand, type WorkspaceBrand } from "@/lib/pipeline/workspaceBrand";
+import { appendPostFooter, channelHasPostFooter, stripPostFooter, withPostFooter } from "@/lib/pipeline/postFooter";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
@@ -280,13 +281,31 @@ async function saveStep1(
 }
 
 export type AssessSegmentsActionResult =
-  | ({ ok: true; model: string; timings: StepTiming[] } & AssessSegmentsResult)
+  | ({ ok: true; model: string; timings: StepTiming[]; segmentNames?: { id: string; name: string }[] } & AssessSegmentsResult)
   | StepError;
 
 /**
  * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
  * Danh sách tệp lấy ở server (tạm từ GIC_02 cho tới khi có C06), không nhận từ trình duyệt.
  */
+/**
+ * Hồ sơ doanh nghiệp (Long 06/12/2026): hồ sơ đã xác nhận của workspace (đọc theo workspace_id của Membership);
+ * chưa có thì hồ sơ mẫu. Lỗi đọc DB (vd chưa chạy migration 0014) cũng rơi về hồ sơ mẫu.
+ */
+async function brandFor(member: Membership, workspace: string): Promise<WorkspaceBrand | null> {
+  try {
+    return await loadWorkspaceBrand(createAdminClient(), member.workspace_id, workspace);
+  } catch {
+    return demoWorkspaceBrand(workspace);
+  }
+}
+
+const NO_BRAND = {
+  ok: false as const,
+  retryable: false,
+  error: "Chưa có hồ sơ doanh nghiệp. Vào Cài đặt → Hồ sơ doanh nghiệp để tạo và xác nhận hồ sơ trước khi viết bài.",
+};
+
 export async function assessSegmentsAction(input: {
   workspace: string;
   facts: unknown;
@@ -304,10 +323,16 @@ export async function assessSegmentsAction(input: {
   if (parsed.data.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi đánh giá nhóm khách." };
   }
+  const ws = await brandFor(member, input.workspace);
+  if (!ws) return { ...NO_BRAND, timings: timer.timings };
+  // Hồ sơ không có nhóm khách → bỏ bước này (không gọi Gemini); màn hình viết bài chung.
+  if (ws.segments.length === 0) {
+    return { ok: true, segments: [], flags: [], model: "", segmentNames: [], timings: timer.timings };
+  }
   try {
     const result = await assessSegments(
       parsed.data,
-      DEMO_SEGMENTS,
+      ws.segments,
       {
         thinkingLevel: STEP2_THINKING_LEVEL,
         // T11: tiêu đề + URL để bước 2 biết sản phẩm chính (applies vs other_product).
@@ -320,7 +345,13 @@ export async function assessSegmentsAction(input: {
       },
       { onUsage: (u) => logUsage("step2", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
-    return { ok: true, ...result, model: configuredGeminiModel(), timings: timer.timings };
+    return {
+      ok: true,
+      ...result,
+      model: configuredGeminiModel(),
+      segmentNames: ws.segments.map((s) => ({ id: s.id, name: s.name })),
+      timings: timer.timings,
+    };
   } catch (err) {
     console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
@@ -451,8 +482,10 @@ const ReviewInputSchema = WriteInputSchema.omit({
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
   variantIds: z.array(z.string().uuid()).max(20).optional(),
-  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram (nhiều ảnh có thể sinh nhiều cờ). */
+  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram (nhiều ảnh có thể sinh nhiều cờ). Chỉ dùng khi server chưa có `assets.image_flags`. */
   imageFlags: z.record(z.string().max(60), z.array(ImageCheckFlagSchema).max(100)).optional(),
+  /** Giấy 2.17 việc 2 (Q-AG-31): mã ảnh đã chọn; server đọc `image_flags` theo workspace. */
+  imageAssetId: z.string().uuid().nullable().optional(),
   /** Đợt B1: bản nháp do người dùng sửa tay hoặc nhờ AI sửa → nhắc prompt chỉ góp ý nhẹ về giọng văn. */
   userEdited: z.boolean().optional(),
 });
@@ -512,6 +545,8 @@ export type GenerateVariantsActionResult =
       model: string;
       knowledgeUsed: KnowledgeReference[];
       knowledgeSource: "db" | "demo";
+      /** Hồ sơ doanh nghiệp: chân bài đã gắn (để trình duyệt gỡ ra khi kiểm lại). */
+      postFooter?: string;
       timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
@@ -550,8 +585,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     imageContext,
     imageUnrelated,
   } = parsed.data;
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
   if (facts.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
@@ -598,6 +634,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step3", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
+    // Hồ sơ doanh nghiệp: tự gắn chân bài vào cuối bài đăng công khai (sau khi đã kiểm cấu trúc bước 3).
+    const variantsWithFooter = withPostFooter(result.variants, brand.post_footer);
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
       const cleanSocialAssetIds =
@@ -621,7 +659,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
               ? { fbAssetId }
               : {}),
         },
-        result.variants,
+        variantsWithFooter,
       );
       saved = r;
     } catch (err) {
@@ -639,6 +677,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       ok: true,
       matrix,
       ...result,
+      variants: variantsWithFooter,
+      postFooter: brand.post_footer ?? "",
       ...saved,
       model: configuredGeminiModel(),
       knowledgeUsed,
@@ -671,15 +711,25 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     variants,
     variantFlags,
     variantIds,
-    imageFlags,
+    imageFlags: clientImageFlags,
+    imageAssetId,
     userEdited,
     inputMode = "source_text",
     userBrief,
     imageDescription,
   } = parsed.data;
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
   const cleanImageDescription = sanitizeImageDescription(imageDescription) || undefined;
+  const serverImageFlags = imageAssetId
+    ? await loadAssetImageFlags(createAdminClient(), member.workspace_id, imageAssetId)
+    : null;
+  const imageFlags = resolveImageFlagsByRef(
+    variants.map((v) => ({ ref: slotRef(v), channel: v.channel })),
+    serverImageFlags,
+    clientImageFlags,
+  );
   try {
     const detailed = await reviewDraftsDetailed(
       {
@@ -688,7 +738,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           channel: v.channel,
           segment_id: v.segment_id,
           subject: v.subject,
-          text: v.text,
+          // Chân bài do doanh nghiệp tự nhập: gỡ ra trước khi kiểm (số điện thoại, địa chỉ không phải lỗi nội dung).
+          text: channelHasPostFooter(v.channel) ? stripPostFooter(v.text, brand.post_footer) : v.text,
           hashtags: v.hashtags,
         })),
         brand,
@@ -782,8 +833,10 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     topic,
   } = parsed.data;
 
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
+  const footerChannel = channelHasPostFooter(channel);
 
   const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {
@@ -794,7 +847,8 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
         channel,
         segmentId: segmentId ?? null,
         contentMode,
-        currentText,
+        // Chân bài: AI không sửa phần này; gỡ ra trước, gắn lại sau khi viết lại cả bài.
+        currentText: footerChannel ? stripPostFooter(currentText, brand.post_footer) : currentText,
         currentHashtags,
         selection,
         instruction: sanitizeEditInstruction(instruction) || undefined,
@@ -819,7 +873,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     return {
       ok: true,
       mode: "full",
-      text: result.text,
+      text: footerChannel ? appendPostFooter(result.text, brand.post_footer) : result.text,
       hashtags: result.hashtags,
       model: configuredGeminiModel(),
       timings: timer.timings,

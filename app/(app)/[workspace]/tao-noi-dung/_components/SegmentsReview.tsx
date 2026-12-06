@@ -119,6 +119,8 @@ function SegmentInfoTooltip({ name, row }: { name: string; row: SegmentRow }) {
 }
 
 export interface SegmentsReviewProps {
+  /** Hồ sơ doanh nghiệp: tên nhóm khách theo hồ sơ của workspace (mặc định bộ mẫu). */
+  segmentNames?: ReadonlyMap<string, string>;
   rows: readonly SegmentRow[] | null;
   flags: readonly SegmentFlag[];
   isLoading: boolean;
@@ -147,9 +149,10 @@ export function SegmentsReview({
   expertNote,
   onSaveExpertNote,
   compact = false,
+  segmentNames,
 }: SegmentsReviewProps) {
   const idPrefix = useId();
-  const names = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
+  const names = segmentNames ?? new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
   const allUnclear = rows !== null && rows.length > 0 && rows.every((r) => r.status === "unclear");
 
   return (

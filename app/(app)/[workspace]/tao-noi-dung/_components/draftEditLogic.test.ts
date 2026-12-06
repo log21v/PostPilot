@@ -244,3 +244,26 @@ describe("draftEditLogic", () => {
     expect(fixedRes.blocking).toBe(false);
   });
 });
+
+describe("kiểm lại phía trình duyệt gỡ chân bài (Hồ sơ doanh nghiệp, lần test thật 06/12)", () => {
+  const FOOTER = "Địa chỉ: 25 đường Hoa Phượng, Hải Châu, Đà Nẵng\nHotline: 0900 000 111";
+  const draft = {
+    channel: "instagram" as const,
+    segment_id: null,
+    subject: "",
+    text: `Lịch chụp kỷ yếu đã mở.\n\nLớp mình nhắn cho tụi mình nhé.\n\n${FOOTER}`,
+    hashtags: ["#NangSanTruongStudio"],
+    cta: "",
+    fact_ids_used: [],
+    evidence: [],
+  } as unknown as Parameters<typeof recheckEditedDraftClient>[0];
+
+  it("có chân bài → hotline trong chân bài không bị gắn cờ thông tin cá nhân", () => {
+    const r = recheckEditedDraftClient(draft, undefined, undefined, FOOTER);
+    expect(r.flags.some((f) => f.rule_id === "CNT-03")).toBe(false);
+  });
+  it("không truyền chân bài (bản cũ) → vẫn bắt số điện thoại như trước", () => {
+    const r = recheckEditedDraftClient(draft);
+    expect(r.flags.some((f) => f.rule_id === "CNT-03" || f.merged_sources?.some((s) => s.rule_id === "CNT-03"))).toBe(true);
+  });
+});

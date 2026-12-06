@@ -411,7 +411,7 @@ export function buildReviewPrompt(input: ReviewInput, candidates: readonly Conte
   const imageDescription = sanitizeImageDescription(input.imageDescription);
   return [
     `Thương hiệu: ${input.brand.name}. Chế độ: ${input.mode === "update" ? "Cập nhật chính thức" : "Chiến dịch"}${isIdea ? " (viết từ ý tưởng của người dùng)" : ""}.`,
-    `Từ/claim cấm: ${input.brand.banned_terms.join(", ")}. Chủ đề cấm: ${input.brand.banned_topics.join(", ")}.`,
+    `Từ/claim cấm: ${input.brand.banned_terms.join(", ") || "(theo hồ sơ doanh nghiệp: chưa có; chỉ áp luật chính sách chung)"}. Chủ đề cấm: ${input.brand.banned_topics.join(", ") || "(không có)"}.`,
     isIdea
       ? "CHẾ ĐỘ Ý TƯỞNG (không có bài nguồn): Lời khuyên chung, kiến thức phổ thông phù hợp với ý tưởng người dùng là hợp lệ. Chỉ gắn unsupported_claim cho khẳng định cụ thể, tên riêng (tổ chức/nghiên cứu/nhân vật), trích dẫn hoặc cam kết cụ thể cần người viết tự kiểm chứng. Mọi con số không có trong lời người dùng vẫn bị chặn bởi lớp kiểm số."
       : "",
