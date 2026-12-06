@@ -17,7 +17,7 @@ import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
 import { DEMO_SEGMENTS, skipsSegmentStep } from "@/lib/pipeline/segments";
 import { pastedSourcePublishedDate } from "./textSourceLogic";
-import type { Fact, FactFlag, InputMode } from "@/lib/pipeline/extractFacts";
+import type { Fact, FactFlag, ImageRelevance, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
 import {
   aiEditDraftAction,
@@ -37,6 +37,7 @@ import {
   assetIdsForChannel,
   buildImageFlagsByRef,
   hasSocialChannelMissingImage,
+  imageDescriptionForWriting,
   isImageFlag,
   isSocialImageChannel,
   mergeImageFlagsIntoReviews,
@@ -215,6 +216,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
   const [attachedImage, setAttachedImage] = useState<AttachedImageState | null>(null);
   const attachedImageRef = useRef<AttachedImageState | null>(null);
+  const [openImagePickerSignal, setOpenImagePickerSignal] = useState<number>(0);
+  const [imageRelevance, setImageRelevance] = useState<ImageRelevance>("not_applicable");
+  const [imageRelevanceReason, setImageRelevanceReason] = useState<string>("");
+  const [imageContext, setImageContext] = useState<string[]>([]);
+  const [imageUnrelatedAccepted, setImageUnrelatedAccepted] = useState<boolean>(false);
 
   // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng (sau bước 2: chủ đề + ý chính; sau bước 4: nhóm khách).
   const [hasStarted, setHasStarted] = useState<boolean>(false);
@@ -401,6 +407,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setTopicSelection({ kind: "custom" });
     setCustomTopic("");
     setActiveTopic("");
+    setImageRelevance("not_applicable");
+    setImageRelevanceReason("");
+    setImageContext([]);
+    setImageUnrelatedAccepted(false);
     setAiSuggestedMode("update");
     setActiveMode("update");
     setStages(createInitialStages());
@@ -415,6 +425,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       attachedImageRef.current = next;
       setAttachedImage(next);
       setSubmitError(null);
+      setImageRelevance("not_applicable");
+      setImageRelevanceReason("");
+      setImageContext([]);
+      setImageUnrelatedAccepted(false);
 
       // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
       if (drafts && drafts.length > 0 && reviews) {
@@ -478,6 +492,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
     const sentImageAssetId = attachedImageRef.current?.editedAssetId ?? null;
     const imageFlags = buildImageFlagsByRef(list, reviewFlagsForAttachedImage(attachedImageRef.current));
+    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
     const res = await reviewDraftsAction({
       workspace,
       mode: pipelineMode,
@@ -493,6 +508,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       variantFlags: flags,
       inputMode: currentInputMode,
       userBrief: currentUserBrief || undefined,
+      ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
       ...(Object.keys(imageFlags).length > 0 ? { imageFlags } : {}),
       ...(variantIds ? { variantIds } : {}),
     });
@@ -573,6 +589,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_sensitive", { status: "pending", summary: "" });
     setStage("deliver_drafts", { status: "pending", summary: "" });
 
+    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+    const isImageUnrelated = imageUnrelatedAccepted || imageRelevance === "unrelated";
     const writeRes = await generateVariantsAction({
       workspace,
       mode: pipelineMode,
@@ -594,6 +612,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       sourceId: srcId,
       socialAssetId: attachedImageRef.current?.editedAssetId ?? null,
       fbAssetId: attachedImageRef.current?.fbAssetId ?? null,
+      ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
+      ...(currentImageDescription && !isImageUnrelated && imageContext.length > 0
+        ? { imageContext }
+        : {}),
+      ...(currentImageDescription && isImageUnrelated ? { imageUnrelated: true } : {}),
     });
 
     if (run !== pipelineRun.current) return;
@@ -644,7 +667,21 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   ) {
     setSource(resolvedSource);
 
-    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề, chế độ và phân loại input_mode.
+    // Nếu ảnh đang tải/đọc ở nền: chờ xong (lỗi ảnh không chặn viết bài) rồi lấy mô tả ảnh mới nhất từ ref.
+    const activeImageTask = imageController.getActivePromise();
+    if (activeImageTask) {
+      setStage("extract_facts", { status: "running", summary: "Đang đọc ảnh…" });
+      try {
+        await activeImageTask;
+      } catch {
+        // Lỗi ảnh không chặn bước viết bài.
+      }
+      if (run !== pipelineRun.current) return;
+    }
+
+    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+
+    // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề, chế độ, input_mode và liên quan ảnh.
     setIsExtracting(true);
     setStage("extract_facts", { status: "running", summary: "Đang rút các ý chính kèm trích dẫn gốc…" });
 
@@ -655,6 +692,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       footnotes: resolvedSource.footnotes ?? [],
       userBrief: opts.userBrief || undefined,
       hasExternalSource: Boolean(opts.hasExternalSource),
+      ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
     });
 
     if (run !== pipelineRun.current) return;
@@ -690,6 +728,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setTopicOptions(extractRes.topicOptions);
     setTopicSelection(createDefaultTopicSelection(extractRes.topicOptions));
     setCustomTopic("");
+    setImageRelevance(extractRes.imageRelevance ?? "not_applicable");
+    setImageRelevanceReason(extractRes.imageRelevanceReason ?? "");
+    setImageContext(extractRes.imageContext ?? []);
+    setImageUnrelatedAccepted(false);
 
     const resolvedAiMode: SuggestedMode =
       extractRes.suggestedMode === "campaign" || extractRes.suggestedMode === "update"
@@ -734,53 +776,43 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setUserBrief(parsed.userBrief);
     setIsPipelineBusy(true);
 
-    const writeTask = (async () => {
-      try {
-        setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
-        let resolved: SourceDraft;
+    try {
+      setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
+      let resolved: SourceDraft;
 
-        if (parsed.kind === "links_only" || parsed.kind === "links_with_brief") {
-          const fetched = await fetchSourcesAction(workspace, parsed.urls);
-          if (run !== pipelineRun.current) return;
-          if (!fetched.ok) {
-            setFailedUrls(parsed.urls);
-            setFetchError(fetched.error);
-            setStage("read_source", { status: "error", summary: fetched.error });
-            return;
-          }
-          resolved = fetched.source;
-          const linkCountLabel = parsed.urls.length > 1 ? `${parsed.urls.length} link` : "bài gốc";
-          const briefSuffix = parsed.kind === "links_with_brief" ? " kèm yêu cầu của bạn" : "";
-          setStage("read_source", {
-            status: "done",
-            summary: `Đã đọc ${linkCountLabel}${briefSuffix} (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
-          });
-          await executeFromSource(run, resolved, {
-            userBrief: parsed.userBrief,
-            hasExternalSource: true,
-          });
-        } else {
-          resolved = buildTextSource(sourceText);
-          setStage("read_source", {
-            status: "done",
-            summary: `Đã nhận mô tả/nội dung (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
-          });
-          await executeFromSource(run, resolved, {
-            userBrief: "",
-            hasExternalSource: false,
-          });
+      if (parsed.kind === "links_only" || parsed.kind === "links_with_brief") {
+        const fetched = await fetchSourcesAction(workspace, parsed.urls);
+        if (run !== pipelineRun.current) return;
+        if (!fetched.ok) {
+          setFailedUrls(parsed.urls);
+          setFetchError(fetched.error);
+          setStage("read_source", { status: "error", summary: fetched.error });
+          return;
         }
-      } finally {
-        if (run === pipelineRun.current) setIsPipelineBusy(false);
+        resolved = fetched.source;
+        const linkCountLabel = parsed.urls.length > 1 ? `${parsed.urls.length} link` : "bài gốc";
+        const briefSuffix = parsed.kind === "links_with_brief" ? " kèm yêu cầu của bạn" : "";
+        setStage("read_source", {
+          status: "done",
+          summary: `Đã đọc ${linkCountLabel}${briefSuffix} (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+        await executeFromSource(run, resolved, {
+          userBrief: parsed.userBrief,
+          hasExternalSource: true,
+        });
+      } else {
+        resolved = buildTextSource(sourceText);
+        setStage("read_source", {
+          status: "done",
+          summary: `Đã nhận mô tả/nội dung (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+        });
+        await executeFromSource(run, resolved, {
+          userBrief: "",
+          hasExternalSource: false,
+        });
       }
-    })();
-
-    // Chạy song song việc viết bài và tác vụ xử lý ảnh đang chạy (nếu có); ảnh lỗi không chặn bài viết xong.
-    const activeImageTask = imageController.getActivePromise();
-    if (activeImageTask) {
-      await Promise.allSettled([writeTask, activeImageTask]);
-    } else {
-      await writeTask;
+    } finally {
+      if (run === pipelineRun.current) setIsPipelineBusy(false);
     }
   }
 
@@ -1028,6 +1060,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         [editedDraft],
         reviewFlagsForAttachedImage(attachedImageRef.current),
       );
+      const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
       const res = await reviewDraftsAction({
         workspace,
         mode: activeMode,
@@ -1041,6 +1074,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         sourceText: source.text,
         variants: [editedDraft],
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
+        ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
         ...(Object.keys(singleImageFlags).length > 0 ? { imageFlags: singleImageFlags } : {}),
         ...(variantId ? { variantIds: [variantId] } : {}),
         inputMode,
@@ -1862,6 +1896,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             controller={imageController}
             disabled={submittedForApproval}
             missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
+            openPickerSignal={openImagePickerSignal}
           />
 
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1985,6 +2020,44 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               </Button>
             </div>
           )}
+
+          {/* Cảnh báo T3 ở Điểm dừng 1 khi ảnh có mô tả nhưng không liên quan tới nội dung */}
+          {showTopicChoice &&
+            Boolean(imageDescriptionForWriting(attachedImage)) &&
+            imageRelevance === "unrelated" && (
+              <Notice
+                tone="waiting"
+                title={
+                  imageRelevanceReason
+                    ? `Ảnh có vẻ không liên quan tới nội dung bạn mô tả: ${imageRelevanceReason.replace(/[.!?]+$/, "")}.`
+                    : "Ảnh có vẻ không liên quan tới nội dung bạn mô tả."
+                }
+                description={
+                  imageUnrelatedAccepted
+                    ? "Bạn đã chọn vẫn dùng ảnh này — AI sẽ chỉ viết theo mô tả, không trộn nội dung ảnh vào bài."
+                    : undefined
+                }
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setOpenImagePickerSignal((n) => n + 1)}
+                    disabled={isPipelineBusy}
+                  >
+                    Đổi ảnh
+                  </Button>
+                  {!imageUnrelatedAccepted && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => setImageUnrelatedAccepted(true)}
+                      disabled={isPipelineBusy}
+                    >
+                      Vẫn dùng ảnh này
+                    </Button>
+                  )}
+                </div>
+              </Notice>
+            )}
 
           {/* Điểm dừng 1 (Chọn chủ đề + ý chính): hiện ở đầu khung phải sau bước 2 */}
           {showTopicChoice && (

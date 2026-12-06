@@ -121,6 +121,7 @@ export async function processOriginalImage(
     igAction: igResult.action,
     padded: igResult.padded,
     flags: analysis?.flags ?? [],
+    description: analysis?.description?.trim() || null,
     warning,
     model: analysis?.model ?? null,
     usedFallback: analysis?.usedFallback ?? false,

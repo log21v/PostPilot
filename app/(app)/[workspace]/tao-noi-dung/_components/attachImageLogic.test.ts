@@ -13,6 +13,7 @@ import {
   failRunningImageStages,
   formatProcessPaddedNotice,
   hasSocialChannelMissingImage,
+  imageDescriptionForWriting,
   mergeImageFlagsIntoReviews,
   parseProcessNdjsonLine,
   previewUrlForChannel,
@@ -164,6 +165,7 @@ describe("attachImageLogic", () => {
             igAction: "crop_4x5",
             padded: true,
             flags: [IMG_MINOR],
+            description: "  Khung cảnh chụp ảnh ngoài trời nắng ấm.  ",
             warning: "Cần người kiểm lại.",
           },
         }),
@@ -176,6 +178,7 @@ describe("attachImageLogic", () => {
         igAction: "crop_4x5",
         padded: true,
         flags: [IMG_MINOR],
+        description: "Khung cảnh chụp ảnh ngoài trời nắng ấm.",
         warning: "Cần người kiểm lại.",
       },
     });
@@ -215,5 +218,15 @@ describe("attachImageLogic", () => {
 
     const afterCrop = applyProcessStepToImageStages(afterResize, "crop");
     expect(afterCrop.every((s) => s.status === "done")).toBe(true);
+  });
+
+  it("imageDescriptionForWriting trả mô tả sạch khi có và null khi thiếu hoặc rỗng", () => {
+    expect(imageDescriptionForWriting(null)).toBeNull();
+    expect(imageDescriptionForWriting(undefined)).toBeNull();
+    expect(imageDescriptionForWriting({ description: null })).toBeNull();
+    expect(imageDescriptionForWriting({ description: "   \n  " })).toBeNull();
+    expect(
+      imageDescriptionForWriting({ description: "  Nhóm học sinh chụp ảnh kỷ yếu giữa sân trường nắng vàng.  " }),
+    ).toBe("Nhóm học sinh chụp ảnh kỷ yếu giữa sân trường nắng vàng.");
   });
 });

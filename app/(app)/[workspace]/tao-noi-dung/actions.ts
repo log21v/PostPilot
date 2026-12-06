@@ -53,10 +53,14 @@ import {
   FactListSchema,
   INPUT_MODES,
   MAX_USER_BRIEF_LENGTH,
+  normalizeImageContext,
+  normalizeImageRelevance,
   normalizeInputMode,
   normalizeTopicOptions,
+  sanitizeImageDescription,
   sanitizeUserBrief,
   type ExtractFactsResult,
+  type ImageRelevance,
   type InputMode,
   type SuggestedMode,
 } from "@/lib/pipeline/extractFacts";
@@ -159,8 +163,15 @@ export type ExtractFactsActionResult =
       modeReason?: string;
       /** Tối đa 3 phương án chủ đề đăng bài AI gợi ý từ dữ kiện đã trích (MT-P1). */
       topicOptions: TopicOptionItem[];
+      /** Mức liên quan giữa ảnh đính kèm và mô tả/nguồn (tùy chọn cho tương thích mock cũ). */
+      imageRelevance?: ImageRelevance;
+      imageRelevanceReason?: string;
+      imageContext?: string[];
       timings: StepTiming[];
-    } & Omit<ExtractFactsResult, "suggestedMode" | "modeReason" | "topicOptions">)
+    } & Omit<
+      ExtractFactsResult,
+      "suggestedMode" | "modeReason" | "topicOptions" | "imageRelevance" | "imageRelevanceReason" | "imageContext"
+    >)
   | StepError;
 
 /** Bước 1 (C08): trích dữ kiện từ văn bản nguồn đã làm sạch. */
@@ -171,6 +182,7 @@ export async function extractFactsAction(input: {
   footnotes?: unknown;
   userBrief?: string;
   hasExternalSource?: boolean;
+  imageDescription?: string;
 }): Promise<ExtractFactsActionResult> {
   const timer = startStepTimer("step1");
   const member = await guard(input?.workspace);
@@ -189,10 +201,18 @@ export async function extractFactsAction(input: {
   const footnotes = notes.success ? notes.data : [];
   const userBrief = sanitizeUserBrief(input.userBrief) || undefined;
   const hasExternalSource = Boolean(input.hasExternalSource);
+  const imageDescription = sanitizeImageDescription(input.imageDescription) || undefined;
   try {
     const result = await extractFacts(
       text,
-      { sourceUrl: url, thinkingLevel: STEP1_THINKING_LEVEL, footnotes, userBrief, hasExternalSource },
+      {
+        sourceUrl: url,
+        thinkingLevel: STEP1_THINKING_LEVEL,
+        footnotes,
+        userBrief,
+        hasExternalSource,
+        ...(imageDescription ? { imageDescription } : {}),
+      },
       { onUsage: (u) => logUsage("step1", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     const saved = await saveStep1(member, { ...result.source, text, url }, result); // URL lấy từ người dùng, không lấy URL Gemini trả
@@ -202,6 +222,15 @@ export async function extractFactsAction(input: {
         : undefined;
     const modeReason = typeof result.modeReason === "string" ? result.modeReason.trim() : undefined;
     const topicOptions = normalizeTopicOptions(result.topicOptions);
+    const imageRelevance = normalizeImageRelevance(result.imageRelevance, Boolean(imageDescription));
+    const imageRelevanceReason =
+      imageRelevance === "unrelated" && typeof result.imageRelevanceReason === "string"
+        ? result.imageRelevanceReason.trim()
+        : "";
+    const imageContext =
+      Boolean(imageDescription) && imageRelevance !== "unrelated"
+        ? normalizeImageContext(result.imageContext)
+        : [];
     return {
       ok: true,
       ...result,
@@ -209,6 +238,9 @@ export async function extractFactsAction(input: {
       suggestedMode,
       modeReason,
       topicOptions,
+      imageRelevance,
+      imageRelevanceReason,
+      imageContext,
       model: configuredGeminiModel(),
       timings: timer.timings,
     };
@@ -327,6 +359,12 @@ const WriteInputSchema = z.object({
   socialAssetId: z.string().uuid().nullable().optional(),
   /** assetId bản Facebook (tỷ lệ gốc); nếu bỏ trống thì Facebook dùng chung socialAssetId. */
   fbAssetId: z.string().uuid().nullable().optional(),
+  /** Mô tả khách quan về ảnh đính kèm (làm sạch & cắt tối đa 600 ký tự trước khi gửi Gemini). */
+  imageDescription: z.string().optional(),
+  /** 1–3 ý bối cảnh từ ảnh (chỉ dùng cho bước 3 khi viết từ ý tưởng). */
+  imageContext: z.array(z.string().max(300)).max(3).optional(),
+  /** true khi người dùng đã bỏ qua cảnh báo ảnh không liên quan (T3). */
+  imageUnrelated: z.boolean().optional(),
 });
 
 const VariantDraftSchema = z.object({
@@ -386,6 +424,8 @@ const ReviewInputSchema = WriteInputSchema.omit({
   topic: true,
   socialAssetId: true,
   fbAssetId: true,
+  imageContext: true,
+  imageUnrelated: true,
 }).extend({
   variants: z.array(VariantDraftSchema).min(1).max(20),
   variantFlags: z.array(VariantFlagSchema).max(100),
@@ -484,6 +524,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     sourceId,
     socialAssetId,
     fbAssetId,
+    imageDescription,
+    imageContext,
+    imageUnrelated,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
@@ -506,6 +549,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     };
   }
   const { result: knowledge, source: knowledgeSource } = await knowledgeFor(member, workspace, source.title);
+  const cleanImageDescription = sanitizeImageDescription(imageDescription) || undefined;
+  const cleanImageContext =
+    cleanImageDescription && !imageUnrelated ? normalizeImageContext(imageContext) : [];
   try {
     const result = await generateVariants(
       {
@@ -520,6 +566,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
         userBrief: sanitizeUserBrief(userBrief) || undefined,
         inputMode,
         sourceUrls,
+        ...(cleanImageDescription ? { imageDescription: cleanImageDescription } : {}),
+        ...(cleanImageContext.length > 0 ? { imageContext: cleanImageContext } : {}),
+        ...(imageUnrelated ? { imageUnrelated: true } : {}),
         matrix,
         knowledge,
       },
@@ -591,9 +640,11 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     userEdited,
     inputMode = "source_text",
     userBrief,
+    imageDescription,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const cleanImageDescription = sanitizeImageDescription(imageDescription) || undefined;
   try {
     const detailed = await reviewDraftsDetailed(
       {
@@ -614,6 +665,7 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         variantFlags,
         ...(imageFlags ? { imageFlags } : {}),
         ...(userEdited ? { userEdited: true } : {}),
+        ...(cleanImageDescription ? { imageDescription: cleanImageDescription } : {}),
         inputMode,
         userBrief: sanitizeUserBrief(userBrief) || undefined,
       },
@@ -896,7 +948,12 @@ const ReanalyzeAttachedImageSchema = z.object({
 export async function reanalyzeAttachedImageAction(
   input: unknown,
 ): Promise<
-  | { ok: true; flags: z.infer<typeof ImageCheckFlagSchema>[]; warning: string | null }
+  | {
+      ok: true;
+      flags: z.infer<typeof ImageCheckFlagSchema>[];
+      warning: string | null;
+      description: string | null;
+    }
   | { ok: false; error: string }
 > {
   const member = await guard(
@@ -948,6 +1005,7 @@ export async function reanalyzeAttachedImageAction(
       ok: true,
       flags: [],
       warning: PAID_KEY_IMAGE_WARNING,
+      description: null,
     };
   }
 
@@ -978,12 +1036,14 @@ export async function reanalyzeAttachedImageAction(
       ok: true,
       flags: analysis.flags.map((f) => ({ ...f, detected_by: "image" as const })),
       warning: null,
+      description: analysis.description?.trim() || null,
     };
   } catch {
     return {
       ok: true,
       flags: [],
       warning: "Chưa kiểm được nội dung ảnh; cần người kiểm lại trước khi đăng.",
+      description: null,
     };
   }
 }

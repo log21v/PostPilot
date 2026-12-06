@@ -134,6 +134,7 @@ const RawOutputSchema = z.object({
       }),
     )
     .max(10),
+  description: z.string().max(1000).optional(),
 });
 
 const RAW_JSON_SCHEMA = {
@@ -166,8 +167,13 @@ const RAW_JSON_SCHEMA = {
         required: ["type", "evidence"],
       },
     },
+    description: {
+      type: "string",
+      description:
+        "1–3 câu tiếng Việt mô tả khách quan cảnh, chủ thể, hoạt động, không khí, màu sắc/đồ vật chính thấy rõ trong ảnh. Tuân D26: không nhận dạng tên người, không đoán địa điểm/tên riêng nếu ảnh không thể hiện, không chép lại chữ trong ảnh.",
+    },
   },
-  required: ["regions", "issues"],
+  required: ["regions", "issues", "description"],
 } as const;
 
 const SYSTEM_INSTRUCTION = [
@@ -186,6 +192,8 @@ const SYSTEM_INSTRUCTION = [
   "   fake_ui: nút bấm hoặc giao diện giả mạo trên ảnh tĩnh (nút Play giả, nút Đóng X giả, khung thông báo tin nhắn giả).",
   "   other_platform_watermark: logo hoặc hình mờ của nền tảng khác (TikTok, CapCut, Douyin).",
   "   evidence: mô tả ngắn vị trí/vật (ví dụ \"góc phải dưới, hình mờ chữ\"). Không ghi tên người, không nhận dạng ai, không chép lại chữ trong ảnh.",
+  "3) description: 1–3 câu tiếng Việt mô tả khách quan về cảnh, chủ thể, hoạt động, không khí, màu sắc và đồ vật chính thấy rõ trong ảnh.",
+  "   Tuân D26: KHÔNG nhận dạng hay ghi tên người, KHÔNG đoán địa điểm hoặc tên riêng nếu ảnh không thể hiện rõ, KHÔNG chép lại chữ trong ảnh.",
 ].join("\n");
 
 function channelHint(channel: AnalyzeImageInput["channel"]): string {
@@ -274,9 +282,20 @@ export async function analyzeImage(
     input.signal,
   );
 
+  const description =
+    typeof data.description === "string"
+      ? data.description
+          .replace(/[\u0000-\u001F\u007F-\u009F]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 600)
+          .trim()
+      : "";
+
   return ImageAnalysisSchema.parse({
     regions: normalizeRegions(data.regions),
     flags: issuesToFlags(data.issues),
+    ...(description ? { description } : {}),
     model,
     usedFallback,
   });

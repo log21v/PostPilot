@@ -139,6 +139,39 @@ describe("generateVariantsAction (bước 3)", () => {
       expect.anything(),
     );
   });
+
+  it("cắt imageDescription quá dài xuống 600 ký tự và truyền imageContext/imageUnrelated xuống generateVariants", async () => {
+    const r = await generateVariantsAction({
+      ...WRITE,
+      imageDescription: `  ${"m".repeat(750)}  `,
+      imageContext: ["Ánh nắng sân trường"],
+    });
+    expect(r.ok).toBe(true);
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        imageDescription: "m".repeat(600),
+        imageContext: ["Ánh nắng sân trường"],
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+
+    const rUnrelated = await generateVariantsAction({
+      ...WRITE,
+      imageDescription: "Ảnh phòng khách trống.",
+      imageContext: ["Ghế sofa"],
+      imageUnrelated: true,
+    });
+    expect(rUnrelated.ok).toBe(true);
+    expect(generateVariants).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        imageDescription: "Ảnh phòng khách trống.",
+        imageUnrelated: true,
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
 });
 
 describe("reviewDraftsAction (bước 4)", () => {
@@ -182,6 +215,21 @@ describe("reviewDraftsAction (bước 4)", () => {
     expect(r.ok).toBe(true);
     expect(reviewDraftsDetailed).toHaveBeenCalledWith(
       expect.objectContaining({ userEdited: true }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it("cắt imageDescription quá dài xuống 600 ký tự trước khi truyền xuống reviewDraftsDetailed", async () => {
+    const r = await reviewDraftsAction({
+      ...WRITE,
+      variants: [DRAFT],
+      variantFlags: [],
+      imageDescription: `  ${"r".repeat(720)}  `,
+    });
+    expect(r.ok).toBe(true);
+    expect(reviewDraftsDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({ imageDescription: "r".repeat(600) }),
       expect.anything(),
       expect.anything(),
     );

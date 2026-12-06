@@ -136,6 +136,7 @@ export function useAttachedImageUpload({
           const updated: AttachedImageState = {
             ...target,
             flags: res.flags.map((f) => ({ ...f, detected_by: "image" })),
+            description: res.description ?? null,
             warning: res.warning,
             hasIdentifiablePeople: nextHasPeople,
           };
@@ -329,6 +330,7 @@ export function useAttachedImageUpload({
             igAction: processed.igAction,
             padded: processed.padded,
             flags: processed.flags.map((f) => ({ ...f, detected_by: "image" })),
+            description: processed.description ?? null,
             warning: processed.warning,
             hasIdentifiablePeople: peopleAtStart,
           };

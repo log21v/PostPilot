@@ -125,6 +125,7 @@ export interface ProcessImageResult {
   igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
+  description?: string | null;
   warning: string | null;
   model?: string | null;
   usedFallback?: boolean;
@@ -141,6 +142,7 @@ export interface AttachedImageState {
   igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
+  description: string | null;
   warning: string | null;
   hasIdentifiablePeople: boolean;
 }
@@ -297,6 +299,14 @@ export function mergeImageFlagsIntoReviews(
   });
 }
 
+/** Lấy mô tả ảnh sạch gửi xuống pipeline viết bài; trả null nếu chưa có ảnh hoặc chưa đọc được mô tả. */
+export function imageDescriptionForWriting(
+  attached: Pick<AttachedImageState, "description"> | null | undefined,
+): string | null {
+  const text = attached?.description?.trim();
+  return text ? text : null;
+}
+
 /** Giải mã 1 dòng NDJSON từ POST /[workspace]/kho-media/process. */
 export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
   const trimmed = line.trim();
@@ -339,6 +349,10 @@ export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
         ...(igAction ? { igAction } : {}),
         padded: Boolean(event.result.padded),
         flags: Array.isArray(event.result.flags) ? event.result.flags : [],
+        description:
+          typeof event.result.description === "string" && event.result.description.trim()
+            ? event.result.description.trim()
+            : null,
         warning: typeof event.result.warning === "string" ? event.result.warning : null,
         model: event.result.model ?? null,
         usedFallback: Boolean(event.result.usedFallback),

@@ -64,6 +64,7 @@ describe("xử lý ảnh sau signed upload", () => {
       regions: [{ label: "subject", x: 0.2, y: 0.1, w: 0.5, h: 0.3, must_keep: true }],
       flags: [{ rule_id: "IMG-LOW-QUALITY", category: "image", severity: "info",
         explanation: "Ảnh hơi mờ", evidence: "mờ", suggestion: "Đổi ảnh", overridable: true, detected_by: "gemini" }],
+      description: "Buổi chụp ngoài sân trường với ánh nắng vàng nhẹ.",
       model: "mock-model", usedFallback: false,
     });
     const steps: string[] = [];
@@ -71,7 +72,13 @@ describe("xử lý ảnh sau signed upload", () => {
     expect(steps).toEqual(["check", "resize", "crop"]);
     expect(analyze).toHaveBeenCalledTimes(1);
     expect(analyze).toHaveBeenCalledWith(expect.objectContaining({ channel: "instagram", mimeType: "image/jpeg" }));
-    expect(result).toMatchObject({ calls: 1, warning: null, model: "mock-model", igAction: "crop_4x5" });
+    expect(result).toMatchObject({
+      calls: 1,
+      warning: null,
+      model: "mock-model",
+      igAction: "crop_4x5",
+      description: "Buổi chụp ngoài sân trường với ánh nắng vàng nhẹ.",
+    });
     expect(result.fbAssetId).toBeTruthy();
     expect(result.fbAssetId).not.toBe(result.assetId);
     expect(result.flags).toHaveLength(1);
@@ -111,6 +118,7 @@ describe("xử lý ảnh sau signed upload", () => {
     const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
     expect(analyze).not.toHaveBeenCalled();
     expect(result.calls).toBe(0);
+    expect(result.description).toBeNull();
     expect(result.warning).toBe(PAID_KEY_IMAGE_WARNING);
     expect(inserted).toHaveLength(2);
     expect(inserted[0]).toMatchObject({ has_identifiable_people: true, kind: "edited" });
@@ -154,6 +162,7 @@ describe("xử lý ảnh sau signed upload", () => {
     const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze, { paidKey: true });
     expect(analyze).toHaveBeenCalledTimes(1);
     expect(result.flags).toEqual([]);
+    expect(result.description).toBeNull();
     expect(result.warning).toContain("Chưa kiểm được");
     expect(result.calls).toBe(0);
     expect(inserted[0]).toMatchObject({ has_identifiable_people: true, kind: "edited", width: 1080, height: 1350 });
@@ -164,6 +173,7 @@ describe("xử lý ảnh sau signed upload", () => {
     const analyze = vi.fn().mockRejectedValue(new Error("mock failure"));
     const result = await processOriginalImage("user-1", workspace, originalId, undefined, analyze);
     expect(result.flags).toEqual([]);
+    expect(result.description).toBeNull();
     expect(result.warning).toContain("Chưa kiểm được");
     expect(result.calls).toBe(0);
   });
