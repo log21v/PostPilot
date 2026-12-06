@@ -79,6 +79,9 @@ const actions: Record<string, string> = {
   reject: "từ chối",
   override_check: "bỏ qua cảnh báo",
   reopen: "đưa về Chờ duyệt",
+  edited: "sửa bài và gửi duyệt lại",
+  cancel: "hủy bài",
+  restore: "khôi phục bài",
 };
 
 const severityLabels: Record<string, string> = {

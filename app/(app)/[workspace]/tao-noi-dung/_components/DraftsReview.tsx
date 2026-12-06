@@ -2270,13 +2270,13 @@ export function DraftsReview({
 
           {submittedForApproval && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-state-ok-bg px-4 py-3 text-caption font-semibold text-state-ok">
-              <span>Đã chuyển bản nháp sang mục Chờ duyệt.</span>
+              <span>Đã chuyển bản nháp sang mục Bản nháp.</span>
               {workspace && (
                 <Link
                   href={`/${workspace}/duyet`}
                   className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
-                  Mở mục Chờ duyệt
+                  Mở mục Bản nháp
                 </Link>
               )}
             </div>

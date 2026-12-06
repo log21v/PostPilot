@@ -27,7 +27,7 @@ export function WorkspaceNav({
   const navItems: NavItem[] = [
     { label: "Tạo bài mới", href: `/${workspace}/tao-noi-dung` },
     {
-      label: "Chờ duyệt",
+      label: "Bản nháp",
       href: `/${workspace}/duyet`,
       badgeCount: pendingApprovalCount,
     },

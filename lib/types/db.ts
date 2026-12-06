@@ -1,7 +1,7 @@
 // Người giữ: Ngân (C04), dùng chung với Thùy (hợp đồng schema DB — sửa phải báo nhau).
 // Schema DB: migrations 0001–0006.
 
-/** 8 trạng thái chuẩn theo GIC_01 §8 (không thêm "Đang kiểm"). */
+/** Trạng thái nội dung (8 trạng thái gốc GIC_01 §8 + 'cancelled' cho mục Bản nháp > Đã hủy). */
 export type ContentStatus =
   | "draft"
   | "pending_review"
@@ -10,7 +10,8 @@ export type ContentStatus =
   | "scheduled"
   | "publishing"
   | "published"
-  | "error";
+  | "error"
+  | "cancelled";
 
 /** Trạng thái riêng cho bản nháp email/tin nhắn theo GIC_01 §8. */
 export type DraftMessageStatus = "draft" | "pending_review" | "approved" | "exported";
@@ -49,7 +50,10 @@ export type ApprovalAction =
   | "request_changes"
   | "reject"
   | "override_check"
-  | "reopen";
+  | "reopen"
+  | "edited"
+  | "cancel"
+  | "restore";
 
 export type ScheduleJobStatus =
   | "pending"
@@ -180,6 +184,9 @@ export interface ContentItem {
   title: string;
   status: ContentStatus;
   created_by: string | null;
+  canceled_at?: string | null;
+  canceled_by?: string | null;
+  cancel_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { contentHash } from "./hash";
-import { canApprove, canEdit, canTransition } from "./status";
+import {
+  canApprove,
+  canCancelItem,
+  canEdit,
+  canEditItem,
+  canPermanentlyDeleteItem,
+  canRestoreItem,
+  canTransition,
+  editRequiresReapprovalWarning,
+} from "./status";
 import type { ContentStatus } from "@/lib/types/db";
 
 // Rows and columns follow GIC_01 §8. Every pair including self-transitions is checked.
@@ -45,5 +54,49 @@ describe("TC-AUTH-02: quyền theo vai trò", () => {
   ] as const)("%s — sửa: %s, duyệt: %s", (role, edit, approve) => {
     expect(canEdit(role)).toBe(edit);
     expect(canApprove(role)).toBe(approve);
+  });
+});
+
+describe("Quyền Bản nháp (sửa, hủy, khôi phục, xóa vĩnh viễn)", () => {
+  it("reviewer và admin sửa/hủy được bài chưa đăng, không sửa/hủy/xóa được bài đã đăng", () => {
+    for (const role of ["reviewer", "admin"] as const) {
+      expect(canEditItem(role, "pending_review", false)).toBe(true);
+      expect(canEditItem(role, "approved", false)).toBe(true);
+      expect(canEditItem(role, "scheduled", false)).toBe(true);
+      expect(canEditItem(role, "published", false)).toBe(false);
+      expect(canEditItem(role, "cancelled", false)).toBe(false);
+
+      expect(canCancelItem(role, "pending_review", false)).toBe(true);
+      expect(canCancelItem(role, "scheduled", false)).toBe(true);
+      expect(canCancelItem(role, "published", false)).toBe(false);
+
+      expect(canRestoreItem(role, "cancelled")).toBe(true);
+      expect(canRestoreItem(role, "pending_review")).toBe(false);
+
+      expect(canPermanentlyDeleteItem(role, "cancelled")).toBe(true);
+      expect(canPermanentlyDeleteItem(role, "published")).toBe(false);
+      expect(canPermanentlyDeleteItem(role, "publishing")).toBe(false);
+    }
+  });
+
+  it("editor chỉ sửa và hủy được bài của chính mình khi còn chờ duyệt, không khôi phục/xóa vĩnh viễn", () => {
+    expect(canEditItem("editor", "pending_review", true)).toBe(true);
+    expect(canEditItem("editor", "pending_review", false)).toBe(false);
+    expect(canEditItem("editor", "approved", true)).toBe(false);
+    expect(canEditItem("editor", "scheduled", true)).toBe(false);
+    expect(canEditItem("editor", "published", true)).toBe(false);
+
+    expect(canCancelItem("editor", "pending_review", true)).toBe(true);
+    expect(canCancelItem("editor", "pending_review", false)).toBe(false);
+    expect(canCancelItem("editor", "approved", true)).toBe(false);
+
+    expect(canRestoreItem("editor", "cancelled")).toBe(false);
+    expect(canPermanentlyDeleteItem("editor", "cancelled")).toBe(false);
+  });
+
+  it("cảnh báo hủy duyệt/hẹn giờ khi sửa bài đang approved hoặc scheduled", () => {
+    expect(editRequiresReapprovalWarning("approved")).toBe(true);
+    expect(editRequiresReapprovalWarning("scheduled")).toBe(true);
+    expect(editRequiresReapprovalWarning("pending_review")).toBe(false);
   });
 });

@@ -476,7 +476,7 @@ export function PlanDetailPanel({
                         href={`/${encodeURIComponent(workspaceSlug)}/duyet?item=${encodeURIComponent(selectedItem.contentItemId)}`}
                         className="inline-flex min-h-touch items-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                       >
-                        Mở trong Chờ duyệt
+                        Mở trong Bản nháp
                       </Link>
                     )}
 

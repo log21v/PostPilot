@@ -832,7 +832,7 @@ export async function submitDraftForApproval(
         dismissedCount: dismissedCheckIds.length,
       };
     }
-    throw new SubmitValidationError("Bài đã được gửi duyệt trước đó. Hãy mở mục Chờ duyệt để xem hoặc chỉnh sửa.");
+    throw new SubmitValidationError("Bài đã được gửi duyệt trước đó. Hãy mở mục Bản nháp để xem hoặc chỉnh sửa.");
   }
 
   if (!canTransition(itemStatus, "pending_review")) {
