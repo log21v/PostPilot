@@ -12,6 +12,7 @@ import {
   hasSocialChannelMissingImage,
   mergeImageFlagsIntoReviews,
   parseProcessNdjsonLine,
+  previewUrlForChannel,
   validateSelectedImageFile,
 } from "./attachImageLogic";
 
@@ -65,12 +66,28 @@ describe("attachImageLogic", () => {
     expect(validateSelectedImageFile({ type: "image/webp", size: 2048 }, true)).toBeNull();
   });
 
-  it("assetIdsForChannel gắn 1 ảnh chung cho FB/IG, email và tin nhắn không gắn ảnh", () => {
+  it("assetIdsForChannel tách bản FB và IG; ảnh cũ chỉ có 1 bản vẫn tương thích ngược; email/tin nhắn không gắn ảnh", () => {
+    // Tách kênh khi có cả bản IG và FB
+    expect(assetIdsForChannel("facebook", "asset-ig", "asset-fb")).toEqual(["asset-fb"]);
+    expect(assetIdsForChannel("instagram", "asset-ig", "asset-fb")).toEqual(["asset-ig"]);
+    expect(assetIdsForChannel("email", "asset-ig", "asset-fb")).toEqual([]);
+    expect(assetIdsForChannel("message", "asset-ig", "asset-fb")).toEqual([]);
+    // Tương thích ảnh cũ chỉ có 1 bản (không có fbAssetId)
     expect(assetIdsForChannel("facebook", "asset-4x5")).toEqual(["asset-4x5"]);
+    expect(assetIdsForChannel("facebook", "asset-4x5", null)).toEqual(["asset-4x5"]);
     expect(assetIdsForChannel("instagram", "asset-4x5")).toEqual(["asset-4x5"]);
-    expect(assetIdsForChannel("email", "asset-4x5")).toEqual([]);
-    expect(assetIdsForChannel("message", "asset-4x5")).toEqual([]);
     expect(assetIdsForChannel("facebook", null)).toEqual([]);
+  });
+
+  it("previewUrlForChannel chọn đúng ảnh xem trước cho FB/IG và tương thích ảnh cũ", () => {
+    expect(
+      previewUrlForChannel("facebook", { previewUrl: "https://ig.jpg", fbPreviewUrl: "https://fb.jpg" }),
+    ).toBe("https://fb.jpg");
+    expect(
+      previewUrlForChannel("instagram", { previewUrl: "https://ig.jpg", fbPreviewUrl: "https://fb.jpg" }),
+    ).toBe("https://ig.jpg");
+    expect(previewUrlForChannel("facebook", { previewUrl: "https://legacy.jpg" })).toBe("https://legacy.jpg");
+    expect(previewUrlForChannel("email", { previewUrl: "https://ig.jpg", fbPreviewUrl: "https://fb.jpg" })).toBeNull();
   });
 
   it("hasSocialChannelMissingImage chặn khi có bài FB/IG mà thiếu ảnh; bài chỉ email thì không chặn", () => {
@@ -137,12 +154,26 @@ describe("attachImageLogic", () => {
       parseProcessNdjsonLine(
         JSON.stringify({
           status: "success",
-          result: { assetId: "a1", padded: true, flags: [IMG_MINOR], warning: "Cần người kiểm lại." },
+          result: {
+            assetId: "a1",
+            fbAssetId: "a1-fb",
+            igAction: "crop_4x5",
+            padded: true,
+            flags: [IMG_MINOR],
+            warning: "Cần người kiểm lại.",
+          },
         }),
       ),
     ).toMatchObject({
       kind: "success",
-      result: { assetId: "a1", padded: true, flags: [IMG_MINOR], warning: "Cần người kiểm lại." },
+      result: {
+        assetId: "a1",
+        fbAssetId: "a1-fb",
+        igAction: "crop_4x5",
+        padded: true,
+        flags: [IMG_MINOR],
+        warning: "Cần người kiểm lại.",
+      },
     });
     expect(parseProcessNdjsonLine('{"status":"error","message":"Lỗi xử lý"}')).toEqual({
       kind: "error",

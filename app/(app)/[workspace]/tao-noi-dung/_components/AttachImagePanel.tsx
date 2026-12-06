@@ -64,7 +64,7 @@ async function postJson(url: string, payload: unknown): Promise<Record<string, s
 const STEP_LABELS: readonly [ImageProcessStep, string][] = [
   ["check", "Kiểm ảnh"],
   ["resize", "Giảm dung lượng"],
-  ["crop", "Cắt 4:5"],
+  ["crop", "Tạo bản theo kênh"],
 ];
 
 export function AttachImagePanel({
@@ -104,8 +104,8 @@ export function AttachImagePanel({
       const evt = parseProcessNdjsonLine(line);
       if (evt.kind === "step") {
         setDoneSteps((prev) => ({ ...prev, [evt.step]: true }));
-        if (evt.step === "check") setStatusText("Đang giảm dung lượng và cắt ảnh 4:5…");
-        if (evt.step === "resize") setStatusText("Đang lưu bản 4:5 vào kho riêng…");
+        if (evt.step === "check") setStatusText("Đang tạo bản ảnh cho Facebook và Instagram…");
+        if (evt.step === "resize") setStatusText("Đang lưu ảnh vào kho riêng…");
       } else if (evt.kind === "error") {
         throw new Error(evt.message);
       } else if (evt.kind === "success") {
@@ -175,18 +175,29 @@ export function AttachImagePanel({
       });
       originalSaved = true;
 
-      setStatusText("Đang kiểm ảnh và cắt tỷ lệ 4:5…");
+      setStatusText("Đang kiểm ảnh và tạo bản cho từng kênh…");
       const processed = await runProcessStream(ticket.assetId);
 
       setStatusText("Đang tải ảnh xem trước…");
-      const previewRes = await getAttachedImagePreviewAction(workspace, processed.assetId);
-      const previewUrl = previewRes.ok ? previewRes.signedUrl : null;
+      const [igPreviewRes, fbPreviewRes] = await Promise.all([
+        getAttachedImagePreviewAction(workspace, processed.assetId),
+        processed.fbAssetId && processed.fbAssetId !== processed.assetId
+          ? getAttachedImagePreviewAction(workspace, processed.fbAssetId)
+          : Promise.resolve(null),
+      ]);
+      const previewUrl = igPreviewRes.ok ? igPreviewRes.signedUrl : null;
+      const fbPreviewUrl = fbPreviewRes
+        ? (fbPreviewRes.ok ? fbPreviewRes.signedUrl : null)
+        : previewUrl;
 
       onChange({
         originalAssetId: ticket.assetId,
         editedAssetId: processed.assetId,
+        fbAssetId: processed.fbAssetId ?? null,
         fileName: selectedFile.name,
         previewUrl,
+        fbPreviewUrl,
+        igAction: processed.igAction,
         padded: processed.padded,
         flags: processed.flags.map((f) => ({ ...f, detected_by: "image" })),
         warning: processed.warning,
@@ -222,7 +233,7 @@ export function AttachImagePanel({
     onChange(null);
   }
 
-  const paddedNotice = attached ? formatProcessPaddedNotice(attached.padded) : null;
+  const paddedNotice = attached ? formatProcessPaddedNotice(attached.padded, attached.igAction) : null;
   const warningNotice = attached ? formatProcessWarningNotice(attached.warning) : null;
   const hasBlockingImageFlag = Boolean(
     attached?.flags.some((f) => f.severity === "block"),
@@ -259,7 +270,11 @@ export function AttachImagePanel({
                 {attached.fileName}
               </p>
               <p className="text-[12px] text-state-ok font-medium">
-                Đã cắt bản 4:5 sẵn sàng đăng
+                {attached.igAction === "crop_4x5"
+                  ? "Đã sẵn sàng đăng (Instagram: đã cắt 4:5)"
+                  : attached.igAction === "crop_191"
+                    ? "Đã sẵn sàng đăng (Instagram: đã cắt 1.91:1)"
+                    : "Đã sẵn sàng đăng cho Facebook & Instagram"}
               </p>
               <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <button
@@ -426,7 +441,7 @@ export function AttachImagePanel({
               onClick={handleUploadAndProcess}
               className="inline-flex min-h-[2.3125rem] cursor-pointer items-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              {busy ? "Đang xử lý ảnh…" : "Tải lên và cắt 4:5"}
+              {busy ? "Đang xử lý ảnh…" : "Tải lên và xử lý ảnh"}
             </button>
             {!busy && (
               <button

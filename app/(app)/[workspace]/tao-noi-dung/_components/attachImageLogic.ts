@@ -14,9 +14,12 @@ export const MISSING_SOCIAL_IMAGE_ERROR =
   "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
 
 export type ImageProcessStep = "check" | "resize" | "crop";
+export type InstagramCropAction = "keep" | "crop_4x5" | "crop_191";
 
 export interface ProcessImageResult {
   assetId: string;
+  fbAssetId?: string;
+  igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
   warning: string | null;
@@ -28,8 +31,11 @@ export interface ProcessImageResult {
 export interface AttachedImageState {
   originalAssetId: string;
   editedAssetId: string;
+  fbAssetId?: string | null;
   fileName: string;
   previewUrl: string | null;
+  fbPreviewUrl?: string | null;
+  igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
   warning: string | null;
@@ -67,15 +73,33 @@ export function validateSelectedImageFile(
   return null;
 }
 
-/** Chỉ Facebook và Instagram gắn ảnh (dùng chung bản 4:5); Email/Tin nhắn không gắn ảnh. */
+/** Chỉ Facebook và Instagram gắn ảnh (tách bản FB/IG); Email/Tin nhắn không gắn ảnh. */
 export function isSocialImageChannel(channel: string): boolean {
   return channel === "facebook" || channel === "instagram";
 }
 
-export function assetIdsForChannel(channel: string, editedAssetId: string | null | undefined): string[] {
+export function assetIdsForChannel(
+  channel: string,
+  editedAssetId: string | null | undefined,
+  fbAssetId?: string | null,
+): string[] {
   if (!isSocialImageChannel(channel)) return [];
+  if (channel === "facebook") {
+    const id = fbAssetId?.trim() || editedAssetId?.trim();
+    return id ? [id] : [];
+  }
   const id = editedAssetId?.trim();
   return id ? [id] : [];
+}
+
+/** Chọn URL xem trước theo kênh; ảnh cũ chưa có bản FB riêng sẽ dùng chung previewUrl. */
+export function previewUrlForChannel(
+  channel: string,
+  attached: Pick<AttachedImageState, "previewUrl" | "fbPreviewUrl"> | null | undefined,
+): string | null {
+  if (!attached || !isSocialImageChannel(channel)) return null;
+  if (channel === "facebook") return attached.fbPreviewUrl ?? attached.previewUrl ?? null;
+  return attached.previewUrl ?? null;
 }
 
 /** Kiểm tra bài có kênh FB/IG nhưng chưa đính kèm ảnh 4:5. */
@@ -197,10 +221,19 @@ export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
     return { kind: "error", message: event.message || "Không xử lý được ảnh. Vui lòng thử lại." };
   }
   if (event.status === "success" && event.result && typeof event.result.assetId === "string") {
+    const rawAction = event.result.igAction;
+    const igAction: InstagramCropAction | undefined =
+      rawAction === "keep" || rawAction === "crop_4x5" || rawAction === "crop_191"
+        ? rawAction
+        : undefined;
     return {
       kind: "success",
       result: {
         assetId: event.result.assetId,
+        ...(typeof event.result.fbAssetId === "string" && event.result.fbAssetId.trim()
+          ? { fbAssetId: event.result.fbAssetId }
+          : {}),
+        ...(igAction ? { igAction } : {}),
         padded: Boolean(event.result.padded),
         flags: Array.isArray(event.result.flags) ? event.result.flags : [],
         warning: typeof event.result.warning === "string" ? event.result.warning : null,
@@ -213,10 +246,15 @@ export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
   return { kind: "ignore" };
 }
 
-export function formatProcessPaddedNotice(padded: boolean): string | null {
-  return padded
-    ? "Ảnh gốc không vừa khung 4:5 nên hệ thống đã thêm viền trắng để giữ trọn phần quan trọng."
-    : null;
+export function formatProcessPaddedNotice(
+  padded: boolean,
+  igAction?: InstagramCropAction,
+): string | null {
+  if (!padded) return null;
+  if (igAction === "crop_191") {
+    return "Ảnh gốc quá ngang so với khung 1.91:1 của Instagram nên hệ thống đã thêm viền trắng để giữ trọn phần quan trọng.";
+  }
+  return "Ảnh gốc không vừa khung 4:5 của Instagram nên hệ thống đã thêm viền trắng để giữ trọn phần quan trọng.";
 }
 
 export function formatProcessWarningNotice(warning: string | null | undefined): string | null {

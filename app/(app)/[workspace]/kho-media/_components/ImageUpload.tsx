@@ -56,7 +56,14 @@ export function ImageUpload({ slug }: { slug: string }) {
       if (!line.trim()) return;
       let event: {
         step?: string; status: string; message?: string;
-        result?: { flags: CheckFlag[]; warning: string | null; padded: boolean };
+        result?: {
+          assetId?: string;
+          fbAssetId?: string;
+          igAction?: "keep" | "crop_4x5" | "crop_191";
+          flags: CheckFlag[];
+          warning: string | null;
+          padded: boolean;
+        };
       };
       try {
         event = JSON.parse(line) as typeof event;
@@ -72,9 +79,15 @@ export function ImageUpload({ slug }: { slug: string }) {
         setFlags(event.result.flags);
         setWarning(event.result.warning);
         setSuccess(true);
-        setMessage(event.result.padded
-          ? "Đã lưu bản 4:5; thêm viền để giữ trọn vùng quan trọng."
-          : "Đã lưu ảnh gốc và bản 4:5 vào kho riêng.");
+        if (event.result.padded) {
+          setMessage("Đã lưu bản Facebook và Instagram; thêm viền cho Instagram để giữ trọn vùng quan trọng.");
+        } else if (event.result.igAction === "crop_4x5") {
+          setMessage("Đã lưu ảnh gốc, bản Facebook (tỷ lệ gốc) và bản Instagram (đã cắt 4:5) vào kho riêng.");
+        } else if (event.result.igAction === "crop_191") {
+          setMessage("Đã lưu ảnh gốc, bản Facebook (tỷ lệ gốc) và bản Instagram (đã cắt 1.91:1) vào kho riêng.");
+        } else {
+          setMessage("Đã lưu ảnh gốc và bản cho Facebook, Instagram vào kho riêng.");
+        }
       }
     }
     for (;;) {

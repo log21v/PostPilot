@@ -514,6 +514,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       inputMode,
       sourceId: srcId,
       socialAssetId: attachedImageRef.current?.editedAssetId ?? null,
+      fbAssetId: attachedImageRef.current?.fbAssetId ?? null,
     });
 
     if (run !== pipelineRun.current) return;
@@ -1147,7 +1148,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         hashtags: d.hashtags,
         subject: d.subject,
         cta: d.cta,
-        assetIds: assetIdsForChannel(d.channel, attachedImage?.editedAssetId),
+        assetIds: assetIdsForChannel(d.channel, attachedImage?.editedAssetId, attachedImage?.fbAssetId),
       };
     });
 
@@ -1638,8 +1639,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 attachedImage
                   ? {
                       previewUrl: attachedImage.previewUrl,
+                      fbPreviewUrl: attachedImage.fbPreviewUrl ?? null,
                       fileName: attachedImage.fileName,
                       padded: attachedImage.padded,
+                      igAction: attachedImage.igAction,
                     }
                   : null
               }

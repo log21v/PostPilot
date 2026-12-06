@@ -6,7 +6,7 @@ import { isGeminiPaidKey } from "@/lib/env";
 import { createAdminClient } from "@/lib/supabase/server";
 import { analyzeImage } from "@/lib/pipeline/analyzeImage";
 import type { ImageAnalysis } from "@/lib/types/image";
-import { cropImage4x5 } from "./crop4x5";
+import { prepareFacebookImage, prepareInstagramImage } from "./channel";
 import { MAX_ORIGINAL_BYTES } from "@/lib/media/upload";
 import { MEDIA_BUCKET, MediaValidationError } from "@/lib/media/signed";
 
@@ -63,29 +63,55 @@ export async function processOriginalImage(
   }
 
   onProgress("resize");
-  // Crop đọc ảnh gốc sau xoay; vùng chuẩn hóa giữ nguyên dù ảnh AI đã giảm kích thước.
-  const result = await cropImage4x5(bytes, analysis?.regions ?? []);
-  const editedId = randomUUID();
-  const path = `${workspaceId}/${editedId}.jpg`;
-  const { error: uploadError } = await storage.upload(path, result.image, {
+  // Tạo song song 2 bản dẫn xuất từ ảnh gốc sau xoay: IG (giữ tỷ lệ 4:5–1.91 hoặc cắt thông minh) và FB (giữ tỷ lệ gốc ≤ 2048px).
+  const [igResult, fbResult] = await Promise.all([
+    prepareInstagramImage(bytes, analysis?.regions ?? []),
+    prepareFacebookImage(bytes),
+  ]);
+  const igId = randomUUID();
+  const fbId = randomUUID();
+  const igPath = `${workspaceId}/${igId}-ig.jpg`;
+  const fbPath = `${workspaceId}/${fbId}-fb.jpg`;
+
+  const { error: igUploadError } = await storage.upload(igPath, igResult.image, {
     contentType: "image/jpeg", upsert: false,
   });
-  if (uploadError) throw new Error("Không lưu được ảnh 4:5 vào kho riêng.");
-  const { error: insertError } = await db.from("assets").insert({
-    id: editedId, workspace_id: workspaceId, original_asset_id: originalId,
-    storage_path: path, kind: "edited", mime_type: "image/jpeg",
-    width: result.width, height: result.height, size_bytes: result.image.length,
-    created_by: userId, rights_status: original.rights_status,
-    has_identifiable_people: original.has_identifiable_people,
+  if (igUploadError) throw new Error("Không lưu được ảnh Instagram vào kho riêng.");
+
+  const { error: fbUploadError } = await storage.upload(fbPath, fbResult.image, {
+    contentType: "image/jpeg", upsert: false,
   });
+  if (fbUploadError) {
+    await storage.remove([igPath]);
+    throw new Error("Không lưu được ảnh Facebook vào kho riêng.");
+  }
+
+  const { error: insertError } = await db.from("assets").insert([
+    {
+      id: igId, workspace_id: workspaceId, original_asset_id: originalId,
+      storage_path: igPath, kind: "edited", mime_type: "image/jpeg",
+      width: igResult.width, height: igResult.height, size_bytes: igResult.image.length,
+      created_by: userId, rights_status: original.rights_status,
+      has_identifiable_people: original.has_identifiable_people,
+    },
+    {
+      id: fbId, workspace_id: workspaceId, original_asset_id: originalId,
+      storage_path: fbPath, kind: "edited", mime_type: "image/jpeg",
+      width: fbResult.width, height: fbResult.height, size_bytes: fbResult.image.length,
+      created_by: userId, rights_status: original.rights_status,
+      has_identifiable_people: original.has_identifiable_people,
+    },
+  ]);
   if (insertError) {
-    await storage.remove([path]); // chỉ dọn file dẫn xuất vừa tạo, không xóa ảnh gốc
-    throw new Error("Không lưu được thông tin ảnh 4:5.");
+    await storage.remove([igPath, fbPath]); // chỉ dọn file dẫn xuất vừa tạo, không xóa ảnh gốc
+    throw new Error("Không lưu được thông tin ảnh sau khi xử lý.");
   }
   onProgress("crop");
   return {
-    assetId: editedId,
-    padded: result.padded,
+    assetId: igId,
+    fbAssetId: fbId,
+    igAction: igResult.action,
+    padded: igResult.padded,
     flags: analysis?.flags ?? [],
     warning,
     model: analysis?.model ?? null,
