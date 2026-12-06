@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { getAvatarInitial, hasLink, parseCaptionSegments } from "./captionLogic";
+import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface InstagramPostPreviewProps {
   username: string;
   caption: string;
   imageUrl?: string | null;
   imageAlt?: string;
+  device?: PreviewDevice;
 }
 
 function isLongInstagramCaption(caption: string): boolean {
@@ -89,31 +91,49 @@ export function InstagramPostPreview({
   caption,
   imageUrl,
   imageAlt,
+  device = "desktop",
 }: InstagramPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const isMobile = device === "mobile";
   const displayUsername = username.trim() || "tai_khoan_cua_ban";
   const initial = getAvatarInitial(displayUsername);
   const segments = parseCaptionSegments(caption);
   const captionHasLink = hasLink(caption);
   const canCollapse = isLongInstagramCaption(caption);
 
+  const bodyTextClass = isMobile ? "text-caption" : "text-body";
+  const metaTextClass = isMobile ? "text-[0.75rem]" : "text-caption";
+  const padX = isMobile ? "px-3" : "px-3.5";
+
   return (
     <div
       aria-label={`Xem trước bài Instagram của ${displayUsername}`}
-      className="mx-auto w-full max-w-[500px] overflow-hidden rounded-card border border-border bg-surface text-foreground shadow-xs"
+      className={[
+        "mx-auto w-full overflow-hidden bg-surface text-foreground",
+        isMobile
+          ? "max-w-[360px] rounded-[24px] border-2 border-input shadow-sm"
+          : "max-w-[500px] rounded-card border border-border shadow-xs",
+      ].join(" ")}
     >
       {/* Header giống Instagram */}
-      <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5">
+      <div className={`flex items-center justify-between gap-2.5 ${padX} py-2.5`}>
         <div className="flex min-w-0 items-center gap-2.5">
           <div
             aria-hidden="true"
-            className="pp-brand-instagram-dot flex h-9 w-9 shrink-0 items-center justify-center rounded-full p-[2px] select-none"
+            className={[
+              "pp-brand-instagram-dot flex shrink-0 items-center justify-center rounded-full p-[2px] select-none",
+              isMobile ? "h-8 w-8" : "h-9 w-9",
+            ].join(" ")}
           >
-            <div className="flex h-full w-full items-center justify-center rounded-full bg-surface text-caption font-bold text-foreground">
+            <div
+              className={`flex h-full w-full items-center justify-center rounded-full bg-surface ${metaTextClass} font-bold text-foreground`}
+            >
               {initial}
             </div>
           </div>
-          <p className="truncate text-body font-semibold text-foreground">{displayUsername}</p>
+          <p className={`truncate ${bodyTextClass} font-semibold text-foreground`}>
+            {displayUsername}
+          </p>
         </div>
         <span
           aria-hidden="true"
@@ -123,24 +143,26 @@ export function InstagramPostPreview({
         </span>
       </div>
 
-      {/* Ảnh full chiều rộng, giữ tỷ lệ ảnh đã cắt sẵn cho IG */}
+      {/* Ảnh giữ tỷ lệ ảnh đã cắt sẵn cho IG, giới hạn chiều cao để vừa một màn */}
       {imageUrl ? (
-        <div className="w-full border-y border-border/60 bg-background">
+        <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={imageUrl}
             alt={imageAlt || `Ảnh bài viết Instagram của ${displayUsername}`}
-            className="block h-auto w-full"
+            className="block max-h-[48vh] w-full object-contain"
           />
         </div>
       ) : (
-        <div className="flex aspect-[4/5] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg text-caption text-muted-foreground">
+        <div
+          className={`flex aspect-[4/5] max-h-[48vh] w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+        >
           Chưa có ảnh
         </div>
       )}
 
       {/* Hàng icon SVG trang trí */}
-      <div className="px-3.5 pt-2.5 pb-3.5">
+      <div className={`${padX} pt-2.5 pb-3.5`}>
         <div
           aria-hidden="true"
           className="flex items-center justify-between text-foreground select-none"
@@ -153,7 +175,10 @@ export function InstagramPostPreview({
           <BookmarkIcon />
         </div>
 
-        <p aria-hidden="true" className="mt-2 text-caption font-semibold text-foreground select-none">
+        <p
+          aria-hidden="true"
+          className={`mt-2 ${metaTextClass} font-semibold text-foreground select-none`}
+        >
           Lượt thích
         </p>
 
@@ -162,7 +187,7 @@ export function InstagramPostPreview({
           <div className="mt-1.5">
             <div
               className={[
-                "whitespace-pre-wrap break-words text-body leading-relaxed text-foreground",
+                `whitespace-pre-wrap break-words ${bodyTextClass} leading-relaxed text-foreground`,
                 canCollapse && !expanded ? "line-clamp-2" : "",
               ].join(" ")}
             >
@@ -183,7 +208,7 @@ export function InstagramPostPreview({
               <button
                 type="button"
                 onClick={() => setExpanded((prev) => !prev)}
-                className="mt-0.5 cursor-pointer text-caption font-medium text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                className={`mt-0.5 cursor-pointer ${metaTextClass} font-medium text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring`}
               >
                 {expanded ? "thu gọn" : "xem thêm"}
               </button>
@@ -192,12 +217,12 @@ export function InstagramPostPreview({
         )}
 
         {captionHasLink && (
-          <p className="mt-2 text-caption text-muted-foreground">
+          <p className={`mt-2 ${metaTextClass} text-muted-foreground`}>
             Instagram không cho bấm link trong chú thích.
           </p>
         )}
 
-        <p className="mt-2 text-caption text-muted-foreground">Vừa xong</p>
+        <p className={`mt-2 ${metaTextClass} text-muted-foreground`}>Vừa xong</p>
       </div>
     </div>
   );

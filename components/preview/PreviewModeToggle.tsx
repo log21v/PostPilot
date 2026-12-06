@@ -45,7 +45,7 @@ export function PreviewModeToggle({
             : "text-muted-foreground hover:text-foreground",
         ].join(" ")}
       >
-        Xem như bài thật
+        Hiển thị trên nền tảng
       </button>
     </div>
   );
