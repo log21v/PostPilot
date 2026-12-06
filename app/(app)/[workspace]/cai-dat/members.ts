@@ -171,3 +171,37 @@ export async function createWorkspace(db: SupabaseClient, name: string, creatorU
   }
   return slug;
 }
+
+export interface ChannelStatus {
+  channel: "facebook" | "instagram" | "tiktok";
+  connected: boolean;
+  accountName: string | null;
+  expired: boolean;
+}
+
+/** Tab "Kết nối nền tảng": trạng thái thật của Facebook, Instagram, TikTok (không trả token). */
+export async function loadChannelStatuses(
+  db: SupabaseClient,
+  workspaceId: string,
+  now: number = Date.now(),
+): Promise<ChannelStatus[]> {
+  const { data, error } = await db
+    .from("channel_connections")
+    .select("channel,status,account_name,token_expires_at,refresh_token_expires_at")
+    .eq("workspace_id", workspaceId);
+  if (error) throw new MemberActionError("Không đọc được kết nối nền tảng.");
+  const rows = (data ?? []) as {
+    channel: string;
+    status: string;
+    account_name: string | null;
+    token_expires_at: string | null;
+    refresh_token_expires_at: string | null;
+  }[];
+  return (["facebook", "instagram", "tiktok"] as const).map((channel) => {
+    const row = rows.find((r) => r.channel === channel && r.status === "active");
+    // TikTok tự làm mới token bằng refresh token: chỉ coi là hết hạn khi refresh token hết hạn.
+    const expiry = channel === "tiktok" ? row?.refresh_token_expires_at : row?.token_expires_at;
+    const expired = Boolean(row && expiry && Date.parse(expiry) <= now);
+    return { channel, connected: Boolean(row), accountName: row?.account_name ?? null, expired };
+  });
+}

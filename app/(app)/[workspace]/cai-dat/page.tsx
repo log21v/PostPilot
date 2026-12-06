@@ -6,9 +6,10 @@ import { loadStoredBusinessProfile, type StoredBusinessProfile } from "@/lib/pip
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSettings } from "../_demo/data";
 import { BusinessProfilePanel } from "./_components/BusinessProfilePanel";
+import { ChannelsPanel, type ChannelStatusView } from "./_components/ChannelsPanel";
 import { MembersPanel, type MemberView } from "./_components/MembersPanel";
 import { SettingsTabs } from "./_components/SettingsTabs";
-import { loadMembers } from "./members";
+import { loadChannelStatuses, loadMembers } from "./members";
 
 async function SettingsBody({
   params,
@@ -44,6 +45,18 @@ async function SettingsBody({
     confirmedAt: null,
   };
   let imageUrls: Record<string, string> = {};
+  // Kết nối nền tảng: trạng thái thật từ channel_connections (Facebook, Instagram, TikTok).
+  let channels: ChannelStatusView[] = (["facebook", "instagram", "tiktok"] as const).map((channel) => ({
+    channel,
+    connected: false,
+    accountName: null,
+    expired: false,
+  }));
+  try {
+    channels = await loadChannelStatuses(createAdminClient(), member.workspace_id);
+  } catch {
+    // Không đọc được thì hiện "Chưa kết nối".
+  }
   let members: MemberView[] = [];
   try {
     members = (await loadMembers(createAdminClient(), member.workspace_id, member.user_id)).map(
@@ -75,7 +88,7 @@ async function SettingsBody({
       </header>
 
       <SettingsTabs
-        data={data}
+        channelsContent={<ChannelsPanel workspace={workspace} channels={channels} />}
         membersContent={<MembersPanel workspace={workspace} members={members} />}
         profileContent={
           <BusinessProfilePanel

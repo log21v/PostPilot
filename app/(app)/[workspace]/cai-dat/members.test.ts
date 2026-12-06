@@ -48,3 +48,30 @@ describe("Long 07/12 (#8, #5) — thành viên và thương hiệu mới", () =>
     await expect(createWorkspace(db, "A", "u-1")).rejects.toBeInstanceOf(MemberActionError);
   });
 });
+
+import { loadChannelStatuses } from "./members";
+
+describe("Kết nối nền tảng — trạng thái thật Facebook, Instagram, TikTok", () => {
+  it("đủ 3 kênh; TikTok hết hạn theo refresh token; kênh chưa có là Chưa kết nối", async () => {
+    const now = Date.parse("2026-12-07T00:00:00Z");
+    const db = {
+      from() {
+        const chain: Record<string, unknown> = {};
+        chain.select = () => chain;
+        chain.eq = async () => ({
+          data: [
+            { channel: "facebook", status: "active", account_name: "Trang A", token_expires_at: null, refresh_token_expires_at: null },
+            { channel: "tiktok", status: "active", account_name: null, token_expires_at: "2026-12-06T00:00:00Z", refresh_token_expires_at: "2027-01-01T00:00:00Z" },
+          ],
+          error: null,
+        });
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+    expect(await loadChannelStatuses(db, "ws", now)).toEqual([
+      { channel: "facebook", connected: true, accountName: "Trang A", expired: false },
+      { channel: "instagram", connected: false, accountName: null, expired: false },
+      { channel: "tiktok", connected: true, accountName: null, expired: false },
+    ]);
+  });
+});
