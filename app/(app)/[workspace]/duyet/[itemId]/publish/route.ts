@@ -3,6 +3,12 @@ import { requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { publishApprovedItem, PublishGateError } from "@/lib/publish/publish";
 
+/**
+ * Ngân sách thời gian serverless (giây): đăng bài nhiều ảnh (tối đa 20 ảnh IG carousel kèm poll
+ * trạng thái container + tối đa 30 ảnh FB) có thể mất 30–90 giây; đặt 120s tránh timeout mặc định 10–15s.
+ */
+export const maxDuration = 120;
+
 type Context = RouteContext<"/[workspace]/duyet/[itemId]/publish">;
 
 export async function POST(request: Request, context: Context) {

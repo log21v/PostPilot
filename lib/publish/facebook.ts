@@ -3,6 +3,7 @@
 import "server-only";
 import { serverEnv } from "@/lib/env";
 import type { ChannelType } from "@/lib/types/db";
+import { MAX_FACEBOOK_IMAGES } from "./limits";
 
 /** Địa chỉ gốc Graph API. Mọi tham số đi trong body, không đặt trên URL (GIC_03 mục 2.1). */
 const GRAPH_ORIGIN = "https://graph.facebook.com";
@@ -227,6 +228,101 @@ export async function postGraphEdge(request: GraphPostRequest): Promise<GraphPos
   return { id: returnedId, postId: readIdField(payload, "post_id") };
 }
 
+export interface GraphGetRequest {
+  channel: ChannelType;
+  action: string;
+  version: string;
+  id: string;
+  idLabel: string;
+  /** Danh sách trường hợp lệ, chỉ gồm chữ thường, gạch dưới và dấu phẩy (ví dụ "status_code"). */
+  fields: string;
+  accessToken: string;
+  fetch?: typeof fetch;
+}
+
+const FIELDS_PATTERN = /^[a-z_]+(,[a-z_]+)*$/;
+
+/**
+ * Gọi GET /{version}/{id}?fields=... với token trong header Authorization: Bearer.
+ * Token KHÔNG bao giờ được đặt trên URL query.
+ */
+export async function getGraphFields(request: GraphGetRequest): Promise<Record<string, unknown>> {
+  const { channel, action } = request;
+  if (!VERSION_PATTERN.test(request.version)) {
+    throw new MetaInputError(channel, "Phiên bản Graph API không hợp lệ, phải có dạng v27.0.");
+  }
+  const id = assertGraphId(channel, request.id, request.idLabel);
+  if (!FIELDS_PATTERN.test(request.fields)) {
+    throw new MetaInputError(channel, "Danh sách trường Graph API không hợp lệ.");
+  }
+  const accessToken = assertAccessToken(channel, request.accessToken);
+
+  const url = `${GRAPH_ORIGIN}/${request.version}/${id}?fields=${encodeURIComponent(request.fields)}`;
+  const doFetch = request.fetch ?? globalThis.fetch.bind(globalThis);
+
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      method: "GET",
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    throw new MetaUnknownError(channel, unknownMessage(channel, action));
+  }
+
+  if (!response.ok) {
+    throw new MetaRejectionError(channel, response.status, rejectionMessage(channel, action, response.status));
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(await response.text());
+  } catch {
+    throw new MetaUnknownError(channel, unknownMessage(channel, action));
+  }
+
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    throw new MetaUnknownError(channel, unknownMessage(channel, action));
+  }
+  return payload as Record<string, unknown>;
+}
+
+/** Chạy song song tối đa `limit` tác vụ nhưng luôn giữ nguyên thứ tự kết quả theo mảng đầu vào. */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  let firstError: unknown = null;
+  let hasError = false;
+
+  const workerCount = Math.max(1, Math.min(limit, items.length));
+  async function runWorker(): Promise<void> {
+    while (!hasError) {
+      const idx = nextIndex;
+      if (idx >= items.length) return;
+      nextIndex += 1;
+      try {
+        results[idx] = await worker(items[idx], idx);
+      } catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+        return;
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+  if (hasError) throw firstError;
+  return results;
+}
+
 export interface FacebookPhotoPublishInput {
   pageId: string;
   imageUrl: string;
@@ -270,4 +366,94 @@ export async function publishFacebookPhoto(
   });
 
   return { platformPostId: photo.postId ?? photo.id, photoId: photo.id };
+}
+
+export interface FacebookMultiPhotoPublishInput {
+  pageId: string;
+  /** Danh sách URL ảnh theo thứ tự muốn hiển thị (2..MAX_FACEBOOK_IMAGES). */
+  imageUrls: readonly string[];
+  caption: string;
+  accessToken: string;
+  /** Mặc định lấy từ serverEnv().META_GRAPH_VERSION; truyền vào để test. */
+  version?: string;
+  /** Gọi ngay trước bước công khai cuối POST /{pageId}/feed. */
+  onFinalPublishStart?: () => void;
+}
+
+export interface FacebookMultiPhotoPublishResult {
+  /** ID bài trên Page (id từ POST /{pageId}/feed). Lưu vào PublishRecord.platform_post_id. */
+  platformPostId: string;
+  /** Danh sách ID ảnh đã tải lên với published=false, giữ đúng thứ tự đầu vào. */
+  photoIds: string[];
+}
+
+const FB_UPLOAD_CONCURRENCY = 3;
+
+/**
+ * Đăng bài nhiều ảnh lên Facebook Page:
+ * 1. Tải từng ảnh (song song giới hạn 3) qua POST /{page_id}/photos với { url, published: "false" },
+ *    giữ nguyên thứ tự photoIds theo imageUrls.
+ * 2. Gọi onFinalPublishStart() rồi POST /{page_id}/feed với message = caption và
+ *    attached_media[i] = JSON.stringify({ media_fbid: photoIds[i] }).
+ */
+export async function publishFacebookMultiPhoto(
+  input: FacebookMultiPhotoPublishInput,
+  deps: MetaFetchDeps = {},
+): Promise<FacebookMultiPhotoPublishResult> {
+  const channel: ChannelType = "facebook";
+  const version = resolveGraphVersion(channel, input.version);
+  const caption = assertCaption(channel, input.caption);
+
+  if (!Array.isArray(input.imageUrls) || input.imageUrls.length < 2) {
+    throw new MetaInputError(channel, "Bài nhiều ảnh Facebook cần ít nhất 2 ảnh.");
+  }
+  if (input.imageUrls.length > MAX_FACEBOOK_IMAGES) {
+    throw new MetaInputError(
+      channel,
+      `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh mỗi bài.`,
+    );
+  }
+  const cleanUrls = input.imageUrls.map((url) => assertImageUrl(channel, url));
+  assertGraphId(channel, input.pageId, "ID Page Facebook");
+  assertAccessToken(channel, input.accessToken);
+
+  const photoIds = await mapWithConcurrency(
+    cleanUrls,
+    FB_UPLOAD_CONCURRENCY,
+    async (imageUrl, idx) => {
+      const uploaded = await postGraphEdge({
+        channel,
+        action: `tải ảnh ${idx + 1} lên Page`,
+        version,
+        id: input.pageId,
+        idLabel: "ID Page Facebook",
+        edge: "photos",
+        fields: { url: imageUrl, published: "false" },
+        accessToken: input.accessToken,
+        fetch: deps.fetch,
+      });
+      return uploaded.id;
+    },
+  );
+
+  const fields: Record<string, string> = { message: caption };
+  for (let i = 0; i < photoIds.length; i += 1) {
+    fields[`attached_media[${i}]`] = JSON.stringify({ media_fbid: photoIds[i] });
+  }
+
+  input.onFinalPublishStart?.();
+
+  const post = await postGraphEdge({
+    channel,
+    action: "đăng bài nhiều ảnh lên Page",
+    version,
+    id: input.pageId,
+    idLabel: "ID Page Facebook",
+    edge: "feed",
+    fields,
+    accessToken: input.accessToken,
+    fetch: deps.fetch,
+  });
+
+  return { platformPostId: post.postId ?? post.id, photoIds };
 }

@@ -1,7 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
+import { resolvePreviewImageUrls } from "./carouselLogic";
+import {
+  facebookGridLayout,
+  orientationOfRatio,
+  type ImageOrientation,
+} from "./facebookGridLayout";
 import { ImageLightbox } from "./ImageLightbox";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
@@ -9,13 +15,16 @@ export interface FacebookPostPreviewProps {
   pageName: string;
   avatarText?: string;
   caption: string;
+  /** Đường dẫn 1 ảnh (tương thích ngược). Nếu truyền `imageUrls`, ưu tiên `imageUrls`. */
   imageUrl?: string | null;
+  /** Danh sách nhiều ảnh theo đúng thứ tự đăng bài. */
+  imageUrls?: readonly string[];
   imageAlt?: string;
   device?: PreviewDevice;
   /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
   imageMaxHeightClass?: string;
   /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
-  onImageClick?: () => void;
+  onImageClick?: (index: number) => void;
 }
 
 function isLongFacebookCaption(caption: string): boolean {
@@ -97,6 +106,7 @@ export function FacebookPostPreview({
   avatarText,
   caption,
   imageUrl,
+  imageUrls,
   imageAlt,
   device = "desktop",
   imageMaxHeightClass = "max-h-[38vh]",
@@ -104,7 +114,26 @@ export function FacebookPostPreview({
 }: FacebookPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const imageButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [detectedFirst, setDetectedFirst] = useState<{
+    url: string;
+    orientation: ImageOrientation;
+  } | null>(null);
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  const resolvedUrls = useMemo(
+    () => resolvePreviewImageUrls(imageUrls, imageUrl),
+    [imageUrls, imageUrl],
+  );
+  const firstUrl = resolvedUrls[0] ?? "";
+  const firstOrientation: ImageOrientation =
+    detectedFirst && detectedFirst.url === firstUrl ? detectedFirst.orientation : "square";
+
+  const gridLayout = useMemo(
+    () => facebookGridLayout(resolvedUrls.length, firstOrientation),
+    [resolvedUrls.length, firstOrientation],
+  );
+
   const isMobile = device === "mobile";
   const displayName = pageName.trim() || "Trang của bạn";
   const resolvedImageAlt = imageAlt || `Ảnh bài viết Facebook của ${displayName}`;
@@ -115,6 +144,16 @@ export function FacebookPostPreview({
   const bodyTextClass = isMobile ? "text-caption" : "text-body";
   const metaTextClass = isMobile ? "text-[0.75rem]" : "text-caption";
   const padX = isMobile ? "px-3" : "px-4";
+
+  function handleOpenImage(index: number, trigger: HTMLButtonElement | null) {
+    lastTriggerRef.current = trigger;
+    if (onImageClick) {
+      onImageClick(index);
+      return;
+    }
+    setLightboxIndex(index);
+    setLightboxOpen(true);
+  }
 
   return (
     <div
@@ -193,23 +232,28 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      {/* Ảnh giữ tỷ lệ gốc, giới hạn chiều cao để vừa một màn; bấm vào mở ảnh lớn */}
-      {imageUrl ? (
+      {/* Ảnh: 1 ảnh giữ tỷ lệ gốc; nhiều ảnh dựng lưới xấp xỉ bố cục Facebook */}
+      {resolvedUrls.length === 0 ? (
+        <div
+          className={`flex aspect-[1.91/1] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+        >
+          Chưa có ảnh
+        </div>
+      ) : resolvedUrls.length === 1 ? (
         <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
           <button
-            ref={imageButtonRef}
+            ref={lastTriggerRef}
             type="button"
             aria-label="Xem ảnh lớn"
             onClick={(event) => {
               event.stopPropagation();
-              if (onImageClick) onImageClick();
-              else setLightboxOpen(true);
+              handleOpenImage(0, event.currentTarget);
             }}
             className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={imageUrl}
+              src={resolvedUrls[0]}
               alt={resolvedImageAlt}
               className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
             />
@@ -217,9 +261,63 @@ export function FacebookPostPreview({
         </div>
       ) : (
         <div
-          className={`flex aspect-[1.91/1] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+          className={`grid w-full gap-[2px] overflow-hidden border-y border-border/60 bg-surface ${imageMaxHeightClass}`}
+          style={{
+            aspectRatio: gridLayout.aspectRatio ?? "1 / 1",
+            gridTemplateColumns: gridLayout.gridTemplateColumns,
+            gridTemplateRows: gridLayout.gridTemplateRows,
+          }}
         >
-          Chưa có ảnh
+          {gridLayout.tiles.map((tile, tileIdx) => {
+            const tileUrl = resolvedUrls[tile.index];
+            if (!tileUrl) return null;
+            const isLastWithHidden =
+              tileIdx === gridLayout.tiles.length - 1 && gridLayout.hidden > 0;
+            return (
+              <button
+                key={`${tile.index}-${tileUrl}`}
+                type="button"
+                aria-label={`Xem ảnh ${tile.index + 1} trên ${resolvedUrls.length}`}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleOpenImage(tile.index, event.currentTarget);
+                }}
+                style={{
+                  gridColumn: `${tile.colStart} / span ${tile.colSpan}`,
+                  gridRow: `${tile.rowStart} / span ${tile.rowSpan}`,
+                }}
+                className="group relative min-h-0 min-w-0 cursor-zoom-in overflow-hidden bg-background focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={tileUrl}
+                  alt={`${resolvedImageAlt} (${tile.index + 1}/${resolvedUrls.length})`}
+                  onLoad={
+                    tile.index === 0
+                      ? (event) => {
+                          const { naturalWidth, naturalHeight } = event.currentTarget;
+                          if (naturalWidth > 0 && naturalHeight > 0) {
+                            setDetectedFirst({
+                              url: tileUrl,
+                              orientation: orientationOfRatio(naturalWidth / naturalHeight),
+                            });
+                          }
+                        }
+                      : undefined
+                  }
+                  className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
+                />
+                {isLastWithHidden && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55 text-page font-bold tabular-nums text-white"
+                  >
+                    +{gridLayout.hidden}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -255,10 +353,11 @@ export function FacebookPostPreview({
       {!onImageClick && (
         <ImageLightbox
           open={lightboxOpen}
-          src={imageUrl ?? null}
+          urls={resolvedUrls}
+          initialIndex={lightboxIndex}
           alt={resolvedImageAlt}
           onClose={() => setLightboxOpen(false)}
-          returnFocusTo={imageButtonRef}
+          returnFocusTo={lastTriggerRef}
         />
       )}
     </div>

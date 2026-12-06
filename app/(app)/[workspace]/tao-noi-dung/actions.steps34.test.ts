@@ -7,7 +7,7 @@ vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" 
 // D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
 vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
-const { generateVariants, reviewDraftsDetailed, aiEditDraft } = vi.hoisted(() => ({
+const { generateVariants, reviewDraftsDetailed, aiEditDraft, saveDraftItem, submitDraftForApproval } = vi.hoisted(() => ({
   generateVariants: vi.fn(async () => ({ variants: [], flags: [] })),
   reviewDraftsDetailed: vi.fn(async () => ({
     reviews: [],
@@ -18,6 +18,22 @@ const { generateVariants, reviewDraftsDetailed, aiEditDraft } = vi.hoisted(() =>
     mode: "selection" as const,
     replacement: "Đoạn mới đã sửa.",
   })),
+  saveDraftItem: vi.fn(async () => ({ contentItemId: "item-1", variantIds: [] })),
+  submitDraftForApproval: vi.fn(async () => ({
+    contentItemId: "11111111-1111-4111-8111-111111111111",
+    status: "pending_review" as const,
+    alreadySubmitted: false,
+    updatedVariants: 1,
+    dismissedCount: 0,
+  })),
+}));
+
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({ createAdminClient: vi.fn(() => ({})) }));
+vi.mock("@/lib/pipeline/persist", async (orig) => ({
+  ...(await orig<typeof import("@/lib/pipeline/persist")>()),
+  saveDraftItem,
+  submitDraftForApproval,
 }));
 
 vi.mock("@/lib/pipeline/generateVariants", async (orig) => ({
@@ -33,7 +49,7 @@ vi.mock("@/lib/pipeline/aiEditDraft", async (orig) => ({
   aiEditDraft,
 }));
 
-import { aiEditDraftAction, generateVariantsAction, reviewDraftsAction } from "./actions";
+import { aiEditDraftAction, generateVariantsAction, reviewDraftsAction, submitForApprovalAction } from "./actions";
 import { GeminiError } from "@/lib/pipeline/gemini";
 
 const FACT = { id: "F1", statement_vi: "Smart+ ra mắt.", quote: "Smart+", type: "product", qualifiers: "" };
@@ -274,5 +290,122 @@ describe("aiEditDraftAction (Đợt B1)", () => {
     expect((await aiEditDraftAction({ ...EDIT_BASE, selection: "   " })).ok).toBe(false);
     expect((await aiEditDraftAction({ ...EDIT_BASE, instruction: "a".repeat(301) })).ok).toBe(false);
     expect(aiEditDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("nhiều ảnh — schema generateVariantsAction và submitForApprovalAction", () => {
+  const uuid = (n: number) => `11111111-1111-4111-8111-${String(n).padStart(12, "0")}`;
+
+  it("generateVariantsAction nhận socialAssetIds/fbAssetIds, bỏ trùng giữ thứ tự đầu tiên, chặn > 30 ảnh", async () => {
+    const u1 = uuid(1);
+    const u2 = uuid(2);
+    const u3 = uuid(3);
+    const r = await generateVariantsAction({
+      ...WRITE,
+      socialAssetIds: [u2, u1, u2, u3],
+      fbAssetIds: [u3, u3, u1],
+    });
+    expect(r.ok).toBe(true);
+    expect(saveDraftItem).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        socialAssetIds: [u2, u1, u3],
+        fbAssetIds: [u3, u1],
+      }),
+      expect.anything(),
+    );
+
+    // Tương thích ngược: chỉ truyền socialAssetId đơn
+    const rLegacy = await generateVariantsAction({ ...WRITE, socialAssetId: u1, fbAssetId: u2 });
+    expect(rLegacy.ok).toBe(true);
+    expect(saveDraftItem).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        socialAssetId: u1,
+        fbAssetId: u2,
+      }),
+      expect.anything(),
+    );
+
+    // Quá 30 ảnh → từ chối ở schema, không gọi Gemini
+    const tooMany = Array.from({ length: 31 }, (_, i) => uuid(i + 1));
+    const rTooMany = await generateVariantsAction({ ...WRITE, socialAssetIds: tooMany });
+    expect(rTooMany.ok).toBe(false);
+  });
+
+  it("submitForApprovalAction nhận assetIds nhiều ảnh (<= 30), bỏ trùng giữ thứ tự đầu tiên, chặn > 30", async () => {
+    const u1 = uuid(1);
+    const u2 = uuid(2);
+    const u3 = uuid(3);
+    const baseSubmit = {
+      workspace: "ecomdy-demo",
+      contentItemId: uuid(100),
+      dismissedFlags: [],
+      variants: [
+        {
+          variantId: uuid(200),
+          body: "Nội dung bài nhiều ảnh",
+          hashtags: ["#Ecomdy"],
+          assetIds: [u3, u1, u3, u2],
+        },
+      ],
+    };
+
+    const ok = await submitForApprovalAction(baseSubmit);
+    expect(ok.ok).toBe(true);
+    expect(submitDraftForApproval).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        variants: [expect.objectContaining({ assetIds: [u3, u1, u2] })],
+      }),
+    );
+
+    const tooMany = Array.from({ length: 31 }, (_, i) => uuid(i + 1));
+    const bad = await submitForApprovalAction({
+      ...baseSubmit,
+      variants: [{ ...baseSubmit.variants[0], assetIds: tooMany }],
+    });
+    expect(bad.ok).toBe(false);
+
+    // Gửi đồng thời Facebook (bản gốc) và Instagram (bản cắt) với mảng 3 ảnh theo đúng thứ tự
+    const fb1 = uuid(11);
+    const fb2 = uuid(12);
+    const fb3 = uuid(13);
+    const ig1 = uuid(21);
+    const ig2 = uuid(22);
+    const ig3 = uuid(23);
+    const multiChannel = await submitForApprovalAction({
+      workspace: "ecomdy-demo",
+      contentItemId: uuid(101),
+      dismissedFlags: [],
+      variants: [
+        {
+          variantId: uuid(201),
+          body: "Bài Facebook nhiều ảnh",
+          hashtags: ["#FB"],
+          assetIds: [fb1, fb2, fb3],
+        },
+        {
+          variantId: uuid(202),
+          body: "Bài Instagram carousel",
+          hashtags: ["#IG"],
+          assetIds: [ig1, ig2, ig3],
+        },
+      ],
+    });
+    expect(multiChannel.ok).toBe(true);
+    expect(submitDraftForApproval).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({
+        variants: [
+          expect.objectContaining({ variantId: uuid(201), assetIds: [fb1, fb2, fb3] }),
+          expect.objectContaining({ variantId: uuid(202), assetIds: [ig1, ig2, ig3] }),
+        ],
+      }),
+    );
   });
 });

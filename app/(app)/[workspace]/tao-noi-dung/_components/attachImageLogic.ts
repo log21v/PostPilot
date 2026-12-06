@@ -122,6 +122,10 @@ export function failRunningImageStages(
 export interface ProcessImageResult {
   assetId: string;
   fbAssetId?: string;
+  width?: number;
+  height?: number;
+  fbWidth?: number;
+  fbHeight?: number;
   igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
@@ -132,19 +136,63 @@ export interface ProcessImageResult {
   calls?: number;
 }
 
+export type AttachedImageStatus = "uploading" | "processing" | "ready" | "error";
+
+export const MAX_COMBINED_IMAGE_DESCRIPTION_LENGTH = 600;
+
+let fallbackImageIdCounter = 0;
+
+/** Tạo ID ổn định phía client cho mỗi ảnh đính kèm (dùng làm React key và nhận diện khi đổi/gỡ/sắp xếp). */
+export function createAttachedImageId(): string {
+  if (typeof globalThis !== "undefined" && typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  fallbackImageIdCounter += 1;
+  return `img_${Date.now().toString(36)}_${fallbackImageIdCounter.toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export interface AttachedImageState {
+  /** ID ổn định phía client (React key, đổi/gỡ/sắp xếp ảnh). */
+  id: string;
+  /** Trạng thái xử lý của ảnh này; bỏ trống được coi là "ready" (tương thích ngược). */
+  status?: AttachedImageStatus;
+  /** Tiến độ 0–100 cho ô ảnh khi đang tải/xử lý. */
+  progress?: number;
+  /** Chú thích tiến độ ngắn cho từng ảnh. */
+  statusText?: string;
+  /** Thông báo lỗi riêng của ảnh này khi status === "error". */
+  errorText?: string | null;
+  /** URL tạm (ObjectURL) để hiện ảnh mờ ngay trong lúc đang tải lên. */
+  localPreviewUrl?: string | null;
+  /** Đang chạy lại riêng bước AI đọc ảnh sau khi đổi ô "Ảnh có người nhận diện được". */
+  reanalyzing?: boolean;
   originalAssetId: string;
   editedAssetId: string;
   fbAssetId?: string | null;
   fileName: string;
   previewUrl: string | null;
   fbPreviewUrl?: string | null;
+  /** Kích thước (px) bản đã xử lý cho Instagram (dùng kiểm tra khác tỷ lệ giữa các ảnh). */
+  width?: number | null;
+  height?: number | null;
+  /** Kích thước (px) bản Facebook giữ tỷ lệ gốc. */
+  fbWidth?: number | null;
+  fbHeight?: number | null;
   igAction?: InstagramCropAction;
   padded: boolean;
   flags: CheckFlag[];
   description: string | null;
   warning: string | null;
   hasIdentifiablePeople: boolean;
+}
+
+/** Kiểm tra ảnh đã xử lý xong và có assetId sẵn sàng đăng chưa. */
+export function isAttachedImageReady(
+  img: Pick<AttachedImageState, "status" | "editedAssetId"> | null | undefined,
+): boolean {
+  if (!img) return false;
+  if (img.status && img.status !== "ready") return false;
+  return Boolean(img.editedAssetId?.trim());
 }
 
 export type ProcessNdjsonEvent =
@@ -185,10 +233,36 @@ export function isSocialImageChannel(channel: string): boolean {
 
 export function assetIdsForChannel(
   channel: string,
+  images: readonly Pick<AttachedImageState, "status" | "editedAssetId" | "fbAssetId">[],
+): string[];
+export function assetIdsForChannel(
+  channel: string,
   editedAssetId: string | null | undefined,
+  fbAssetId?: string | null,
+): string[];
+export function assetIdsForChannel(
+  channel: string,
+  imagesOrEditedAssetId:
+    | readonly Pick<AttachedImageState, "status" | "editedAssetId" | "fbAssetId">[]
+    | string
+    | null
+    | undefined,
   fbAssetId?: string | null,
 ): string[] {
   if (!isSocialImageChannel(channel)) return [];
+  if (Array.isArray(imagesOrEditedAssetId)) {
+    const out: string[] = [];
+    for (const img of imagesOrEditedAssetId) {
+      if (!isAttachedImageReady(img)) continue;
+      const id =
+        channel === "facebook"
+          ? img.fbAssetId?.trim() || img.editedAssetId?.trim()
+          : img.editedAssetId?.trim();
+      if (id) out.push(id);
+    }
+    return out;
+  }
+  const editedAssetId = imagesOrEditedAssetId as string | null | undefined;
   if (channel === "facebook") {
     const id = fbAssetId?.trim() || editedAssetId?.trim();
     return id ? [id] : [];
@@ -197,7 +271,7 @@ export function assetIdsForChannel(
   return id ? [id] : [];
 }
 
-/** Chọn URL xem trước theo kênh; ảnh cũ chưa có bản FB riêng sẽ dùng chung previewUrl. */
+/** Chọn URL xem trước theo kênh cho 1 ảnh; ảnh cũ chưa có bản FB riêng sẽ dùng chung previewUrl. */
 export function previewUrlForChannel(
   channel: string,
   attached: Pick<AttachedImageState, "previewUrl" | "fbPreviewUrl"> | null | undefined,
@@ -207,15 +281,41 @@ export function previewUrlForChannel(
   return attached.previewUrl ?? null;
 }
 
-/** Kiểm tra bài có kênh FB/IG nhưng chưa đính kèm ảnh 4:5. */
+/** Trả danh sách URL xem trước theo thứ tự cho kênh FB/IG (chỉ ảnh sẵn sàng, bỏ ảnh đang tải hoặc lỗi). */
+export function previewUrlsForChannel(
+  channel: string,
+  images:
+    | readonly Pick<AttachedImageState, "status" | "previewUrl" | "fbPreviewUrl">[]
+    | null
+    | undefined,
+): string[] {
+  if (!images || images.length === 0 || !isSocialImageChannel(channel)) return [];
+  const out: string[] = [];
+  for (const img of images) {
+    if (img.status && img.status !== "ready") continue;
+    const url = channel === "facebook" ? (img.fbPreviewUrl ?? img.previewUrl) : img.previewUrl;
+    if (url && url.trim()) out.push(url);
+  }
+  return out;
+}
+
+/** Kiểm tra bài có kênh FB/IG nhưng chưa đính kèm ít nhất 1 ảnh sẵn sàng. */
 export function hasSocialChannelMissingImage(
   drafts: readonly Pick<VariantDraft, "channel">[] | null | undefined,
-  editedAssetId: string | null | undefined,
+  imagesOrAssetId:
+    | readonly Pick<AttachedImageState, "status" | "editedAssetId">[]
+    | string
+    | null
+    | undefined,
 ): boolean {
   if (!drafts || drafts.length === 0) return false;
   const hasSocial = drafts.some((d) => isSocialImageChannel(d.channel));
   if (!hasSocial) return false;
-  return !editedAssetId || !editedAssetId.trim();
+  if (Array.isArray(imagesOrAssetId)) {
+    return !imagesOrAssetId.some((img) => isAttachedImageReady(img));
+  }
+  const single = imagesOrAssetId as string | null | undefined;
+  return !single || !single.trim();
 }
 
 export function isImageFlag(flag: Pick<CheckFlag, "rule_id"> & Partial<Pick<CheckFlag, "detected_by">>): boolean {
@@ -251,6 +351,42 @@ export function reviewFlagsForAttachedImage(
   const flags = attached.flags.filter((f) => f.rule_id !== IMAGE_UNCHECKED_RULE_ID);
   if (attached.warning?.trim() && flags.length === 0) return [imageUncheckedFlag()];
   return flags;
+}
+
+/**
+ * Khi bài có từ 2 ảnh trở lên, gắn tiền tố "Ảnh k: " vào `evidence` để khóa khớp cờ bỏ qua
+ * `(variantId, rule_id, evidence, explanation)` ở server không bị đè giữa các ảnh.
+ * Khi chỉ có 1 ảnh (`total <= 1`), giữ nguyên cờ để tương thích ngược.
+ */
+export function withImageIndexPrefix(
+  flags: readonly CheckFlag[],
+  index: number,
+  total: number,
+): CheckFlag[] {
+  if (total <= 1) return flags.map((f) => ({ ...f }));
+  const label = `Ảnh ${index + 1}`;
+  const prefix = `${label}: `;
+  return flags.map((f) => {
+    const trimmed = (f.evidence ?? "").trim();
+    if (trimmed === label || trimmed.startsWith(prefix)) return { ...f };
+    return {
+      ...f,
+      evidence: trimmed ? `${prefix}${trimmed}` : label,
+    };
+  });
+}
+
+/** Gộp cờ ảnh từ nhiều ảnh đính kèm sẵn sàng theo thứ tự; tự gắn tiền tố "Ảnh k: " khi có từ 2 ảnh trở lên. */
+export function reviewFlagsForAttachedImages(
+  images: readonly (Pick<AttachedImageState, "flags" | "warning"> &
+    Partial<Pick<AttachedImageState, "status">>)[],
+): CheckFlag[] {
+  const ready = images.filter((img) => !img.status || img.status === "ready");
+  const total = ready.length;
+  if (total === 0) return [];
+  return ready.flatMap((img, idx) =>
+    withImageIndexPrefix(reviewFlagsForAttachedImage(img), idx, total),
+  );
 }
 
 /** Dựng map imageFlags theo ref cho bước 4: chỉ gắn cho variant Facebook và Instagram. */
@@ -299,12 +435,176 @@ export function mergeImageFlagsIntoReviews(
   });
 }
 
-/** Lấy mô tả ảnh sạch gửi xuống pipeline viết bài; trả null nếu chưa có ảnh hoặc chưa đọc được mô tả. */
+/**
+ * Lấy mô tả ảnh sạch gửi xuống pipeline viết bài.
+ * - 1 ảnh (hoặc object đơn): giữ y như cũ.
+ * - >= 2 ảnh sẵn sàng: gộp theo thứ tự "Ảnh 1: ...; Ảnh 2: ..." và cắt tổng tối đa 600 ký tự, ưu tiên ảnh đầu.
+ */
 export function imageDescriptionForWriting(
-  attached: Pick<AttachedImageState, "description"> | null | undefined,
+  attached:
+    | readonly (Pick<AttachedImageState, "description"> & Partial<Pick<AttachedImageState, "status">>)[]
+    | Pick<AttachedImageState, "description">
+    | null
+    | undefined,
 ): string | null {
-  const text = attached?.description?.trim();
-  return text ? text : null;
+  if (!attached) return null;
+  if (!Array.isArray(attached)) {
+    const text = (attached as Pick<AttachedImageState, "description">).description?.trim();
+    return text ? text : null;
+  }
+
+  const ready = attached.filter((img) => !img.status || img.status === "ready");
+  if (ready.length === 0) return null;
+  if (ready.length === 1) {
+    const text = ready[0].description?.trim();
+    return text ? text : null;
+  }
+
+  const parts: string[] = [];
+  ready.forEach((img, idx) => {
+    const text = img.description?.trim();
+    if (text) parts.push(`Ảnh ${idx + 1}: ${text}`);
+  });
+  if (parts.length === 0) return null;
+
+  const limit = MAX_COMBINED_IMAGE_DESCRIPTION_LENGTH;
+  const separator = "; ";
+  let combined = "";
+
+  for (const part of parts) {
+    if (!combined) {
+      if (part.length <= limit) {
+        combined = part;
+      } else {
+        return `${part.slice(0, limit - 1).trimEnd()}…`;
+      }
+      continue;
+    }
+    const candidate = `${combined}${separator}${part}`;
+    if (candidate.length <= limit) {
+      combined = candidate;
+    } else {
+      const remaining = limit - combined.length - separator.length;
+      if (remaining >= 20) {
+        combined = `${combined}${separator}${part.slice(0, remaining - 1).trimEnd()}…`;
+      }
+      break;
+    }
+  }
+
+  return combined || null;
+}
+
+/** Đổi vị trí 1 phần tử trong mảng (thuần, không đột biến mảng gốc) — dùng cho C2 kéo thả sắp xếp ảnh. */
+export function moveImage<T>(list: readonly T[], from: number, to: number): T[] {
+  if (
+    !Number.isInteger(from) ||
+    !Number.isInteger(to) ||
+    from < 0 ||
+    to < 0 ||
+    from >= list.length ||
+    to >= list.length ||
+    from === to
+  ) {
+    return [...list];
+  }
+  const next = [...list];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+/** Gỡ 1 ảnh theo id ổn định (thuần). */
+export function removeImage<T extends { id: string }>(list: readonly T[], id: string): T[] {
+  return list.filter((item) => item.id !== id);
+}
+
+/** Đếm số ảnh sẵn sàng hoặc đang tải/xử lý (không tính ảnh lỗi). */
+export function countActiveAttachedImages(
+  images: readonly Pick<AttachedImageState, "status">[],
+): number {
+  return images.filter((img) => img.status !== "error").length;
+}
+
+/**
+ * Chữ ký danh sách ảnh sẵn sàng có tính đến THỨ TỰ.
+ * Dùng để tránh gọi lại server thừa khi ảnh đang tải hoặc kéo đổi vị trí không làm đổi tập/thứ tự ảnh ready.
+ */
+export function readyImagesSignature(
+  list: readonly (Pick<AttachedImageState, "editedAssetId" | "fbAssetId" | "flags" | "warning" | "description"> &
+    Partial<Pick<AttachedImageState, "status">>)[],
+): string {
+  return list
+    .filter((img) => isAttachedImageReady(img))
+    .map(
+      (img) =>
+        `${img.editedAssetId}:${img.fbAssetId ?? ""}:${img.flags.length}:${img.warning ?? ""}:${img.description ?? ""}`,
+    )
+    .join("|");
+}
+
+/** Ngưỡng lệch tỷ lệ khung hình (width / height) so với ảnh đầu tiên trên Instagram carousel. */
+export const INSTAGRAM_RATIO_MISMATCH_TOLERANCE = 0.15;
+
+type ImageOrientation = "landscape" | "portrait" | "square";
+
+function classifyImageOrientation(width: number, height: number): ImageOrientation {
+  const ratio = width / height;
+  if (Math.abs(ratio - 1) <= 0.05) return "square";
+  return ratio > 1 ? "landscape" : "portrait";
+}
+
+/**
+ * Kiểm tra bài nhiều ảnh cho Instagram có bị khác tỷ lệ với ảnh đầu tiên không.
+ * Instagram carousel cắt toàn bộ ảnh theo tỷ lệ của ảnh đầu tiên.
+ * Trả true khi >= 2 ảnh sẵn sàng (có width/height) và có ảnh lệch hướng (ngang/dọc/vuông)
+ * hoặc lệch tỷ lệ khung hình quá ~0.15 so với ảnh đầu tiên.
+ */
+export function instagramRatioMismatch(
+  images: readonly (Pick<AttachedImageState, "width" | "height"> &
+    Partial<Pick<AttachedImageState, "status">>)[],
+): boolean {
+  const readyWithDims: { width: number; height: number }[] = [];
+  for (const img of images) {
+    if (img.status && img.status !== "ready") continue;
+    if (
+      typeof img.width === "number" &&
+      typeof img.height === "number" &&
+      Number.isFinite(img.width) &&
+      Number.isFinite(img.height) &&
+      img.width > 0 &&
+      img.height > 0
+    ) {
+      readyWithDims.push({ width: img.width, height: img.height });
+    }
+  }
+  if (readyWithDims.length < 2) return false;
+
+  const first = readyWithDims[0];
+  const firstRatio = first.width / first.height;
+  const firstOrientation = classifyImageOrientation(first.width, first.height);
+
+  for (let i = 1; i < readyWithDims.length; i += 1) {
+    const curr = readyWithDims[i];
+    const ratio = curr.width / curr.height;
+    const orientation = classifyImageOrientation(curr.width, curr.height);
+    if (
+      orientation !== firstOrientation ||
+      Math.abs(ratio - firstRatio) > INSTAGRAM_RATIO_MISMATCH_TOLERANCE
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Thay thế 1 ảnh tại chỗ theo id ổn định, giữ nguyên thứ tự (thuần). */
+export function replaceImage<T extends { id: string }>(
+  list: readonly T[],
+  id: string,
+  next: T,
+): T[] {
+  return list.map((item) => (item.id === id ? next : item));
 }
 
 /** Giải mã 1 dòng NDJSON từ POST /[workspace]/kho-media/process. */
@@ -345,6 +645,18 @@ export function parseProcessNdjsonLine(line: string): ProcessNdjsonEvent {
         assetId: event.result.assetId,
         ...(typeof event.result.fbAssetId === "string" && event.result.fbAssetId.trim()
           ? { fbAssetId: event.result.fbAssetId }
+          : {}),
+        ...(typeof event.result.width === "number" && Number.isFinite(event.result.width) && event.result.width > 0
+          ? { width: event.result.width }
+          : {}),
+        ...(typeof event.result.height === "number" && Number.isFinite(event.result.height) && event.result.height > 0
+          ? { height: event.result.height }
+          : {}),
+        ...(typeof event.result.fbWidth === "number" && Number.isFinite(event.result.fbWidth) && event.result.fbWidth > 0
+          ? { fbWidth: event.result.fbWidth }
+          : {}),
+        ...(typeof event.result.fbHeight === "number" && Number.isFinite(event.result.fbHeight) && event.result.fbHeight > 0
+          ? { fbHeight: event.result.fbHeight }
           : {}),
         ...(igAction ? { igAction } : {}),
         padded: Boolean(event.result.padded),

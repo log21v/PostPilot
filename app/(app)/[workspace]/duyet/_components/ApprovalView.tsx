@@ -14,7 +14,7 @@ import { ImageLightbox } from "@/components/preview/ImageLightbox";
 import {
   closeLightboxState,
   createClosedLightboxState,
-  openLightboxState,
+  openLightboxGalleryState,
   type ImageLightboxState,
 } from "@/components/preview/imageLightboxLogic";
 import { PreviewViewportFrame, type PreviewDevice } from "@/components/preview/PreviewViewportFrame";
@@ -635,7 +635,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 <FacebookPostPreview
                   pageName={resolveFacebookPageName(workspaceName)}
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
-                  imageUrl={current.images[0] ?? null}
+                  imageUrls={current.images}
                   device={previewDevice}
                   imageMaxHeightClass="max-h-[34vh]"
                 />
@@ -643,7 +643,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 <InstagramPostPreview
                   username={resolveInstagramUsername(workspaceName)}
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
-                  imageUrl={current.images[0] ?? null}
+                  imageUrls={current.images}
                   device={previewDevice}
                   imageMaxHeightClass="max-h-[34vh]"
                 />
@@ -678,14 +678,18 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3.5">
                 {current.images.length > 0 && (
                   <div className="flex flex-wrap gap-2">
-                    {current.images.map((src) => {
+                    {current.images.map((src, idx) => {
                       const imgAlt = `Ảnh đính kèm bài ${label(current.channel)}`;
                       return (
                         <button
-                          key={src}
+                          key={`${idx}-${src}`}
                           type="button"
-                          aria-label="Xem ảnh lớn"
-                          onClick={() => setLightbox(openLightboxState(src, imgAlt))}
+                          aria-label={
+                            current.images.length > 1
+                              ? `Xem ảnh ${idx + 1} trên ${current.images.length}`
+                              : "Xem ảnh lớn"
+                          }
+                          onClick={() => setLightbox(openLightboxGalleryState(current.images, idx, imgAlt))}
                           className="group cursor-zoom-in overflow-hidden rounded-control border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                         >
                           <Image
@@ -868,6 +872,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
       <ImageLightbox
         open={lightbox.open}
         src={lightbox.src}
+        urls={lightbox.urls}
+        initialIndex={lightbox.initialIndex}
         alt={lightbox.alt}
         caption={lightbox.caption}
         onClose={() => setLightbox(closeLightboxState)}

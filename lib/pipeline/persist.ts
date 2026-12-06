@@ -10,7 +10,7 @@ import {
   selfResponsibilityErrorFor,
   selfResponsibilityReasonFor,
 } from "@/lib/checks/circumvention";
-import { isHardPlatformSpecFlag, isHardPlatformSpecRuleId } from "@/lib/checks/platform";
+import { checkChannelImageCount, isHardPlatformSpecFlag, isHardPlatformSpecRuleId } from "@/lib/checks/platform";
 import type { CheckFlag } from "@/lib/checks/types";
 import { canTransition } from "@/lib/approval/status";
 import type {
@@ -133,17 +133,57 @@ export interface DraftItemInput {
   /** Source của bước 1 (T3); chỉ gắn nếu thuộc đúng workspace. */
   sourceId: string | null;
   title: string;
-  /** MT-P3: assetId bản Instagram (hoặc bản dùng chung cho ảnh cũ); email/tin nhắn không gắn ảnh. */
+  /** Danh sách assetId bản Instagram theo thứ tự (nhiều ảnh); email/tin nhắn không gắn ảnh. */
+  socialAssetIds?: readonly string[];
+  /** Danh sách assetId bản Facebook theo thứ tự (tỷ lệ gốc); nếu thiếu ở vị trí i thì fallback sang socialAssetIds[i]. */
+  fbAssetIds?: readonly string[];
+  /** Tương thích ngược (1 ảnh): quy về mảng 1 phần tử nếu không truyền socialAssetIds. */
   socialAssetId?: string | null;
-  /** assetId bản Facebook (tỷ lệ gốc); nếu bỏ trống thì Facebook dùng chung socialAssetId. */
+  /** Tương thích ngược (1 ảnh): quy về mảng 1 phần tử nếu không truyền fbAssetIds. */
   fbAssetId?: string | null;
 }
 
 export const MISSING_SOCIAL_IMAGE_ERROR =
   "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
 
-function isSocialChannel(channel?: string): boolean {
+function isSocialChannel(channel?: string): channel is "facebook" | "instagram" {
   return channel === "facebook" || channel === "instagram";
+}
+
+function toRawAssetArray(value: readonly string[] | string | null | undefined): string[] {
+  if (Array.isArray(value)) return value.map((id) => (typeof id === "string" ? id.trim() : ""));
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed ? [trimmed] : [];
+  }
+  return [];
+}
+
+function dedupeAssetIds(ids: readonly string[]): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of ids) {
+    const id = raw.trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+function pairFacebookAssetIds(fbIds: readonly string[], socialIds: readonly string[]): string[] {
+  const maxLen = Math.max(fbIds.length, socialIds.length);
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < maxLen; i += 1) {
+    const candidate = (fbIds[i] ?? "").trim() || (socialIds[i] ?? "").trim();
+    if (candidate && !seen.has(candidate)) {
+      seen.add(candidate);
+      merged.push(candidate);
+    }
+  }
+  return merged;
 }
 
 type VariantInsert = Pick<
@@ -172,17 +212,21 @@ export function toVariantRows(
   contentItemId: string,
   variants: readonly VariantDraft[],
   segmentIdByCode: ReadonlyMap<string, string>,
-  socialAssetId: string | null = null,
-  fbAssetId: string | null = null,
+  socialAssetIds: readonly string[] | string | null = null,
+  fbAssetIds: readonly string[] | string | null = null,
 ): VariantInsert[] {
+  const rawSocial = toRawAssetArray(socialAssetIds);
+  const rawFb = toRawAssetArray(fbAssetIds);
+  const igList = dedupeAssetIds(rawSocial);
+  const fbList = pairFacebookAssetIds(rawFb, rawSocial);
+
   return variants.map((v) => {
-    const channelAssetId =
+    const assetIds =
       v.channel === "facebook"
-        ? (fbAssetId ?? socialAssetId)
+        ? fbList
         : v.channel === "instagram"
-          ? socialAssetId
-          : null;
-    const assetIds = channelAssetId && isSocialChannel(v.channel) ? [channelAssetId] : [];
+          ? igList
+          : [];
     return {
       workspace_id: membership.workspace_id,
       content_item_id: contentItemId,
@@ -224,9 +268,17 @@ export async function saveDraftItem(
     sourceId = data ? item.sourceId : null;
   }
 
-  let verifiedAssetId: string | null = null;
-  let verifiedFbAssetId: string | null = null;
-  const candidateAssetIds = [...new Set([item.socialAssetId, item.fbAssetId].filter((id): id is string => Boolean(id)))];
+  const rawSocial =
+    item.socialAssetIds !== undefined
+      ? toRawAssetArray(item.socialAssetIds)
+      : toRawAssetArray(item.socialAssetId);
+  const rawFb =
+    item.fbAssetIds !== undefined
+      ? toRawAssetArray(item.fbAssetIds)
+      : toRawAssetArray(item.fbAssetId);
+  const candidateAssetIds = dedupeAssetIds([...rawSocial, ...rawFb]);
+  let verifiedSocialIds: string[] = [];
+  let verifiedFbIds: string[] = [];
   if (candidateAssetIds.length > 0) {
     const { data } = await db
       .from("assets")
@@ -234,8 +286,10 @@ export async function saveDraftItem(
       .in("id", candidateAssetIds)
       .eq("workspace_id", ws);
     const found = new Set(((data ?? []) as { id: string }[]).map((row) => row.id));
-    if (item.socialAssetId && found.has(item.socialAssetId)) verifiedAssetId = item.socialAssetId;
-    if (item.fbAssetId && found.has(item.fbAssetId)) verifiedFbAssetId = item.fbAssetId;
+    const ownedSocial = rawSocial.map((id) => (found.has(id) ? id : ""));
+    const ownedFb = rawFb.map((id) => (found.has(id) ? id : ""));
+    verifiedSocialIds = dedupeAssetIds(ownedSocial);
+    verifiedFbIds = pairFacebookAssetIds(ownedFb, ownedSocial);
   }
 
   const codes = [...new Set(variants.map((v) => v.segment_id).filter((c): c is string => !!c))];
@@ -254,7 +308,7 @@ export async function saveDraftItem(
   const contentItemId = (created as { id: string }).id;
 
   if (variants.length === 0) return { contentItemId, variantIds: [] };
-  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode, verifiedAssetId, verifiedFbAssetId);
+  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode, verifiedSocialIds, verifiedFbIds);
   // RETURNING của một lệnh INSERT nhiều dòng trả theo thứ tự VALUES; vẫn kiểm số dòng để chắc.
   const { data: inserted, error: vErr } = await db.from("variants").insert(rows).select("id");
   const ids = ((inserted ?? []) as { id: string }[]).map((r) => r.id);
@@ -546,14 +600,14 @@ export async function submitDraftForApproval(
     seenInputIds.add(v.variantId);
   }
 
-  const allVariantIds = existingVariants.map((v) => v.id);
+  const submittedVariantIds = [...seenInputIds];
   const checksRes =
-    allVariantIds.length > 0
+    submittedVariantIds.length > 0
       ? await db
           .from("checks")
           .select("id, variant_id, rule_id, severity, evidence, explanation, overridable, overridden_at")
           .eq("workspace_id", ws)
-          .in("variant_id", allVariantIds)
+          .in("variant_id", submittedVariantIds)
       : { data: [], error: null };
   if (checksRes.error) throw new Error(`Không đọc được danh sách cảnh báo: ${checksRes.error.message}`);
 
@@ -643,15 +697,24 @@ export async function submitDraftForApproval(
 
   const preparedVariants = input.variants.map((v) => {
     const existing = existingById.get(v.variantId)!;
-    const isSocial = isSocialChannel(existing.channel);
+    const socialChannel = isSocialChannel(existing.channel) ? existing.channel : null;
     const nextAssetIds =
       v.assetIds !== undefined
-        ? existing.channel && !isSocial
+        ? existing.channel && !socialChannel
           ? []
           : [...v.assetIds]
         : [...(existing.asset_ids ?? [])];
-    if (isSocial && nextAssetIds.length !== 1) {
-      throw new SubmitValidationError(MISSING_SOCIAL_IMAGE_ERROR);
+    if (socialChannel) {
+      if (nextAssetIds.length === 0) {
+        throw new SubmitValidationError(MISSING_SOCIAL_IMAGE_ERROR);
+      }
+      if (new Set(nextAssetIds).size !== nextAssetIds.length) {
+        throw new SubmitValidationError("Danh sách ảnh đính kèm bị trùng lặp. Hãy kiểm tra lại ảnh của bài.");
+      }
+      const countFlags = checkChannelImageCount(socialChannel, nextAssetIds.length);
+      if (countFlags.length > 0) {
+        throw new SubmitValidationError(countFlags[0].explanation);
+      }
     }
     const nextHashtags = [...v.hashtags];
     const nextSubject = v.subject !== undefined ? v.subject : existing.subject;
@@ -721,7 +784,7 @@ export async function submitDraftForApproval(
   await persistDismissedChecks(
     db,
     membership,
-    allVariantIds,
+    submittedVariantIds,
     dismissedCheckRows,
     reasonByCheckId,
     acknowledgedCheckIds,

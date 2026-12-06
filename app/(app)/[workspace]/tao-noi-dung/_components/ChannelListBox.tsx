@@ -5,6 +5,7 @@ import { PlatformIcon } from "@/components/ui";
 import {
   CHANNEL_OPTIONS,
   formatSelectedChannelsSummary,
+  getChannelOptionStates,
   type ChannelKey,
   type ChannelSelection,
 } from "./channelListBoxLogic";
@@ -13,6 +14,8 @@ export interface ChannelListBoxProps {
   selection: ChannelSelection;
   onToggle: (key: ChannelKey) => void;
   disabled?: boolean;
+  /** Số ảnh đã thêm (sẵn sàng hoặc đang xử lý) — > 20 ảnh sẽ làm xám & gắn nhãn "tạm ẩn" cho Instagram. */
+  imageCount?: number;
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
@@ -39,6 +42,7 @@ export function ChannelListBox({
   selection,
   onToggle,
   disabled = false,
+  imageCount = 0,
 }: ChannelListBoxProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -65,6 +69,7 @@ export function ChannelListBox({
     };
   }, [open]);
 
+  const optionStates = getChannelOptionStates(imageCount);
   const summary = formatSelectedChannelsSummary(selection);
   const selectedOptions = CHANNEL_OPTIONS.filter((opt) => selection[opt.key]);
   const noneSelected = selectedOptions.length === 0;
@@ -114,8 +119,9 @@ export function ChannelListBox({
           aria-labelledby={labelId}
           className="absolute left-0 right-0 top-full z-20 mt-1 rounded-control border border-border bg-surface p-1 shadow-md"
         >
-          {CHANNEL_OPTIONS.map((option) => {
-            const checked = selection[option.key];
+          {optionStates.map((option) => {
+            const isOptionDisabled = disabled || option.disabled;
+            const checked = !option.disabled && selection[option.key];
             const checkboxId = `channel-${option.key}`;
             return (
               <label
@@ -123,23 +129,33 @@ export function ChannelListBox({
                 htmlFor={checkboxId}
                 role="option"
                 aria-selected={checked}
+                aria-disabled={isOptionDisabled || undefined}
                 className={[
-                  "flex min-h-[2.25rem] cursor-pointer items-center gap-2 rounded-control px-2.5 py-1 text-body transition-colors",
-                  checked
-                    ? "bg-primary-soft font-semibold text-brand-dark"
-                    : "text-foreground hover:bg-background",
+                  "flex min-h-[2.25rem] items-center gap-2 rounded-control px-2.5 py-1 text-body transition-colors",
+                  isOptionDisabled
+                    ? "cursor-not-allowed text-muted-foreground opacity-65"
+                    : checked
+                      ? "cursor-pointer bg-primary-soft font-semibold text-brand-dark"
+                      : "cursor-pointer text-foreground hover:bg-background",
                 ].join(" ")}
               >
                 <input
                   id={checkboxId}
                   type="checkbox"
                   checked={checked}
-                  disabled={disabled}
-                  onChange={() => onToggle(option.key)}
-                  className="h-4 w-4 accent-primary"
+                  disabled={isOptionDisabled}
+                  onChange={() => {
+                    if (!isOptionDisabled) onToggle(option.key);
+                  }}
+                  className="h-4 w-4 accent-primary disabled:cursor-not-allowed"
                 />
                 <PlatformIcon platform={option.key} size={16} />
                 <span>{option.label}</span>
+                {option.hiddenLabel && (
+                  <span className="ml-auto rounded-full bg-state-waiting-bg px-1.5 py-0.5 text-[11px] font-medium text-state-waiting">
+                    {option.hiddenLabel}
+                  </span>
+                )}
               </label>
             );
           })}

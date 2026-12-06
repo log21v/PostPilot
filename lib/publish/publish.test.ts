@@ -45,7 +45,9 @@ vi.mock("./image", () => {
 });
 
 const mockPublishFacebookPhoto = vi.fn();
+const mockPublishFacebookMultiPhoto = vi.fn();
 const mockPublishInstagramPhoto = vi.fn();
+const mockPublishInstagramCarousel = vi.fn();
 vi.mock("./facebook", () => {
   class MetaInputError extends Error {
     readonly channel: string;
@@ -78,10 +80,12 @@ vi.mock("./facebook", () => {
     MetaRejectionError,
     MetaUnknownError,
     publishFacebookPhoto: (...args: unknown[]) => mockPublishFacebookPhoto(...args),
+    publishFacebookMultiPhoto: (...args: unknown[]) => mockPublishFacebookMultiPhoto(...args),
   };
 });
 vi.mock("./instagram", () => ({
   publishInstagramPhoto: (...args: unknown[]) => mockPublishInstagramPhoto(...args),
+  publishInstagramCarousel: (...args: unknown[]) => mockPublishInstagramCarousel(...args),
 }));
 
 const db = {
@@ -135,6 +139,7 @@ const scenario = {
   approvals: {} as Record<string, Row | null>,
   connections: {} as Record<string, Row | null>,
   assets: {} as Record<string, Row | null>,
+  reverseAssetsQueryOrder: false,
   claim: (): DbResult => ({
     data: [{ claim: "claimed", record_id: "rec-1", previous_post_id: null }],
     error: null,
@@ -161,7 +166,18 @@ function resolveTable(
   if (table === "channel_connections") {
     return { data: scenario.connections[String(filters.channel)] ?? null, error: null };
   }
-  if (table === "assets") return { data: scenario.assets[String(filters.id)] ?? null, error: null };
+  if (table === "assets") {
+    if (kind === "in" && Array.isArray(filters.id)) {
+      const rows = (filters.id as string[])
+        .map((id): Row | null => {
+          const row = scenario.assets[id];
+          return row ? { id, ...row } : null;
+        })
+        .filter((row): row is Row => row !== null);
+      return { data: scenario.reverseAssetsQueryOrder ? [...rows].reverse() : rows, error: null };
+    }
+    return { data: scenario.assets[String(filters.id)] ?? null, error: null };
+  }
   if (table === "publish_records" && payload) {
     scenario.updates.push({ payload, filters: { ...filters } });
     return kind === "single" ? scenario.save : { data: null, error: null };
@@ -179,7 +195,10 @@ function createQuery(table: string): Query {
       filters[column] = value;
       return query;
     },
-    in: () => Promise.resolve(resolveTable(table, filters, "in", payload)),
+    in: (column, values) => {
+      filters[column] = values;
+      return Promise.resolve(resolveTable(table, filters, "in", payload));
+    },
     order: () => query,
     limit: () => query,
     update: (value) => {
@@ -261,10 +280,21 @@ beforeEach(() => {
   mockSignedImageForPublish.mockResolvedValue(SIGNED_IMAGE_URL);
   mockPublishFacebookPhoto.mockReset();
   mockPublishFacebookPhoto.mockResolvedValue({ platformPostId: "fb_post_1", photoId: "photo_1" });
+  mockPublishFacebookMultiPhoto.mockReset();
+  mockPublishFacebookMultiPhoto.mockResolvedValue({
+    platformPostId: "fb_multi_1",
+    photoIds: ["p1", "p2"],
+  });
   mockPublishInstagramPhoto.mockReset();
   mockPublishInstagramPhoto.mockResolvedValue({
     platformPostId: "ig_media_1",
     containerId: "container_1",
+  });
+  mockPublishInstagramCarousel.mockReset();
+  mockPublishInstagramCarousel.mockResolvedValue({
+    platformPostId: "ig_carousel_1",
+    containerId: "parent_1",
+    childContainerIds: ["c1", "c2"],
   });
 
   scenario.item = null;
@@ -272,6 +302,7 @@ beforeEach(() => {
   scenario.approvals = {};
   scenario.connections = {};
   scenario.assets = {};
+  scenario.reverseAssetsQueryOrder = false;
   scenario.claim = () => ({
     data: [{ claim: "claimed", record_id: "rec-1", previous_post_id: null }],
     error: null,
@@ -586,5 +617,99 @@ describe("publishApprovedItem — đăng thật qua connector giả", () => {
     expect(second.channels[0].message).toMatch(/đối soát/);
     expect(mockPublishFacebookPhoto).toHaveBeenCalledTimes(1);
     expect(scenario.updates).toHaveLength(1);
+  });
+});
+
+describe("publishApprovedItem — nhiều ảnh (Facebook multi-photo & Instagram carousel)", () => {
+  it("sắp lại ảnh đúng thứ tự variant.asset_ids dù SQL .in trả ngược thứ tự và gọi đúng adapter đa ảnh", async () => {
+    const fbIds = ["fb-a", "fb-b", "fb-c"];
+    const igIds = ["ig-1", "ig-2"];
+    setupApproved([
+      makeVariant("facebook", { assetIds: fbIds }),
+      makeVariant("instagram", { assetIds: igIds }),
+    ]);
+    scenario.reverseAssetsQueryOrder = true;
+    mockSignedImageForPublish.mockImplementation(async (storagePath: string) => `https://signed.test/${storagePath}`);
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("success");
+    expect(result.channels.map((c) => [c.channel, c.status, c.postId])).toEqual([
+      ["facebook", "success", "fb_multi_1"],
+      ["instagram", "success", "ig_carousel_1"],
+    ]);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+    expect(mockPublishFacebookMultiPhoto).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageId: "1010",
+        imageUrls: [
+          `https://signed.test/${WORKSPACE}/fb-a.jpg`,
+          `https://signed.test/${WORKSPACE}/fb-b.jpg`,
+          `https://signed.test/${WORKSPACE}/fb-c.jpg`,
+        ],
+        onFinalPublishStart: expect.any(Function),
+      }),
+    );
+    expect(mockPublishInstagramCarousel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        igId: "1784",
+        imageUrls: [
+          `https://signed.test/${WORKSPACE}/ig-1.jpg`,
+          `https://signed.test/${WORKSPACE}/ig-2.jpg`,
+        ],
+        onFinalPublishStart: expect.any(Function),
+      }),
+    );
+    expect(mockValidateInstagramImage).toHaveBeenNthCalledWith(1, `${WORKSPACE}/ig-1.jpg`, WORKSPACE);
+    expect(mockValidateInstagramImage).toHaveBeenNthCalledWith(2, `${WORKSPACE}/ig-2.jpg`, WORKSPACE);
+  });
+
+  it("ảnh Instagram thứ 3 sai quy cách → báo lỗi kèm 'Ảnh 3: ...' và không ký URL hay gọi Meta", async () => {
+    setupApproved([makeVariant("instagram", { assetIds: ["ig-1", "ig-2", "ig-3"] })]);
+    mockValidateInstagramImage
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new PublishImageError("Ảnh Instagram cần ở định dạng JPEG."));
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].message).toBe("Ảnh 3: Ảnh Instagram cần ở định dạng JPEG.");
+    expect(mockSignedImageForPublish).not.toHaveBeenCalled();
+    expect(mockPublishInstagramCarousel).not.toHaveBeenCalled();
+  });
+
+  it("lỗi giữa chừng TRƯỚC onFinalPublishStart (bài chưa công khai) → KHÔNG ghi 'unknown' để thử lại ngay", async () => {
+    setupApproved([makeVariant("facebook", { assetIds: ["fb-1", "fb-2"] })]);
+    mockPublishFacebookMultiPhoto.mockRejectedValueOnce(
+      new MetaUnknownError("facebook", "Mất mạng khi tải ảnh 2"),
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    const failed = scenario.updates.find((u) => u.payload.status === "failed");
+    expect(failed?.payload.error).not.toBe("unknown");
+    expect(failed?.payload.error).toBe("Không đăng được lên kênh. Kiểm tra kết nối và thử lại.");
+  });
+
+  it("lỗi mạng/parse SAU onFinalPublishStart (đúng bước /feed hoặc /media_publish) → ghi 'unknown' chặn đăng trùng", async () => {
+    setupApproved([makeVariant("instagram", { assetIds: ["ig-1", "ig-2"] })]);
+    mockPublishInstagramCarousel.mockImplementationOnce(
+      async (input: { onFinalPublishStart?: () => void }) => {
+        input.onFinalPublishStart?.();
+        throw new MetaUnknownError("instagram", "Timeout khi gọi media_publish");
+      },
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].message).toBe(
+      "Không rõ Meta đã nhận bài chưa. Cần đối soát trước khi thử lại.",
+    );
+    const failed = scenario.updates.find((u) => u.payload.status === "failed");
+    expect(failed?.payload.error).toBe("unknown");
   });
 });

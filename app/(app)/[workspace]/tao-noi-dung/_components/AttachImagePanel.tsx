@@ -1,14 +1,24 @@
 "use client";
-// MT-P3 + gop-buoc-anh: Khối chọn & đính ảnh gọn.
-// Chọn tệp -> tải lên & xử lý ngay (bỏ nút "Tải lên và xử lý ảnh"), giữ nút "Hủy",
-// 2 ô đồng ý mặc định đã tick nằm ngay dưới ô chọn tệp, icon khung ảnh có núi & mặt trời,
-// bấm ảnh nhỏ mở lớp phủ xem ảnh lớn (ImageLightbox).
-import { useEffect, useId, useRef, useState } from "react";
+// MT-P3 + nhieu-anh (C1): Khối chọn & đính nhiều ảnh gọn.
+// Chọn nhiều tệp một lần hoặc thêm nhiều lần -> tự tải lên & xử lý song song tối đa 3 ảnh,
+// hiển thị lưới ảnh nhỏ vuông 68px có số thứ tự 1, 2, 3..., nút "×" gỡ/hủy từng ảnh,
+// nút "Đổi" thay ảnh tại chỗ (giữ thứ tự), bấm ảnh mở ImageLightbox trượt qua lại.
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { ImageLightbox } from "@/components/preview/ImageLightbox";
 import {
+  MAX_INSTAGRAM_IMAGES,
+  MAX_SOCIAL_IMAGES_HARD,
+  instagramAllowedForImageCount,
+} from "@/lib/publish/limits";
+import {
+  countActiveAttachedImages,
   formatProcessPaddedNotice,
   formatProcessWarningNotice,
+  instagramRatioMismatch,
+  isAttachedImageReady,
+  previewUrlForChannel,
+  type AttachedImageState,
 } from "./attachImageLogic";
 import { ImageProcessingIcon } from "./ImageProcessingIcon";
 import type { AttachedImageController } from "./useAttachedImageUpload";
@@ -18,14 +28,24 @@ export interface AttachImagePanelProps {
   disabled?: boolean;
   /** Thông báo nhắc thêm ảnh khi người dùng đang có bài FB/IG nhưng chưa đính kèm ảnh. */
   missingHint?: string | null;
-  /** Chế độ nhúng gọn trong khung bài (ẩn tiêu đề "Ảnh bài đăng", mở sẵn form khi đổi/thêm ảnh). */
+  /** Chế độ nhúng gọn trong khung bài (ẩn tiêu đề "Ảnh bài đăng", ẩn 2 ô đồng ý nếu đã xác nhận). */
   embedded?: boolean;
-  /** Mở sẵn khu chọn tệp (ví dụ khi người dùng bấm "Đổi ảnh" từ thẻ bài). */
-  initialExpanded?: boolean;
-  /** Callback khi người dùng bấm Hủy ở chế độ đổi ảnh nhúng. */
-  onCancelEmbedded?: () => void;
-  /** Tăng số này để mở khung chọn/đổi ảnh từ bên ngoài (ví dụ nút "Đổi ảnh" trên cảnh báo T3). */
+  /** Kênh đang xem để chọn đúng URL xem trước (Facebook giữ tỷ lệ gốc, Instagram bản đã xử lý). */
+  previewChannel?: "facebook" | "instagram";
+  /** Đang chọn kênh Instagram -> hiện thêm bộ đếm "N/20 cho Instagram". */
+  instagramSelected?: boolean;
+  /** Tăng số này để cuộn tới và mở hộp chọn tệp từ bên ngoài (ví dụ nút "Đổi ảnh" trên cảnh báo T3). */
   openPickerSignal?: number;
+}
+
+function getTilePreviewUrl(
+  img: AttachedImageState,
+  previewChannel: "facebook" | "instagram",
+): string | null {
+  if (isAttachedImageReady(img)) {
+    return previewUrlForChannel(previewChannel, img) ?? img.previewUrl ?? img.localPreviewUrl ?? null;
+  }
+  return img.localPreviewUrl ?? img.previewUrl ?? null;
 }
 
 export function AttachImagePanel({
@@ -33,168 +53,552 @@ export function AttachImagePanel({
   disabled = false,
   missingHint = null,
   embedded = false,
-  initialExpanded = false,
-  onCancelEmbedded,
+  previewChannel = "instagram",
+  instagramSelected = false,
   openPickerSignal = 0,
 }: AttachImagePanelProps) {
-  const inputId = useId();
+  const addInputId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const thumbButtonRef = useRef<HTMLButtonElement | null>(null);
-  const [expanded, setExpanded] = useState(initialExpanded);
-  const [dismissedPickerSignal, setDismissedPickerSignal] = useState(0);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const addFileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
+  const replacingIdRef = useRef<string | null>(null);
+  const lastThumbRef = useRef<HTMLButtonElement | null>(null);
+
+  const [lightboxState, setLightboxState] = useState<{ open: boolean; index: number }>({
+    open: false,
+    index: 0,
+  });
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+  const dragIndexRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (openPickerSignal <= 0) return;
-    if (fileInputRef.current) fileInputRef.current.value = "";
     containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [openPickerSignal]);
+    if (addFileInputRef.current && !disabled) {
+      addFileInputRef.current.value = "";
+      addFileInputRef.current.click();
+    }
+  }, [openPickerSignal, disabled]);
 
   const {
-    attached,
+    images,
     busy,
     statusText,
     errorText,
     rightsWarning,
     rightsConfirmed,
     hasIdentifiablePeople,
-    imageStages,
-    selectFile,
+    addFiles,
+    replaceFile,
+    retryImage,
+    removeImage,
+    reorderImages,
     setRightsConfirmed,
     setHasIdentifiablePeople,
-    cancelSelection,
-    removeImage,
   } = controller;
 
-  const paddedNotice = attached ? formatProcessPaddedNotice(attached.padded, attached.igAction) : null;
-  const warningNotice = attached ? formatProcessWarningNotice(attached.warning) : null;
-  const hasBlockingImageFlag = Boolean(
-    attached?.flags.some((f) => f.severity === "block"),
+  const readyEntries = useMemo(() => {
+    const out: { id: string; url: string; fileName: string }[] = [];
+    for (const img of images) {
+      if (!isAttachedImageReady(img)) continue;
+      const url = getTilePreviewUrl(img, previewChannel);
+      if (url) out.push({ id: img.id, url, fileName: img.fileName });
+    }
+    return out;
+  }, [images, previewChannel]);
+
+  const lightboxUrls = useMemo(() => readyEntries.map((e) => e.url), [readyEntries]);
+
+  const totalCount = images.length;
+  const activeCount = useMemo(() => countActiveAttachedImages(images), [images]);
+  const igAllowed = instagramAllowedForImageCount(activeCount);
+  const canReorder = !disabled && totalCount >= 2;
+  const atLimit = totalCount >= MAX_SOCIAL_IMAGES_HARD;
+  const readyImages = useMemo(() => images.filter((img) => isAttachedImageReady(img)), [images]);
+  const errorImages = useMemo(() => images.filter((img) => img.status === "error"), [images]);
+  const hasIgRatioMismatch = useMemo(
+    () => instagramSelected && igAllowed && instagramRatioMismatch(images),
+    [images, instagramSelected, igAllowed],
   );
 
-  function handleOpenReplace() {
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    setExpanded(true);
+  const paddedCount = readyImages.filter((img) => img.padded).length;
+  const paddedNotice =
+    readyImages.length === 1
+      ? formatProcessPaddedNotice(readyImages[0].padded, readyImages[0].igAction)
+      : paddedCount > 0
+        ? `${paddedCount} ảnh gốc không vừa khung Instagram nên hệ thống đã thêm viền trắng để giữ trọn phần quan trọng.`
+        : null;
+
+  const warningImages = readyImages.filter((img) => Boolean(formatProcessWarningNotice(img.warning)));
+  const warningNotice =
+    warningImages.length === 1
+      ? formatProcessWarningNotice(warningImages[0].warning)
+      : warningImages.length > 1
+        ? `${warningImages.length} ảnh có lưu ý khi kiểm tra — người duyệt cần tự xem kỹ trước khi đăng.`
+        : null;
+
+  const totalImageFlags = readyImages.reduce((sum, img) => sum + img.flags.length, 0);
+  const hasBlockingImageFlag = readyImages.some((img) =>
+    img.flags.some((f) => f.severity === "block"),
+  );
+
+  function triggerAddPicker() {
+    if (disabled || atLimit) return;
+    if (addFileInputRef.current) {
+      addFileInputRef.current.value = "";
+      addFileInputRef.current.click();
+    }
   }
 
-  function handleCancel() {
-    cancelSelection();
-    if (fileInputRef.current) fileInputRef.current.value = "";
-    setExpanded(false);
-    setDismissedPickerSignal(openPickerSignal);
-    onCancelEmbedded?.();
+  function triggerReplacePicker(id: string) {
+    if (disabled) return;
+    replacingIdRef.current = id;
+    if (replaceFileInputRef.current) {
+      replaceFileInputRef.current.value = "";
+      replaceFileInputRef.current.click();
+    }
   }
 
-  const showPicker =
-    expanded ||
-    openPickerSignal > dismissedPickerSignal ||
-    busy ||
-    Boolean(errorText) ||
-    Boolean(rightsWarning);
+  function openLightboxForImage(id: string, btn: HTMLButtonElement | null) {
+    const idx = readyEntries.findIndex((e) => e.id === id);
+    if (idx < 0) return;
+    lastThumbRef.current = btn;
+    setLightboxState({ open: true, index: idx });
+  }
+
+  const counterText =
+    totalCount > 0
+      ? instagramSelected && igAllowed
+        ? `${totalCount} ảnh · ${totalCount}/${MAX_INSTAGRAM_IMAGES} cho Instagram`
+        : `${totalCount} ảnh`
+      : null;
+
+  function clearDragState() {
+    dragIndexRef.current = null;
+    setDragIndex(null);
+    setDragOverIndex(null);
+  }
 
   return (
     <div ref={containerRef} className="flex flex-col gap-1.5">
       {!embedded && (
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-caption font-semibold text-foreground">Ảnh bài đăng</span>
-          <span className="text-[12px] text-muted-foreground">Dùng cho Facebook &amp; Instagram (1 ảnh)</span>
+          <span className="text-[12px] text-muted-foreground">
+            {counterText ?? "Dùng cho Facebook & Instagram"}
+          </span>
         </div>
       )}
 
-      {/* Trạng thái đã đính kèm ảnh (và không đang mở form đổi ảnh / không đang bận) */}
-      {attached && !showPicker && (
+      {/* Input chọn nhiều tệp ẩn dùng chung cho nút "Thêm ảnh" */}
+      <input
+        ref={addFileInputRef}
+        id={addInputId}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/webp"
+        disabled={disabled || atLimit}
+        onChange={(event) => {
+          if (event.target.files && event.target.files.length > 0) {
+            addFiles(event.target.files);
+          }
+          event.target.value = "";
+        }}
+        className="sr-only"
+      />
+
+      {/* Input chọn 1 tệp ẩn dùng cho nút "Đổi" từng ảnh tại chỗ */}
+      <input
+        ref={replaceFileInputRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        disabled={disabled}
+        onChange={(event) => {
+          const file = event.target.files?.[0] ?? null;
+          const targetId = replacingIdRef.current;
+          replacingIdRef.current = null;
+          if (file && targetId) {
+            replaceFile(targetId, file);
+          }
+          event.target.value = "";
+        }}
+        className="sr-only"
+      />
+
+      {/* Khi chưa có ảnh nào: nút chọn nhiều ảnh gọn */}
+      {totalCount === 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={triggerAddPicker}
+            className="flex min-h-[2.25rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-dashed border-input bg-background px-2.5 py-1.5 text-caption font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ImageProcessingIcon size="xs" />
+              <span>Thêm ảnh</span>
+            </span>
+            <span className="text-[12px] text-muted-foreground">
+              Chọn 1 hoặc nhiều ảnh · ≤ 20 MB
+            </span>
+          </button>
+
+          {missingHint && (
+            <p role="status" className="text-[12px] text-state-waiting">
+              {missingHint}
+            </p>
+          )}
+        </div>
+      ) : (
         <div className="flex flex-col gap-2 rounded-control border border-border bg-background p-2.5">
-          <div className="flex items-start gap-2.5">
-            {attached.previewUrl ? (
-              <button
-                ref={thumbButtonRef}
-                type="button"
-                aria-label="Xem ảnh lớn"
-                onClick={() => setLightboxOpen(true)}
-                className="group relative h-20 w-16 shrink-0 cursor-zoom-in overflow-hidden rounded-control border border-border bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <Image
-                  src={attached.previewUrl}
-                  alt={`Ảnh xem trước ${attached.fileName}`}
-                  width={64}
-                  height={80}
-                  unoptimized
-                  className="h-full w-full object-cover transition-transform group-hover:scale-105"
+          {/* Hàng đầu: bộ đếm + nút Thêm ảnh */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-muted-foreground tabular-nums">
+              {counterText}
+              {busy && statusText ? ` · ${statusText}` : ""}
+            </span>
+
+            <button
+              type="button"
+              disabled={disabled || atLimit}
+              onClick={triggerAddPicker}
+              className="inline-flex min-h-[2rem] cursor-pointer items-center gap-1 rounded-control border border-input bg-surface px-2.5 py-1 text-[12px] font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              <span>+ Thêm ảnh</span>
+            </button>
+          </div>
+
+          {/* Gợi ý kéo thả khi có từ 2 ảnh trở lên */}
+          {totalCount >= 2 && (
+            <p className="text-[12px] leading-snug text-muted-foreground">
+              Kéo ảnh để đổi thứ tự. Ảnh đầu tiên là ảnh bìa.
+            </p>
+          )}
+
+          {/* Lưới ảnh nhỏ vuông 68px có số thứ tự, kéo thả, nút ◀/▶, nút gỡ ×, nút Đổi, trạng thái tải/lỗi */}
+          <div
+            role="list"
+            aria-label="Danh sách ảnh đính kèm"
+            className="flex flex-wrap items-start gap-2"
+          >
+            {images.map((img, idx) => {
+              const order = idx + 1;
+              const isReady = isAttachedImageReady(img);
+              const isLoading =
+                img.status === "uploading" || img.status === "processing" || Boolean(img.reanalyzing);
+              const isError = img.status === "error";
+              const thumbUrl = getTilePreviewUrl(img, previewChannel);
+              const progressPct = Math.max(0, Math.min(100, img.progress ?? 0));
+              const isDragging = dragIndex === idx;
+              const isDragTarget = dragOverIndex === idx && dragIndex !== null && dragIndex !== idx;
+              const isCover = totalCount >= 2 && idx === 0;
+
+              return (
+                <div
+                  key={img.id}
+                  role="listitem"
+                  draggable={canReorder}
+                  onDragStart={(event) => {
+                    if (!canReorder) return;
+                    dragIndexRef.current = idx;
+                    setDragIndex(idx);
+                    event.dataTransfer.effectAllowed = "move";
+                    try {
+                      event.dataTransfer.setData("text/plain", String(idx));
+                    } catch {
+                      // Một số trình duyệt không cho setData trong ngữ cảnh hạn chế
+                    }
+                  }}
+                  onDragOver={(event) => {
+                    if (!canReorder) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    if (dragOverIndex !== idx) setDragOverIndex(idx);
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                      setDragOverIndex((prev) => (prev === idx ? null : prev));
+                    }
+                  }}
+                  onDrop={(event) => {
+                    if (!canReorder) return;
+                    event.preventDefault();
+                    const rawFrom = event.dataTransfer.getData("text/plain");
+                    const parsedFrom = rawFrom !== "" ? Number.parseInt(rawFrom, 10) : Number.NaN;
+                    const from =
+                      dragIndexRef.current !== null
+                        ? dragIndexRef.current
+                        : Number.isInteger(parsedFrom)
+                          ? parsedFrom
+                          : null;
+                    clearDragState();
+                    if (from !== null && from !== idx) {
+                      reorderImages(from, idx);
+                    }
+                  }}
+                  onDragEnd={clearDragState}
+                  className={[
+                    "group/tile flex w-[68px] flex-col items-center gap-1 rounded-control transition-opacity",
+                    canReorder ? "cursor-grab active:cursor-grabbing" : "",
+                    isDragging ? "opacity-45" : "",
+                    isDragTarget ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "",
+                  ].join(" ")}
+                >
+                  <div
+                    className={[
+                      "relative h-[68px] w-[68px] overflow-hidden rounded-control border bg-surface",
+                      isDragTarget
+                        ? "border-primary"
+                        : isError
+                          ? "border-state-action-border"
+                          : "border-border",
+                    ].join(" ")}
+                  >
+                    {/* Ảnh nền / nút mở ảnh lớn */}
+                    {isReady && thumbUrl ? (
+                      <button
+                        type="button"
+                        aria-label={`Xem ảnh ${order} lớn: ${img.fileName}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openLightboxForImage(img.id, event.currentTarget);
+                        }}
+                        className="group block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                      >
+                        <Image
+                          src={thumbUrl}
+                          alt={`Ảnh ${order}: ${img.fileName}`}
+                          width={68}
+                          height={68}
+                          unoptimized
+                          draggable={false}
+                          className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                        />
+                      </button>
+                    ) : thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={thumbUrl}
+                        alt={`Ảnh ${order}: ${img.fileName}`}
+                        draggable={false}
+                        className={[
+                          "h-full w-full object-cover",
+                          isLoading ? "opacity-55" : isError ? "opacity-35" : "",
+                        ].join(" ")}
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                        <ImageProcessingIcon size="xs" />
+                      </div>
+                    )}
+
+                    {/* Số thứ tự góc trên trái */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded bg-black/65 px-1 text-[10px] font-semibold leading-none tabular-nums text-white"
+                    >
+                      {order}
+                    </span>
+
+                    {/* Nhãn nhỏ "Ảnh bìa" ở ô đầu tiên khi có >= 2 ảnh */}
+                    {isCover && !isLoading && !isError && (
+                      <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/65 py-0.5 text-center text-[10px] font-medium leading-none text-white">
+                        Ảnh bìa
+                      </span>
+                    )}
+
+                    {/* Nút nhỏ × gỡ / hủy ảnh góc trên phải */}
+                    {!disabled && (
+                      <button
+                        type="button"
+                        aria-label={`Gỡ ảnh ${order}`}
+                        title={isLoading ? `Hủy ảnh ${order}` : `Gỡ ảnh ${order}`}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          removeImage(img.id);
+                        }}
+                        className="absolute right-1 top-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-black/65 text-[12px] font-semibold leading-none text-white transition-colors hover:bg-state-action focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+                      >
+                        ×
+                      </button>
+                    )}
+
+                    {/* Nút mũi tên ◀ / ▶ cho bàn phím và cảm ứng (hiện khi rê chuột, focus hoặc màn cảm ứng) */}
+                    {canReorder && (
+                      <>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            aria-label={`Chuyển ảnh ${order} lên trước`}
+                            title={`Chuyển ảnh ${order} lên trước`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              reorderImages(idx, idx - 1);
+                            }}
+                            className="absolute left-0.5 top-1/2 z-10 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded bg-black/70 text-[10px] leading-none text-white opacity-0 transition-opacity hover:bg-primary focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 [@media(hover:none)]:opacity-100"
+                          >
+                            ◀
+                          </button>
+                        )}
+                        {idx < totalCount - 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Chuyển ảnh ${order} xuống sau`}
+                            title={`Chuyển ảnh ${order} xuống sau`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              reorderImages(idx, idx + 1);
+                            }}
+                            className="absolute right-0.5 top-1/2 z-10 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded bg-black/70 text-[10px] leading-none text-white opacity-0 transition-opacity hover:bg-primary focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 [@media(hover:none)]:opacity-100"
+                          >
+                            ▶
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {/* Lớp phủ tiến độ khi đang tải/xử lý hoặc đang AI đọc lại */}
+                    {isLoading && (
+                      <div
+                        role="status"
+                        aria-label={img.statusText || "Đang xử lý ảnh"}
+                        className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center bg-black/25"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                        />
+                        {!img.reanalyzing && (
+                          <div className="absolute inset-x-1 bottom-1 h-1 overflow-hidden rounded-full bg-black/45">
+                            <div
+                              className="h-full bg-white transition-all duration-200"
+                              style={{ width: `${progressPct}%` }}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Biểu tượng cảnh báo khi ảnh lỗi */}
+                    {isError && (
+                      <div
+                        title={img.errorText ?? "Không tải được ảnh"}
+                        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-state-action-bg/70"
+                      >
+                        <span
+                          aria-label="Ảnh lỗi"
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-state-action text-[12px] font-bold text-white"
+                        >
+                          !
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Hành động nhỏ dưới ô ảnh: Đổi ảnh (khi sẵn sàng) hoặc Thử lại (khi lỗi) */}
+                  {!disabled && isReady && !img.reanalyzing && (
+                    <button
+                      type="button"
+                      aria-label={`Đổi ảnh ${order}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        triggerReplacePicker(img.id);
+                      }}
+                      className="inline-flex min-h-[1.5rem] w-full cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                    >
+                      Đổi ảnh
+                    </button>
+                  )}
+
+                  {!disabled && isError && (
+                    <button
+                      type="button"
+                      aria-label={`Thử lại ảnh ${order}`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        retryImage(img.id);
+                      }}
+                      className="inline-flex min-h-[1.5rem] w-full cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-state-action-bg px-1.5 text-[11px] font-medium text-state-action transition-colors hover:border-state-action focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                    >
+                      Thử lại
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Chi tiết lỗi của từng ảnh lỗi (nếu có) */}
+          {errorImages.length > 0 && (
+            <p role="alert" className="text-[12px] leading-snug text-state-action">
+              {errorImages.length === 1
+                ? `${errorImages[0].fileName}: ${errorImages[0].errorText ?? "Không tải được ảnh."}`
+                : `${errorImages.length} ảnh tải lỗi — bấm "Thử lại" hoặc "×" trên từng ảnh.`}
+            </p>
+          )}
+
+          {/* 2 ô đồng ý mức cả lô */}
+          {(!embedded || !rightsConfirmed) && (
+            <div className="flex flex-col gap-1 border-t border-border pt-2">
+              <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
+                <input
+                  type="checkbox"
+                  checked={rightsConfirmed}
+                  disabled={disabled}
+                  onChange={(event) => setRightsConfirmed(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                 />
-              </button>
-            ) : (
-              <div className="flex h-20 w-16 shrink-0 items-center justify-center rounded-control border border-border bg-surface text-muted-foreground">
-                <ImageProcessingIcon size="xs" />
-              </div>
-            )}
-
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <p className="truncate text-caption font-semibold text-foreground" title={attached.fileName}>
-                {attached.fileName}
-              </p>
-              <p className="text-[12px] font-medium text-state-ok">
-                {attached.igAction === "crop_4x5"
-                  ? "Đã sẵn sàng đăng (Instagram: đã cắt 4:5)"
-                  : attached.igAction === "crop_191"
-                    ? "Đã sẵn sàng đăng (Instagram: đã cắt 1.91:1)"
-                    : "Đã sẵn sàng đăng cho Facebook & Instagram"}
-              </p>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
+                <span>Tôi có quyền sử dụng ảnh này cho thương hiệu.</span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
+                <input
+                  type="checkbox"
+                  checked={hasIdentifiablePeople}
                   disabled={disabled}
-                  onClick={handleOpenReplace}
-                  className="inline-flex min-h-[2.3125rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  Đổi ảnh
-                </button>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={removeImage}
-                  className="inline-flex min-h-[2.3125rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-medium text-muted-foreground transition-colors hover:border-state-action hover:text-state-action disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  Gỡ ảnh
-                </button>
-              </div>
+                  onChange={(event) => setHasIdentifiablePeople(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                />
+                <span>Ảnh có người nhận diện được (mặc định: có).</span>
+              </label>
             </div>
-          </div>
+          )}
 
-          <div className="flex flex-col gap-1 border-t border-border pt-2">
-            <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
-              <input
-                type="checkbox"
-                checked={rightsConfirmed}
-                disabled={disabled}
-                onChange={(event) => setRightsConfirmed(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-              />
-              <span>Tôi có quyền sử dụng ảnh này cho thương hiệu.</span>
-            </label>
-            <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
-              <input
-                type="checkbox"
-                checked={hasIdentifiablePeople}
-                disabled={disabled}
-                onChange={(event) => setHasIdentifiablePeople(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-              />
-              <span>Ảnh có người nhận diện được (mặc định: có).</span>
-            </label>
-          </div>
+          {/* Cảnh báo vàng khi số ảnh vượt quá 20 (tạm ẩn Instagram) */}
+          {!igAllowed && (
+            <p
+              role="status"
+              className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-[12px] leading-snug text-state-waiting"
+            >
+              Bài có {activeCount} ảnh, Instagram chỉ nhận tối đa {MAX_INSTAGRAM_IMAGES} ảnh.
+              Instagram đã được tạm ẩn. Bớt xuống {MAX_INSTAGRAM_IMAGES} ảnh để đăng cả hai kênh.
+            </p>
+          )}
+
+          {/* Thông tin nhẹ khi Instagram đang chọn và có ảnh khác tỷ lệ với ảnh đầu tiên */}
+          {hasIgRatioMismatch && (
+            <p
+              role="status"
+              className="rounded-control border border-border bg-surface px-2.5 py-1.5 text-[12px] leading-snug text-muted-foreground"
+            >
+              Instagram cắt tất cả ảnh theo tỷ lệ của ảnh đầu tiên, ảnh khác tỷ lệ có thể bị cắt mép.
+            </p>
+          )}
 
           {paddedNotice && (
             <p className="text-[12px] leading-snug text-muted-foreground">{paddedNotice}</p>
           )}
 
           {warningNotice && (
-            <p role="status" className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-[12px] leading-snug text-state-waiting">
+            <p
+              role="status"
+              className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-[12px] leading-snug text-state-waiting"
+            >
               {warningNotice}
             </p>
           )}
 
-          {attached.flags.length > 0 && (
+          {totalImageFlags > 0 && (
             <p
               role="status"
               className={`rounded-control border px-2.5 py-1.5 text-[12px] leading-snug ${
@@ -204,165 +608,62 @@ export function AttachImagePanel({
               }`}
             >
               {hasBlockingImageFlag
-                ? "Ảnh có nội dung nhạy cảm — xem cảnh báo ở bài Facebook/Instagram để đổi ảnh hoặc xác nhận bỏ qua."
-                : `Kiểm ảnh phát hiện ${attached.flags.length} lưu ý — sẽ hiện cùng cảnh báo của bài Facebook/Instagram.`}
+                ? "Có ảnh chứa nội dung nhạy cảm — xem cảnh báo ở bài Facebook/Instagram để đổi ảnh hoặc xác nhận bỏ qua."
+                : `Kiểm ảnh phát hiện ${totalImageFlags} lưu ý — sẽ hiện cùng cảnh báo của bài Facebook/Instagram.`}
             </p>
           )}
         </div>
       )}
 
-      {/* Nút mở khối chọn ảnh khi chưa có ảnh và chưa mở */}
-      {!attached && !showPicker && (
-        <div className="flex flex-col gap-1.5">
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => setExpanded(true)}
-            className="flex min-h-[2.3125rem] w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-dashed border-input bg-background px-2.5 py-1.5 text-caption font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft/50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <ImageProcessingIcon size="xs" />
-              <span>Thêm ảnh</span>
-            </span>
-            <span className="text-[12px] text-muted-foreground">JPEG, PNG, WebP · ≤ 20 MB</span>
-          </button>
-
-          {missingHint && (
-            <p role="status" className="text-[12px] text-state-waiting">
-              {missingHint}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* Khối chọn tệp (tự tải lên & xử lý ngay khi chọn) + 2 ô đồng ý ngay bên dưới + nút Hủy */}
-      {showPicker && (
-        <div className="flex flex-col gap-2.5 rounded-control border border-border bg-background p-2.5">
-          <div className="flex flex-col gap-1">
-            <label htmlFor={inputId} className="text-caption font-medium text-foreground">
-              Chọn 1 ảnh từ máy (tự tải lên và xử lý ngay)
-            </label>
+      {/* 2 ô đồng ý vẫn hiện khi chưa có ảnh nhưng đã bỏ tick quyền sử dụng để người dùng tích lại */}
+      {totalCount === 0 && !rightsConfirmed && (
+        <div className="flex flex-col gap-1 rounded-control border border-border bg-background p-2.5">
+          <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
             <input
-              ref={fileInputRef}
-              id={inputId}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              disabled={busy || disabled}
-              onChange={(event) => {
-                const file = event.target.files?.[0] ?? null;
-                if (file) {
-                  setExpanded(false);
-                  setDismissedPickerSignal(openPickerSignal);
-                  onCancelEmbedded?.();
-                  selectFile(file);
-                  event.target.value = "";
-                }
-              }}
-              className="block w-full text-caption text-foreground file:mr-2.5 file:min-h-[2.3125rem] file:cursor-pointer file:rounded-control file:border file:border-input file:bg-surface file:px-2.5 file:py-1 file:text-caption file:font-medium file:text-foreground hover:file:border-primary disabled:opacity-50"
+              type="checkbox"
+              checked={rightsConfirmed}
+              disabled={disabled}
+              onChange={(event) => setRightsConfirmed(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
             />
-            <p className="text-[12px] text-muted-foreground">
-              Chỉ nhận ảnh JPEG, PNG hoặc WebP tối đa 20 MB (không nhận video).
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
-              <input
-                type="checkbox"
-                checked={rightsConfirmed}
-                disabled={disabled}
-                onChange={(event) => setRightsConfirmed(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-              />
-              <span>Tôi có quyền sử dụng ảnh này cho thương hiệu.</span>
-            </label>
-
-            <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
-              <input
-                type="checkbox"
-                checked={hasIdentifiablePeople}
-                disabled={disabled}
-                onChange={(event) => setHasIdentifiablePeople(event.target.checked)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-              />
-              <span>Ảnh có người nhận diện được (mặc định: có).</span>
-            </label>
-          </div>
-
-          {rightsWarning && (
-            <p
-              role="alert"
-              className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-caption text-state-waiting"
-            >
-              {rightsWarning}
-            </p>
-          )}
-
-          {busy && (
-            <div
-              role="status"
-              aria-label="Đang xử lý ảnh"
-              className="flex flex-col gap-2 rounded-control border border-primary/30 bg-primary-soft/60 p-2.5"
-            >
-              <div className="flex items-center gap-2 text-caption font-semibold text-primary">
-                <ImageProcessingIcon size="sm" animate />
-                <span>{statusText || "Đang xử lý ảnh…"}</span>
-              </div>
-              <ol className="flex flex-wrap gap-1.5 text-[12px]" aria-label="Tiến độ xử lý ảnh">
-                {imageStages.map((stage) => (
-                  <li
-                    key={stage.id}
-                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 ${
-                      stage.status === "done"
-                        ? "border-state-ok/40 bg-state-ok-bg font-medium text-state-ok"
-                        : stage.status === "running"
-                          ? "border-primary/40 bg-surface font-medium text-primary"
-                          : stage.status === "error"
-                            ? "border-state-action-border bg-state-action-bg font-medium text-state-action"
-                            : "border-border bg-surface text-muted-foreground"
-                    }`}
-                  >
-                    <span>
-                      {stage.status === "done"
-                        ? "✓"
-                        : stage.status === "error"
-                          ? "!"
-                          : stage.status === "running"
-                            ? "…"
-                            : "○"}
-                    </span>
-                    <span>{stage.label}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
-
-          {errorText && (
-            <p role="alert" className="text-caption text-state-action">
-              {errorText}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleCancel}
-              className="inline-flex min-h-[2.3125rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-1.5 text-caption font-medium text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Hủy
-            </button>
-          </div>
+            <span>Tôi có quyền sử dụng ảnh này cho thương hiệu.</span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-2 text-caption text-foreground">
+            <input
+              type="checkbox"
+              checked={hasIdentifiablePeople}
+              disabled={disabled}
+              onChange={(event) => setHasIdentifiablePeople(event.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span>Ảnh có người nhận diện được (mặc định: có).</span>
+          </label>
         </div>
+      )}
+
+      {rightsWarning && (
+        <p
+          role="alert"
+          className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-caption text-state-waiting"
+        >
+          {rightsWarning}
+        </p>
+      )}
+
+      {errorText && (
+        <p role="alert" className="text-caption text-state-action">
+          {errorText}
+        </p>
       )}
 
       <ImageLightbox
-        open={lightboxOpen}
-        src={attached?.previewUrl ?? null}
-        alt={attached ? `Ảnh bài đăng: ${attached.fileName}` : "Ảnh bài đăng"}
-        caption={attached?.fileName ?? null}
-        onClose={() => setLightboxOpen(false)}
-        returnFocusTo={thumbButtonRef}
+        open={lightboxState.open}
+        urls={lightboxUrls}
+        initialIndex={lightboxState.index}
+        alt="Ảnh bài đăng"
+        caption={readyEntries[lightboxState.index]?.fileName ?? null}
+        onClose={() => setLightboxState((prev) => ({ ...prev, open: false }))}
+        returnFocusTo={lastThumbRef}
       />
     </div>
   );
