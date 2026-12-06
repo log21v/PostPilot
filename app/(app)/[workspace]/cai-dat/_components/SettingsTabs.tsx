@@ -143,7 +143,8 @@ export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
         </Card>
       )}
 
-      {saved && (
+      {/* Tab Hồ sơ doanh nghiệp có nút lưu/xác nhận riêng; nút này chỉ cho các tab còn lại. */}
+      {activeTab !== "profile" && saved && (
         <Notice
           tone="ok"
           title="Đã lưu thay đổi"
@@ -151,11 +152,13 @@ export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
         />
       )}
 
-      <div className="flex justify-end">
-        <Button variant="primary" onClick={handleSave}>
-          Lưu thay đổi
-        </Button>
-      </div>
+      {activeTab !== "profile" && (
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={handleSave}>
+            Lưu thay đổi
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

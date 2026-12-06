@@ -108,6 +108,8 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
   const [refHasPeople, setRefHasPeople] = useState<boolean>(false);
   const [busy, setBusy] = useState<"" | "upload" | "generate" | "confirm">("");
   const [error, setError] = useState<string | null>(null);
+  // Lời nhắc lỗi hiện ngay cạnh nút người dùng vừa bấm (trang dài, đầu trang dễ bị khuất).
+  const [errorAt, setErrorAt] = useState<"input" | "confirm">("input");
   const [notes, setNotes] = useState<string[]>([]);
   const disabled = !props.canEdit || busy !== "";
 
@@ -121,6 +123,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
 
   async function handleUpload(files: FileList | null, kind: "logo" | "reference") {
     if (!files || files.length === 0) return;
+    setErrorAt("input");
     if (!rightsConfirmed) {
       setError("Hãy tích xác nhận bạn có quyền dùng ảnh cho thương hiệu trước khi tải lên.");
       return;
@@ -142,6 +145,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
   }
 
   async function handleGenerate() {
+    setErrorAt("input");
     const { urls, invalid } = parseSampleUrls(sampleText);
     if (invalid.length) {
       setError(`Link bài mẫu chưa đúng: ${invalid[0]}`);
@@ -174,6 +178,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
 
   async function handleConfirm() {
     if (!profile) return;
+    setErrorAt("confirm");
     const { urls } = parseSampleUrls(sampleText);
     setError(null);
     setBusy("confirm");
@@ -203,8 +208,6 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
       {!props.canEdit && (
         <Notice tone="draft" title="Chỉ xem" description="Chỉ quản trị viên hoặc biên tập viên được sửa hồ sơ doanh nghiệp." />
       )}
-      {error && <Notice tone="action" title="Chưa làm được" description={error} />}
-
       <Card
         title="1. Thông tin doanh nghiệp"
         description="Nhập một lần. AI dùng các thông tin này để hiểu ngành nghề, khách hàng và giọng văn của bạn."
@@ -406,6 +409,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
           {busy === "upload" && <span className="text-caption text-muted-foreground">Đang tải ảnh lên…</span>}
         </div>
       )}
+      {error && errorAt === "input" && <Notice tone="action" title="Chưa làm được" description={error} />}
       {notes.length > 0 && <Notice tone="waiting" title="Lưu ý khi tạo hồ sơ" description={notes.join(" ")} />}
 
       {profile && (
@@ -637,6 +641,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
                 }}
               />
             </div>
+            {error && errorAt === "confirm" && <Notice tone="action" title="Chưa làm được" description={error} />}
             {props.canEdit && (
               <div>
                 <Button variant="primary" disabled={disabled} onClick={() => void handleConfirm()}>
