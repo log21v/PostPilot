@@ -85,6 +85,15 @@ import {
   type DraftFlagState,
   type MarkFlagDismissedOptions,
 } from "./flagActionsLogic";
+import {
+  cancelDraftRecheck,
+  completeDraftRecheckFailure,
+  completeDraftRecheckSuccess,
+  createEmptyRecheckState,
+  isCurrentDraftRecheck,
+  startDraftRecheck,
+  type DraftRecheckState,
+} from "./recheckQueueLogic";
 import { PipelineProgress } from "./PipelineProgress";
 import { PipelineWaiting } from "./PipelineWaiting";
 import {
@@ -267,7 +276,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
   const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>({});
-  const [dirtyRecheckRefs, setDirtyRecheckRefs] = useState<Set<string>>(() => new Set());
+  const [recheckState, setRecheckState] = useState<DraftRecheckState>(createEmptyRecheckState);
+  const recheckStateRef = useRef<DraftRecheckState>(recheckState);
+  const reviewsRef = useRef<DraftReview[] | null>(reviews);
   const [editingDraftRefs, setEditingDraftRefs] = useState<Set<string>>(() => new Set());
   const [factsDirtyAfterDrafts, setFactsDirtyAfterDrafts] = useState<boolean>(false);
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
@@ -284,6 +295,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [activePreview, setActivePreview] = useState<LivePreviewSnapshot | null>(null);
   const pipelineRun = useRef<number>(0);
   const rightPaneRef = useRef<HTMLDivElement | null>(null);
+
+  const commitRecheckState = useCallback((next: DraftRecheckState) => {
+    recheckStateRef.current = next;
+    setRecheckState(next);
+  }, []);
+
+  useEffect(() => {
+    reviewsRef.current = reviews;
+  }, [reviews]);
 
   const handleActivePreviewChange = useCallback((next: LivePreviewSnapshot | null) => {
     setActivePreview((prev) => {
@@ -359,7 +379,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setReviewUsedFallback(false);
     setDraftEdits({});
     setFlagStatesByRef({});
-    setDirtyRecheckRefs(new Set());
+    commitRecheckState(createEmptyRecheckState());
     setEditingDraftRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
@@ -532,7 +552,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setDraftReviewState("idle");
     setDraftEdits({});
     setFlagStatesByRef({});
-    setDirtyRecheckRefs(new Set());
+    commitRecheckState(createEmptyRecheckState());
     setEditingDraftRefs(new Set());
     setFactsDirtyAfterDrafts(false);
     setSubmittedForApproval(false);
@@ -990,15 +1010,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   async function runSingleDraftRecheck(ref: string, editedDraft: VariantDraft) {
     if (!source || !facts || !drafts) return;
     const chosen = facts.filter((f) => selectedFacts.has(f.id));
-    const run = ++pipelineRun.current;
+    const startPipelineRun = pipelineRun.current;
+    const { state: startedState, generation } = startDraftRecheck(recheckStateRef.current, ref);
+    commitRecheckState(startedState);
     const idx = drafts.findIndex((d) => draftRefOf(d) === ref);
     const variantId = idx >= 0 ? savedVariantIds.current?.[idx] : undefined;
 
     setReviewError(null);
-    setIsChecking(true);
-    setIsPipelineBusy(true);
-    setDraftReviewState("idle");
-    // Giữ nguyên bước 1–5 "done"; chạy lại bước 6–9 cho bản vừa sửa.
+    // Giữ nguyên bước 1–5 "done"; chạy lại bước 6–9 cho bản vừa sửa mà không tắt bố cục xem trước.
     setStage("optimize_brand", { status: "running", summary: "Đang rà lại giọng văn cho bản vừa sửa…" });
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
@@ -1029,21 +1048,45 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         userEdited: true,
       });
 
-      if (run !== pipelineRun.current) return;
+      if (
+        startPipelineRun !== pipelineRun.current ||
+        !isCurrentDraftRecheck(recheckStateRef.current, ref, generation)
+      ) {
+        return;
+      }
       recordTimings("step4", res.timings);
 
       if (!res.ok) {
-        setReviewError(res);
-        setStage("optimize_brand", { status: "error", summary: res.error });
-        setStage("check_platform", { status: "error", summary: res.error });
-        setStage("check_sensitive", { status: "error", summary: res.error });
+        const { state: failedState, applied } = completeDraftRecheckFailure(
+          recheckStateRef.current,
+          ref,
+          generation,
+          res.error,
+        );
+        if (!applied) return;
+        commitRecheckState(failedState);
+        if (failedState.recheckingRefs.size === 0) {
+          setStage("optimize_brand", { status: "error", summary: res.error });
+          setStage("check_platform", { status: "error", summary: res.error });
+          setStage("check_sensitive", { status: "error", summary: res.error });
+        }
         return;
       }
 
+      const { state: doneState, applied } = completeDraftRecheckSuccess(
+        recheckStateRef.current,
+        ref,
+        generation,
+      );
+      if (!applied) return;
+      commitRecheckState(doneState);
+
       const fresh = res.reviews.find((r) => r.ref === ref) ?? res.reviews[0];
-      const mergedReviews = reviews
-        ? reviews.map((r) => (r.ref === ref && fresh ? fresh : r))
+      const baseReviews = reviewsRef.current;
+      const mergedReviews = baseReviews
+        ? baseReviews.map((r) => (r.ref === ref && fresh ? fresh : r))
         : res.reviews;
+      reviewsRef.current = mergedReviews;
       setReviews(mergedReviews);
       setReviewModel(res.model);
       setReviewUsedFallback(res.usedFallback);
@@ -1055,26 +1098,38 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         delete next[ref];
         return next;
       });
-      setDirtyRecheckRefs((prev) => {
-        if (!prev.has(ref)) return prev;
-        const next = new Set(prev);
-        next.delete(ref);
-        return next;
-      });
 
-      const summaries = summarizeReviewStages(mergedReviews);
-      setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
-      setStage("check_platform", { status: "done", summary: summaries.platformSummary });
-      setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
-      setStage("deliver_drafts", {
-        status: "done",
-        summary: "Đã kiểm tra lại bản nháp sau khi chỉnh sửa.",
-      });
-      setDraftReviewState("ready");
-    } finally {
-      if (run === pipelineRun.current) {
-        setIsChecking(false);
-        setIsPipelineBusy(false);
+      if (doneState.recheckingRefs.size === 0) {
+        const summaries = summarizeReviewStages(mergedReviews);
+        setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
+        setStage("check_platform", { status: "done", summary: summaries.platformSummary });
+        setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
+        setStage("deliver_drafts", {
+          status: "done",
+          summary: "Đã kiểm tra lại bản nháp sau khi chỉnh sửa.",
+        });
+        setDraftReviewState("ready");
+      }
+    } catch {
+      if (
+        startPipelineRun !== pipelineRun.current ||
+        !isCurrentDraftRecheck(recheckStateRef.current, ref, generation)
+      ) {
+        return;
+      }
+      const message = "Không kết nối được để kiểm tra lại. Bạn bấm \"Kiểm tra lại\" trên thẻ bài để thử lại.";
+      const { state: failedState, applied } = completeDraftRecheckFailure(
+        recheckStateRef.current,
+        ref,
+        generation,
+        message,
+      );
+      if (!applied) return;
+      commitRecheckState(failedState);
+      if (failedState.recheckingRefs.size === 0) {
+        setStage("optimize_brand", { status: "error", summary: message });
+        setStage("check_platform", { status: "error", summary: message });
+        setStage("check_sensitive", { status: "error", summary: message });
       }
     }
   }
@@ -1131,19 +1186,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   function handleRevertDraftEdit(ref: string) {
     setDraftEdits((prev) => revertDraftEdit(prev, ref));
-    setDirtyRecheckRefs((prev) => {
-      if (!prev.has(ref)) return prev;
-      const next = new Set(prev);
-      next.delete(ref);
-      return next;
-    });
+    commitRecheckState(cancelDraftRecheck(recheckStateRef.current, ref));
   }
 
   function handleApplyFlagFix(ref: string, nextRawText: string, resolvedFlags: CheckFlag | readonly CheckFlag[]) {
     const original = drafts?.find((d) => draftRefOf(d) === ref);
     if (!original) return;
     const list = Array.isArray(resolvedFlags) ? resolvedFlags : [resolvedFlags];
-    setDraftEdits((prev) => setDraftEdit(prev, original, nextRawText));
+    const nextEdits = setDraftEdit(draftEdits, original, nextRawText);
+    const nextEffective = applyDraftEdits([original], nextEdits)[0];
+    setDraftEdits(nextEdits);
     setFlagStatesByRef((prev) => {
       let nextState = prev[ref];
       for (const flag of list) {
@@ -1154,11 +1206,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         [ref]: nextState,
       };
     });
-    setDirtyRecheckRefs((prev) => {
-      const next = new Set(prev);
-      next.add(ref);
-      return next;
-    });
+    void runSingleDraftRecheck(ref, nextEffective);
   }
 
   function handleDismissFlag(ref: string, flag: CheckFlag, options?: MarkFlagDismissedOptions) {
@@ -1327,7 +1375,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
-  const needsRecheckCount = dirtyRecheckRefs.size;
+  const recheckingCount = recheckState.recheckingRefs.size;
+  const failedRecheckCount = recheckState.failedRefs.size;
   const isEditingAnyDraft = editingDraftRefs.size > 0;
   const missingSocialImage = hasSocialChannelMissingImage(
     effectiveDrafts,
@@ -1338,13 +1387,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   );
   const canSubmit =
     !isChecking &&
+    recheckingCount === 0 &&
+    failedRecheckCount === 0 &&
     !isSubmitting &&
     !isEditingAnyDraft &&
     !draftNotPersisted &&
     !missingSocialImage &&
     !!effectiveReviews &&
     blockingCount === 0 &&
-    needsRecheckCount === 0 &&
     !submittedForApproval;
   const hasDrafts = !!effectiveDrafts && effectiveDrafts.length > 0;
   const isReviewReady = Boolean(
@@ -1406,13 +1456,19 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         </p>
       )}
 
-      {!isChecking && needsRecheckCount > 0 && (
-        <p role="status" className="text-caption text-state-waiting">
-          Có {needsRecheckCount} bài vừa sửa theo cảnh báo chưa kiểm tra lại. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài trước khi gửi duyệt.
+      {!isChecking && recheckingCount > 0 && (
+        <p role="status" className="text-caption text-muted-foreground">
+          Đang kiểm tra lại bài vừa sửa…
         </p>
       )}
 
-      {!isChecking && effectiveReviews && blockingCount > 0 && (
+      {!isChecking && recheckingCount === 0 && failedRecheckCount > 0 && (
+        <p role="alert" className="text-caption text-state-action">
+          Kiểm tra lại chưa thành công. Bấm &ldquo;Kiểm tra lại&rdquo; trên thẻ bài để thử lại.
+        </p>
+      )}
+
+      {!isChecking && recheckingCount === 0 && failedRecheckCount === 0 && effectiveReviews && blockingCount > 0 && (
         <p role="status" className="text-caption text-state-action">
           Còn {blockingCount} bài cần sửa trước khi gửi duyệt. Bấm nút &ldquo;Cần xem … chỗ&rdquo; trên thẻ bài để xem chỗ cần sửa.
         </p>
@@ -1676,7 +1732,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onDismissFlag={handleDismissFlag}
               onRestoreDismissed={handleRestoreDismissed}
               dismissedCountByRef={dismissedCountByRef}
-              dirtyRecheckRefs={dirtyRecheckRefs}
+              recheckingRefs={recheckState.recheckingRefs}
+              failedRecheckRefs={recheckState.failedRefs}
+              recheckErrorsByRef={recheckState.errorsByRef}
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
@@ -2096,7 +2154,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onDismissFlag={handleDismissFlag}
               onRestoreDismissed={handleRestoreDismissed}
               dismissedCountByRef={dismissedCountByRef}
-              dirtyRecheckRefs={dirtyRecheckRefs}
+              recheckingRefs={recheckState.recheckingRefs}
+              failedRecheckRefs={recheckState.failedRefs}
+              recheckErrorsByRef={recheckState.errorsByRef}
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}

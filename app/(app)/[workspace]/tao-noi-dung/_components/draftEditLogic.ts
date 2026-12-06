@@ -27,6 +27,7 @@ const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "CNT-06",
   "CNT-07",
   "CNT-08",
+  "CNT-GIBBERISH",
 ]);
 
 const HASHTAG_ONLY_LINE_RE = /^(?:#[\p{L}\p{N}_]+(?:\s+|$))+$/u;

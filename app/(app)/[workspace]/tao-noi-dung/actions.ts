@@ -16,6 +16,7 @@ import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { isGeminiPaidKey, serverEnv } from "@/lib/env";
+import { PAID_KEY_IMAGE_WARNING } from "@/lib/image/process";
 import {
   getSignedMediaUrl,
   MEDIA_BUCKET,
@@ -939,10 +940,14 @@ export async function reanalyzeAttachedImageAction(
     .eq("original_asset_id", originalAssetId);
 
   if (hasIdentifiablePeople && !isGeminiPaidKey()) {
+    console.info(
+      "[image] Bỏ qua AI đọc ảnh (reanalyzeAttachedImageAction): ảnh được đánh dấu có người nhưng GEMINI_PAID_KEY chưa bật.",
+      { workspaceId: member.workspace_id, originalAssetId },
+    );
     return {
       ok: true,
       flags: [],
-      warning: "Chưa kiểm được nội dung ảnh có người: cần xác nhận key trả phí trước khi dùng AI.",
+      warning: PAID_KEY_IMAGE_WARNING,
     };
   }
 

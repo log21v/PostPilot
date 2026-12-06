@@ -233,7 +233,9 @@ export interface DraftsReviewProps {
   onDismissFlag?: (ref: string, flag: CheckFlag, options?: MarkFlagDismissedOptions) => void;
   onRestoreDismissed?: (ref: string) => void;
   dismissedCountByRef?: Readonly<Record<string, number>>;
-  dirtyRecheckRefs?: ReadonlySet<string>;
+  recheckingRefs?: ReadonlySet<string>;
+  failedRecheckRefs?: ReadonlySet<string>;
+  recheckErrorsByRef?: Readonly<Record<string, string>>;
   onRecheckDraft?: (ref: string) => void;
   /** Báo cho màn cha biết thẻ bản nháp đang ở chế độ Sửa / xem trước diff / AI đang sửa (để khóa nút Gửi duyệt). */
   onEditingStateChange?: (ref: string, active: boolean) => void;
@@ -615,7 +617,9 @@ function DraftCard({
   isEdited,
   canEdit,
   isChecking,
-  needsRecheck,
+  isRechecking,
+  recheckFailed,
+  recheckError,
   dismissedCount,
   warningsOpen,
   onToggleWarnings,
@@ -650,7 +654,9 @@ function DraftCard({
   isEdited: boolean;
   canEdit: boolean;
   isChecking: boolean;
-  needsRecheck: boolean;
+  isRechecking: boolean;
+  recheckFailed: boolean;
+  recheckError?: string;
   dismissedCount: number;
   warningsOpen: boolean;
   onToggleWarnings: () => void;
@@ -1257,7 +1263,16 @@ function DraftCard({
                 />
               </div>
             )}
-            {hasFlags ? (
+            {isRechecking ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex min-h-[2rem] items-center gap-1.5 rounded-full bg-state-waiting-bg px-2.5 py-0.5 text-caption font-semibold text-state-waiting"
+              >
+                <span className="h-2 w-2 animate-pulse rounded-full bg-state-waiting" aria-hidden="true" />
+                <span>Đang kiểm tra lại…</span>
+              </span>
+            ) : hasFlags ? (
               <button
                 type="button"
                 aria-expanded={warningsOpen}
@@ -1283,14 +1298,14 @@ function DraftCard({
                 label={status.label}
               />
             )}
-            {needsRecheck && onRecheckDraft && !editing && (
+            {!isRechecking && recheckFailed && onRecheckDraft && !editing && (
               <button
                 type="button"
                 disabled={isChecking || aiBusy || queueProgress.active}
                 onClick={() => onRecheckDraft(ref)}
                 className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-2.5 py-0.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               >
-                {isChecking ? "Đang kiểm tra…" : "Kiểm tra lại"}
+                Kiểm tra lại
               </button>
             )}
             {canEdit && onSaveEdit && !editing && (
@@ -1764,6 +1779,12 @@ function DraftCard({
           </p>
         )}
 
+        {!editing && !isRechecking && recheckFailed && recheckError && (
+          <p role="alert" className="mt-2 text-caption text-state-action">
+            {recheckError}
+          </p>
+        )}
+
         {!editing && aiError && (
           <p role="alert" className="mt-2 text-caption text-state-action">
             {aiError}
@@ -1936,7 +1957,9 @@ export function DraftsReview({
   onDismissFlag,
   onRestoreDismissed,
   dismissedCountByRef,
-  dirtyRecheckRefs,
+  recheckingRefs,
+  failedRecheckRefs,
+  recheckErrorsByRef,
   onRecheckDraft,
   onEditingStateChange,
   onOpenSummary,
@@ -2198,7 +2221,9 @@ export function DraftsReview({
               isEdited={Boolean(editedRefs?.has(ref))}
               canEdit={!submittedForApproval}
               isChecking={isChecking}
-              needsRecheck={Boolean(dirtyRecheckRefs?.has(ref))}
+              isRechecking={Boolean(recheckingRefs?.has(ref))}
+              recheckFailed={Boolean(failedRecheckRefs?.has(ref))}
+              recheckError={recheckErrorsByRef?.[ref]}
               dismissedCount={dismissedCountByRef?.[ref] ?? 0}
               warningsOpen={openWarningRefs.has(ref)}
               onToggleWarnings={() => toggleWarningRef(ref)}

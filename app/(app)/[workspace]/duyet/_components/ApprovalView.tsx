@@ -10,7 +10,13 @@ import {
   resolveFacebookPageName,
   resolveInstagramUsername,
 } from "@/components/preview/captionLogic";
-import { PreviewModeToggle, type PostViewMode } from "@/components/preview/PreviewModeToggle";
+import { ImageLightbox } from "@/components/preview/ImageLightbox";
+import {
+  closeLightboxState,
+  createClosedLightboxState,
+  openLightboxState,
+  type ImageLightboxState,
+} from "@/components/preview/imageLightboxLogic";
 import { PreviewViewportFrame, type PreviewDevice } from "@/components/preview/PreviewViewportFrame";
 import { Badge, Button, PlatformIcon, type SystemStatus } from "@/components/ui";
 import type { Review } from "@/lib/approval/read";
@@ -161,8 +167,9 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
   const [publishChannelsResult, setPublishChannelsResult] = useState<ChannelOutcome[] | null>(null);
   const [publishError, setPublishError] = useState("");
   const [activeVariantId, setActiveVariantId] = useState(review.variants[0]?.id ?? "");
-  const [viewMode, setViewMode] = useState<PostViewMode>("text");
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
+  const [editingContent, setEditingContent] = useState(false);
+  const [lightbox, setLightbox] = useState<ImageLightboxState>(createClosedLightboxState);
 
   const label = (channel: string) => channels[channel] ?? channel;
   const status = (value: string): SystemStatus => systemStatus[value] ?? "Nháp";
@@ -268,7 +275,10 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               : "Đã lưu nội dung."
             : result?.message || "Chưa thực hiện được. Bạn thử lại sau ít phút.",
         );
-        if (response.ok) router.refresh();
+        if (response.ok) {
+          if (method === "PATCH") setEditingContent(false);
+          router.refresh();
+        }
       } catch {
         setMessage("Không kết nối được. Hãy tải lại bài để kiểm tra trạng thái.");
       } finally {
@@ -284,10 +294,19 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     review.status === "approved" &&
     review.variants.some((variant) => variant.status === "approved" && publishChannels.includes(variant.channel));
 
+  const canEditCurrent = Boolean(
+    current && review.canEdit && ["approved", "pending_review"].includes(current.status),
+  );
+
+  function selectVariant(id: string) {
+    setActiveVariantId(id);
+    setEditingContent(false);
+  }
+
   return (
     <div
       data-full-bleed-workspace=""
-      className="flex flex-col lg:grid lg:h-[calc(100vh-3.5625rem)] lg:grid-cols-[minmax(17rem,32%)_1fr] lg:overflow-hidden"
+      className="flex flex-col lg:grid lg:h-[calc(100vh-3.5625rem)] lg:grid-cols-[minmax(16rem,28%)_1fr] lg:overflow-hidden"
     >
       {/* KHUNG TRÁI: Danh sách bài chờ duyệt gọn + tìm nhanh */}
       <aside
@@ -356,113 +375,28 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
         </nav>
       </aside>
 
-      {/* KHUNG PHẢI: Nội dung bài đang chọn + thanh thao tác dính đáy */}
+      {/* KHUNG PHẢI: Gọn trong một màn 1920x1080, khung xem trước dùng chiều cao còn lại (flex-1 min-h-0) */}
       <section
         aria-label="Chi tiết bài chờ duyệt"
-        className="relative flex flex-col bg-background lg:h-full lg:overflow-hidden"
+        className="relative flex min-h-0 flex-col bg-background lg:h-full lg:overflow-hidden"
       >
-        <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
-          {/* 1 hàng tiêu đề gọn duy nhất (không lặp tiêu đề) */}
-          <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-            <div className="min-w-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5 sm:px-4 sm:py-2.5 lg:overflow-hidden">
+          {/* Thanh tiêu đề + tab kênh gọn một hàng (tự xuống dòng khi màn hẹp) */}
+          <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border pb-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <h2 className="truncate text-section font-semibold text-foreground" title={review.title}>
                 {review.title}
               </h2>
-              <p className="mt-0.5 text-caption text-muted-foreground">Người viết: {review.author}</p>
+              <span className="hidden shrink-0 text-caption text-muted-foreground sm:inline">
+                · {review.author}
+              </span>
+              <div className="shrink-0">
+                <Badge status={status(review.status)} />
+              </div>
             </div>
-            <Badge status={status(review.status)} />
-          </header>
 
-          {/* Điểm cần người duyệt xem trước khi duyệt (tone vàng, không hiện mã kỹ thuật) */}
-          {review.openReviewChecks.length > 0 && (
-            <section
-              aria-label="Điểm cần xem trước khi duyệt"
-              className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-3 py-2.5"
-            >
-              <p className="text-body font-semibold text-state-waiting">
-                Có {review.openReviewChecks.length} điểm cần xem trước khi duyệt
-              </p>
-              <ul className="mt-2 flex flex-col gap-1.5 border-t border-state-waiting-border/60 pt-2">
-                {review.openReviewChecks.map((check) => (
-                  <li
-                    key={check.id}
-                    className="rounded-control border border-state-waiting-border/60 bg-surface px-2.5 py-2"
-                  >
-                    {check.channel && (
-                      <p className="text-caption font-semibold text-state-waiting">{label(check.channel)}</p>
-                    )}
-                    <p className="text-body text-foreground">{check.message}</p>
-                    {check.evidence && (
-                      <p className="mt-1 rounded bg-background px-2 py-1 text-caption text-muted-foreground">
-                        &ldquo;{check.evidence}&rdquo;
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {/* Cảnh báo người viết đã bỏ qua: thu gọn thành 1 dòng nhỏ có mở rộng */}
-          {review.dismissedCount > 0 && (
-            <details
-              className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-3 py-1.5 text-caption text-state-waiting"
-              aria-live="polite"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                <span>Người viết đã bỏ qua {review.dismissedCount} cảnh báo</span>
-                <span className="text-caption font-medium underline underline-offset-2">Xem thêm</span>
-              </summary>
-              <ul className="mt-2 flex flex-col gap-1.5 border-t border-state-waiting-border/60 pt-2">
-                {review.dismissedChecks.map((check) => {
-                  const isSelfResponsibility = isSelfResponsibilityReason(check.reason);
-                  return (
-                    <li
-                      key={check.id}
-                      className={
-                        isSelfResponsibility
-                          ? "rounded-control border border-state-action-border border-l-4 bg-state-action-bg/35 px-2.5 py-2 text-foreground"
-                          : "rounded-control border border-border bg-surface px-2.5 py-2 text-foreground"
-                      }
-                    >
-                      <div className="flex flex-wrap items-center gap-1.5 text-caption">
-                        <span className="font-semibold text-state-waiting">
-                          {severityLabels[check.severity] ?? "Cảnh báo"}
-                        </span>
-                        {check.channel && <span className="text-muted-foreground">· {label(check.channel)}</span>}
-                        <span className="text-muted-foreground">
-                          · {check.actor} bỏ qua lúc {check.time}
-                        </span>
-                      </div>
-                      {isSelfResponsibility && (
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption">
-                          <span className="inline-flex items-center rounded-full border border-state-action-border bg-state-action-bg px-2 py-0.5 font-semibold text-state-action">
-                            Người viết đã xác nhận tự chịu trách nhiệm
-                          </span>
-                        </div>
-                      )}
-                      {check.explanation && <p className="mt-0.5 text-caption text-foreground">{check.explanation}</p>}
-                      {check.evidence && (
-                        <p className="mt-1 rounded bg-background px-2 py-1 text-caption text-muted-foreground">
-                          &ldquo;{check.evidence}&rdquo;
-                        </p>
-                      )}
-                      {check.reason && !isSelfResponsibility && (
-                        <p className="mt-1 text-caption text-muted-foreground">Ghi chú: {check.reason}</p>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </details>
-          )}
-
-          {!current ? (
-            <p className="text-body text-muted-foreground">Bài này chưa có phiên bản nào.</p>
-          ) : (
-            <>
-              {/* Thanh tab kênh có logo + màu thương hiệu giống màn Tạo bài mới; kênh nhiều bản dùng dropdown gọn */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            {current && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <div
                   role="tablist"
                   aria-label="Chọn kênh xem trước"
@@ -478,23 +412,23 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                         role="tab"
                         aria-selected={isActive}
                         onClick={() => {
-                          if (list[0]) setActiveVariantId(list[0].id);
+                          if (list[0]) selectVariant(list[0].id);
                         }}
                         className={[
-                          "inline-flex min-h-touch cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-1 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                          "inline-flex min-h-[2rem] cursor-pointer items-center gap-1.5 rounded-control border px-2.5 py-0.5 text-caption font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                           getTabBrandClasses(ch, isActive),
                         ].join(" ")}
                       >
                         <PlatformIcon
                           platform={toPlatformName(ch)}
                           tone={isActive ? "inverse" : "brand"}
-                          size={16}
+                          size={15}
                         />
                         <span>{label(ch)}</span>
                         {list.length > 1 && (
                           <span
                             className={[
-                              "rounded-full px-1.5 py-0.5 text-caption font-semibold leading-none",
+                              "rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none",
                               isActive ? "bg-white/20 text-white" : "bg-background text-muted-foreground",
                             ].join(" ")}
                           >
@@ -507,134 +441,276 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 </div>
 
                 {activeChannelVariants.length > 1 && (
-                  <label className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
-                    <span>Phiên bản:</span>
-                    <select
-                      aria-label={`Chọn phiên bản ${label(activeChannel)}`}
-                      value={current.id}
-                      onChange={(event) => setActiveVariantId(event.target.value)}
-                      className="min-h-touch rounded-control border border-input bg-surface px-2.5 py-1 text-caption font-semibold text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    >
-                      {activeChannelVariants.map((variant, idx) => (
-                        <option key={variant.id} value={variant.id}>
-                          {label(activeChannel)} {idx + 1}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <select
+                    aria-label={`Chọn phiên bản ${label(activeChannel)}`}
+                    value={current.id}
+                    onChange={(event) => selectVariant(event.target.value)}
+                    className="min-h-[2rem] rounded-control border border-input bg-surface px-2 py-0.5 text-caption font-semibold text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    {activeChannelVariants.map((variant, idx) => (
+                      <option key={variant.id} value={variant.id}>
+                        {label(activeChannel)} {idx + 1}
+                      </option>
+                    ))}
+                  </select>
                 )}
               </div>
+            )}
+          </header>
 
-              {/* Khung xem trước bài viết giống bài thật */}
-              <article className="flex flex-col gap-3 rounded-card border border-border bg-surface p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-caption font-semibold text-foreground">
-                    <PlatformIcon platform={toPlatformName(current.channel)} tone="brand" size={16} />
-                    <span>
-                      {label(current.channel)}
-                      {activeChannelVariants.length > 1
-                        ? ` ${activeChannelVariants.findIndex((v) => v.id === current.id) + 1}/${activeChannelVariants.length}`
+          {/* Cảnh báo vàng gọn: thu gọn thành thanh 1 dòng mở rộng khi cần để không đẩy khung xem trước */}
+          {(review.openReviewChecks.length > 0 || review.dismissedCount > 0) && (
+            <div className="flex shrink-0 flex-col gap-1.5">
+              {review.openReviewChecks.length > 0 && (
+                <details
+                  aria-label="Điểm cần xem trước khi duyệt"
+                  className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-2.5 py-1.5 text-caption text-state-waiting"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                    <span className="truncate">
+                      Có {review.openReviewChecks.length} điểm cần xem trước khi duyệt
+                      {review.openReviewChecks[0]?.message
+                        ? ` · ${review.openReviewChecks[0].message}`
                         : ""}
                     </span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(current.channel === "facebook" || current.channel === "instagram") && (
-                      <PreviewModeToggle value={viewMode} onChange={setViewMode} />
-                    )}
-                    <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
-                  </div>
-                </div>
+                    <span className="shrink-0 font-medium underline underline-offset-2">Xem chi tiết</span>
+                  </summary>
+                  <ul className="mt-1.5 flex max-h-28 flex-col gap-1.5 overflow-y-auto border-t border-state-waiting-border/60 pt-1.5">
+                    {review.openReviewChecks.map((check) => (
+                      <li
+                        key={check.id}
+                        className="rounded-control border border-state-waiting-border/60 bg-surface px-2.5 py-1.5"
+                      >
+                        {check.channel && (
+                          <p className="text-caption font-semibold text-state-waiting">{label(check.channel)}</p>
+                        )}
+                        <p className="text-caption text-foreground">{check.message}</p>
+                        {check.evidence && (
+                          <p className="mt-1 rounded bg-background px-2 py-0.5 text-caption text-muted-foreground">
+                            &ldquo;{check.evidence}&rdquo;
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
 
-                {viewMode === "preview" &&
-                (current.channel === "facebook" || current.channel === "instagram") ? (
-                  <PreviewViewportFrame
-                    device={previewDevice}
-                    onDeviceChange={setPreviewDevice}
-                    title={`${label(current.channel)} · Hiển thị trên nền tảng`}
-                    scrollMaxHeightClass="max-h-[calc(100vh-260px)]"
+              {review.dismissedCount > 0 && (
+                <details
+                  className="rounded-control border border-state-waiting-border/80 bg-state-waiting-bg/70 px-2.5 py-1.5 text-caption text-state-waiting"
+                  aria-live="polite"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                    <span>Người viết đã bỏ qua {review.dismissedCount} cảnh báo</span>
+                    <span className="shrink-0 font-medium underline underline-offset-2">Xem thêm</span>
+                  </summary>
+                  <ul className="mt-1.5 flex max-h-28 flex-col gap-1.5 overflow-y-auto border-t border-state-waiting-border/60 pt-1.5">
+                    {review.dismissedChecks.map((check) => {
+                      const isSelfResponsibility = isSelfResponsibilityReason(check.reason);
+                      return (
+                        <li
+                          key={check.id}
+                          className={
+                            isSelfResponsibility
+                              ? "rounded-control border border-state-action-border border-l-4 bg-state-action-bg/35 px-2.5 py-1.5 text-foreground"
+                              : "rounded-control border border-border bg-surface px-2.5 py-1.5 text-foreground"
+                          }
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 text-caption">
+                            <span className="font-semibold text-state-waiting">
+                              {severityLabels[check.severity] ?? "Cảnh báo"}
+                            </span>
+                            {check.channel && <span className="text-muted-foreground">· {label(check.channel)}</span>}
+                            <span className="text-muted-foreground">
+                              · {check.actor} bỏ qua lúc {check.time}
+                            </span>
+                          </div>
+                          {isSelfResponsibility && (
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-caption">
+                              <span className="inline-flex items-center rounded-full border border-state-action-border bg-state-action-bg px-2 py-0.5 font-semibold text-state-action">
+                                Người viết đã xác nhận tự chịu trách nhiệm
+                              </span>
+                            </div>
+                          )}
+                          {check.explanation && <p className="mt-0.5 text-caption text-foreground">{check.explanation}</p>}
+                          {check.evidence && (
+                            <p className="mt-1 rounded bg-background px-2 py-0.5 text-caption text-muted-foreground">
+                              &ldquo;{check.evidence}&rdquo;
+                            </p>
+                          )}
+                          {check.reason && !isSelfResponsibility && (
+                            <p className="mt-1 text-caption text-muted-foreground">Ghi chú: {check.reason}</p>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+
+          {!current ? (
+            <p className="text-body text-muted-foreground">Bài này chưa có phiên bản nào.</p>
+          ) : editingContent && canEditCurrent ? (
+            <article className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+                <div className="flex items-center gap-1.5 text-caption font-semibold text-foreground">
+                  <PlatformIcon platform={toPlatformName(current.channel)} tone="brand" size={16} />
+                  <span>Chỉnh sửa nội dung · {label(current.channel)}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingContent(false)}
+                  className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-muted-foreground transition-colors hover:border-primary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Quay lại xem trước
+                </button>
+              </div>
+              <form
+                key={current.hash}
+                className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submit("PATCH", {
+                    variantId: current.id,
+                    expectedHash: current.hash,
+                    body: new FormData(event.currentTarget).get("body"),
+                  });
+                }}
+              >
+                <label htmlFor={current.id} className="text-caption font-medium text-muted-foreground">
+                  Nội dung {label(current.channel)}
+                </label>
+                <textarea
+                  id={current.id}
+                  name="body"
+                  defaultValue={current.body}
+                  rows={8}
+                  required
+                  className="min-h-[10rem] flex-1 rounded-control border border-input bg-background p-2.5 text-body text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                />
+                <div className="flex shrink-0 justify-end gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={pending}
+                    type="button"
+                    onClick={() => setEditingContent(false)}
                   >
-                    {current.channel === "facebook" ? (
-                      <FacebookPostPreview
-                        pageName={resolveFacebookPageName(workspaceName)}
-                        caption={combineCaptionWithHashtags(current.body, current.hashtags)}
-                        imageUrl={current.images[0] ?? null}
-                        device={previewDevice}
-                      />
-                    ) : (
-                      <InstagramPostPreview
-                        username={resolveInstagramUsername(workspaceName)}
-                        caption={combineCaptionWithHashtags(current.body, current.hashtags)}
-                        imageUrl={current.images[0] ?? null}
-                        device={previewDevice}
-                      />
-                    )}
-                  </PreviewViewportFrame>
-                ) : (
-                  <>
-                    {current.images.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {current.images.map((src) => (
+                    Hủy
+                  </Button>
+                  <Button variant="primary" disabled={pending} type="submit">
+                    {pending && pendingAction === "save" ? "Đang lưu…" : "Lưu nội dung"}
+                  </Button>
+                </div>
+              </form>
+            </article>
+          ) : current.channel === "facebook" || current.channel === "instagram" ? (
+            <PreviewViewportFrame
+              fillHeight
+              device={previewDevice}
+              onDeviceChange={setPreviewDevice}
+              title={`${label(current.channel)}${
+                activeChannelVariants.length > 1
+                  ? ` ${activeChannelVariants.findIndex((v) => v.id === current.id) + 1}/${activeChannelVariants.length}`
+                  : ""
+              } · Hiển thị trên nền tảng`}
+              headerActions={
+                <>
+                  <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
+                  {canEditCurrent && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingContent(true)}
+                      className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Chỉnh sửa nội dung
+                    </button>
+                  )}
+                </>
+              }
+            >
+              {current.channel === "facebook" ? (
+                <FacebookPostPreview
+                  pageName={resolveFacebookPageName(workspaceName)}
+                  caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                  imageUrl={current.images[0] ?? null}
+                  device={previewDevice}
+                  imageMaxHeightClass="max-h-[34vh]"
+                />
+              ) : (
+                <InstagramPostPreview
+                  username={resolveInstagramUsername(workspaceName)}
+                  caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                  imageUrl={current.images[0] ?? null}
+                  device={previewDevice}
+                  imageMaxHeightClass="max-h-[34vh]"
+                />
+              )}
+            </PreviewViewportFrame>
+          ) : (
+            <article className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-border bg-surface">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+                <div className="flex items-center gap-1.5 text-caption font-semibold text-foreground">
+                  <PlatformIcon platform={toPlatformName(current.channel)} tone="brand" size={16} />
+                  <span>
+                    {label(current.channel)}
+                    {activeChannelVariants.length > 1
+                      ? ` ${activeChannelVariants.findIndex((v) => v.id === current.id) + 1}/${activeChannelVariants.length}`
+                      : ""}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge status={status(current.status)} context={{ channelName: label(current.channel) }} />
+                  {canEditCurrent && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingContent(true)}
+                      className="inline-flex min-h-[1.75rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Chỉnh sửa nội dung
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3.5">
+                {current.images.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {current.images.map((src) => {
+                      const imgAlt = `Ảnh đính kèm bài ${label(current.channel)}`;
+                      return (
+                        <button
+                          key={src}
+                          type="button"
+                          aria-label="Xem ảnh lớn"
+                          onClick={() => setLightbox(openLightboxState(src, imgAlt))}
+                          className="group cursor-zoom-in overflow-hidden rounded-control border border-border bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                        >
                           <Image
-                            key={src}
                             src={src}
                             unoptimized
                             width={324}
                             height={405}
-                            className="max-h-72 w-auto max-w-full rounded-control border border-border object-contain"
-                            alt={`Ảnh đính kèm bài ${label(current.channel)}`}
+                            className="max-h-[34vh] w-auto max-w-full object-contain transition-opacity group-hover:opacity-95"
+                            alt={imgAlt}
                           />
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="whitespace-pre-line break-words text-body leading-relaxed text-foreground">
-                      {current.body}
-                    </div>
-
-                    {current.hashtags.length > 0 && (
-                      <p className="break-words text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
-                    )}
-                  </>
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
 
-                {review.canEdit && ["approved", "pending_review"].includes(current.status) && (
-                  <details className="border-t border-border pt-2.5">
-                    <summary className="cursor-pointer rounded-control text-caption font-semibold text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
-                      Chỉnh sửa nội dung
-                    </summary>
-                    <form
-                      key={current.hash}
-                      className="mt-2.5 flex flex-col gap-2"
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        submit("PATCH", {
-                          variantId: current.id,
-                          expectedHash: current.hash,
-                          body: new FormData(event.currentTarget).get("body"),
-                        });
-                      }}
-                    >
-                      <label htmlFor={current.id} className="text-caption font-medium text-muted-foreground">
-                        Nội dung {label(current.channel)}
-                      </label>
-                      <textarea
-                        id={current.id}
-                        name="body"
-                        defaultValue={current.body}
-                        rows={5}
-                        required
-                        className="rounded-control border border-input bg-background p-2.5 text-body text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      />
-                      <div className="flex justify-end">
-                        <Button variant="secondary" disabled={pending} type="submit">
-                          {pending && pendingAction === "save" ? "Đang lưu…" : "Lưu nội dung"}
-                        </Button>
-                      </div>
-                    </form>
-                  </details>
+                <div className="whitespace-pre-line break-words text-body leading-relaxed text-foreground">
+                  {current.body}
+                </div>
+
+                {current.hashtags.length > 0 && (
+                  <p className="break-words text-caption text-brand-dark">{current.hashtags.join(" ")}</p>
                 )}
-              </article>
-            </>
+              </div>
+            </article>
           )}
 
           {/* Kết quả đăng bài (nếu có) */}
@@ -642,20 +718,20 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
             <section
               aria-label="Kết quả đăng bài"
               aria-live="polite"
-              className="flex flex-col gap-2 rounded-card border border-border bg-surface p-3.5"
+              className="flex shrink-0 flex-col gap-1.5 rounded-card border border-border bg-surface p-2.5"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-caption font-semibold text-foreground">Kết quả đăng bài</h3>
                 {overallBadge && <Badge {...overallBadge} />}
               </div>
-              <ul className="flex flex-col gap-2">
+              <ul className="flex max-h-24 flex-col gap-1.5 overflow-y-auto">
                 {channelResults.map((result) => {
                   const channelName = label(result.channel);
                   if (result.status === "success") {
                     return (
                       <li
                         key={`${result.channel}-ok`}
-                        className="rounded-control border border-border bg-state-ok-bg px-3 py-2 text-caption font-semibold text-state-ok"
+                        className="rounded-control border border-border bg-state-ok-bg px-2.5 py-1.5 text-caption font-semibold text-state-ok"
                       >
                         ✓ Đã đăng lên {channelName}
                       </li>
@@ -665,7 +741,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                     return (
                       <li
                         key={`${result.channel}-busy`}
-                        className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-3 py-2 text-caption text-state-waiting"
+                        className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-caption text-state-waiting"
                       >
                         <p className="font-semibold">⏳ {channelName} đang được đăng</p>
                         <p className="mt-0.5">
@@ -677,7 +753,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   return (
                     <li
                       key={`${result.channel}-fail`}
-                      className="rounded-control border border-state-action-border bg-state-action-bg px-3 py-2 text-caption text-state-action"
+                      className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1.5 text-caption text-state-action"
                     >
                       <details>
                         <summary className="cursor-pointer rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -689,7 +765,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   );
                 })}
                 {publishError && (
-                  <li className="rounded-control border border-state-action-border bg-state-action-bg px-3 py-2 text-caption text-state-action">
+                  <li className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1.5 text-caption text-state-action">
                     <details open>
                       <summary className="cursor-pointer rounded-control font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                         ! Chưa đăng được, bấm để xem cách sửa
@@ -703,12 +779,12 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           )}
 
           {/* Lịch sử duyệt thu gọn */}
-          <details className="rounded-control border border-border bg-surface px-3 py-2 text-caption">
+          <details className="shrink-0 rounded-control border border-border bg-surface px-2.5 py-1.5 text-caption">
             <summary className="cursor-pointer rounded-control font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
               Lịch sử duyệt ({review.history.length})
             </summary>
             {review.history.length ? (
-              <ul className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2 text-muted-foreground">
+              <ul className="mt-1.5 flex max-h-24 flex-col gap-1 overflow-y-auto border-t border-border pt-1.5 text-muted-foreground">
                 {review.history.map((event) => (
                   <li key={event.id}>
                     <span className="tabular-nums">{event.time}</span> ·{" "}
@@ -719,14 +795,14 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                 ))}
               </ul>
             ) : (
-              <p className="mt-2 text-muted-foreground">Chưa có lượt duyệt.</p>
+              <p className="mt-1.5 text-muted-foreground">Chưa có lượt duyệt.</p>
             )}
           </details>
         </div>
 
         {/* Thanh thao tác dính đáy khung phải */}
-        <div className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-surface px-3 py-2.5 sm:px-4">
-          <div className="flex flex-col gap-1.5">
+        <div className="sticky bottom-0 z-10 shrink-0 border-t border-border bg-surface px-3 py-2 sm:px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               {showApprove && (
                 <Button
@@ -772,20 +848,30 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
               )}
             </div>
 
-            {showApprove && review.openReviewChecks.length > 0 && (
-              <p className="text-caption text-state-waiting">
-                Bấm Duyệt nghĩa là bạn đã xem các điểm này.
-              </p>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {showApprove && review.openReviewChecks.length > 0 && (
+                <p className="text-caption text-state-waiting">
+                  Bấm Duyệt nghĩa là bạn đã xem các điểm này.
+                </p>
+              )}
 
-            {message && (
-              <p role="status" aria-live="polite" className="text-caption font-medium text-foreground">
-                {message}
-              </p>
-            )}
+              {message && (
+                <p role="status" aria-live="polite" className="text-caption font-medium text-foreground">
+                  {message}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       </section>
+
+      <ImageLightbox
+        open={lightbox.open}
+        src={lightbox.src}
+        alt={lightbox.alt}
+        caption={lightbox.caption}
+        onClose={() => setLightbox(closeLightboxState)}
+      />
     </div>
   );
 }
