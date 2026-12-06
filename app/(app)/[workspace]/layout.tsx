@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { Notice } from "@/components/ui";
 import { countPendingApprovals } from "@/lib/approval/read";
 import { WorkspaceNav } from "./_components/WorkspaceNav";
-import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
+import { myUserDisplayName, myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
 async function WorkspaceShell({
   children,
@@ -43,9 +43,10 @@ async function WorkspaceShell({
     }
     throw error;
   }
-  const [workspaces, pendingApprovalCount] = await Promise.all([
+  const [workspaces, pendingApprovalCount, userName] = await Promise.all([
     myWorkspaces(),
     countPendingApprovals(membership),
+    myUserDisplayName(),
   ]);
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -54,6 +55,8 @@ async function WorkspaceShell({
         workspaces={workspaces}
         pendingApprovalCount={pendingApprovalCount}
         isAdmin={membership.role === "admin"}
+        userName={userName}
+        userRole={membership.role}
       />
       <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-3 sm:px-5 has-[[data-full-bleed-workspace]]:max-w-none has-[[data-full-bleed-workspace]]:p-0">
         {children}

@@ -18,13 +18,19 @@ async function CreateContentBody({
   // Thương hiệu tạo mới (Long 07/12, #8) không có trong dữ liệu mẫu: dùng tên thật, không điền sẵn nội dung mẫu của Ecomdy.
   await connection();
   const realName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name;
+  const SOURCE_PLACEHOLDER = "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.";
   const data = isDemoWorkspace(workspace)
-    ? { ...demo, workspaceName: realName ?? demo.workspaceName }
+    ? {
+        ...demo,
+        workspaceName: realName ?? demo.workspaceName,
+        defaultSourceValue: "",
+        sourcePlaceholder: SOURCE_PLACEHOLDER,
+      }
     : {
         ...demo,
         workspaceName: realName ?? "Thương hiệu",
         defaultSourceValue: "",
-        sourcePlaceholder: "Dán link bài gốc, nội dung, hoặc mô tả ý tưởng bài viết.",
+        sourcePlaceholder: SOURCE_PLACEHOLDER,
         keyPoints: [],
         customerGroups: [],
       };

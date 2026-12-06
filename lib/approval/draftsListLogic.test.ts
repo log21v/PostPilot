@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  buildDraftScheduleStatus,
   classifyDraftTab,
   computeDaysUntilAutoDelete,
   countDraftsByTab,
   filterAndSortDrafts,
+  formatVnScheduleDateTime,
   paginateDrafts,
   singleDraftStatusBadge,
   type DraftListItem,
@@ -216,5 +218,157 @@ describe("computeDaysUntilAutoDelete (đồng hồ giả 20 ngày)", () => {
 
     vi.setSystemTime(new Date("2026-12-26T00:00:00.000Z"));
     expect(computeDaysUntilAutoDelete("2026-12-06T00:00:00.000Z")).toBe(0);
+  });
+});
+
+describe("formatVnScheduleDateTime", () => {
+  it("định dạng đúng HH:mm DD/MM/YYYY theo giờ Việt Nam (UTC+7), kể cả qua ngày mới", () => {
+    // 02:00 UTC = 09:00 GMT+7 cùng ngày
+    expect(formatVnScheduleDateTime("2026-12-08T02:00:00.000Z")).toBe("09:00 08/12/2026");
+    // 18:30 UTC = 01:30 GMT+7 ngày hôm sau
+    expect(formatVnScheduleDateTime("2026-12-08T18:30:00.000Z")).toBe("01:30 09/12/2026");
+    expect(formatVnScheduleDateTime("invalid-date")).toBe("");
+  });
+});
+
+describe("buildDraftScheduleStatus", () => {
+  const now = new Date("2026-12-07T01:00:00.000Z"); // 08:00 07/12/2026 VN
+
+  it("trả về Chưa có lịch đăng khi không có job, chỉ có job cancelled hoặc chỉ có completed", () => {
+    expect(buildDraftScheduleStatus([], now)).toEqual({
+      kind: "unscheduled",
+      tone: "draft",
+      label: "Chưa có lịch đăng",
+    });
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-08T02:00:00.000Z", status: "cancelled", channel: "facebook" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "unscheduled",
+      tone: "draft",
+      label: "Chưa có lịch đăng",
+    });
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-06T02:00:00.000Z", status: "completed", channel: "facebook" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "unscheduled",
+      tone: "draft",
+      label: "Chưa có lịch đăng",
+    });
+  });
+
+  it("trả về Đã hẹn giờ đăng lúc HH:mm DD/MM/YYYY khi có 1 kênh hoặc nhiều kênh cùng giờ", () => {
+    expect(
+      buildDraftScheduleStatus(
+        [
+          { scheduledAt: "2026-12-08T02:00:00.000Z", status: "pending", channel: "facebook" },
+          { scheduledAt: "2026-12-08T02:00:00.000Z", status: "pending", channel: "instagram" },
+        ],
+        now,
+      ),
+    ).toEqual({
+      kind: "scheduled",
+      tone: "waiting",
+      label: "Đã hẹn giờ đăng lúc 09:00 08/12/2026",
+    });
+  });
+
+  it("gộp tên kênh và giờ khi các kênh hẹn khác giờ (cùng ngày hoặc khác ngày)", () => {
+    expect(
+      buildDraftScheduleStatus(
+        [
+          { scheduledAt: "2026-12-08T07:30:00.000Z", status: "pending", channel: "instagram" },
+          { scheduledAt: "2026-12-08T02:00:00.000Z", status: "pending", channel: "facebook" },
+        ],
+        now,
+      ),
+    ).toEqual({
+      kind: "scheduled",
+      tone: "waiting",
+      label: "Đã hẹn giờ đăng: Facebook 09:00 · Instagram 14:30 (08/12/2026)",
+    });
+
+    expect(
+      buildDraftScheduleStatus(
+        [
+          { scheduledAt: "2026-12-08T02:00:00.000Z", status: "pending", channel: "facebook" },
+          { scheduledAt: "2026-12-09T03:00:00.000Z", status: "pending", channel: "instagram" },
+        ],
+        now,
+      ),
+    ).toEqual({
+      kind: "scheduled",
+      tone: "waiting",
+      label: "Đã hẹn giờ đăng: Facebook 09:00 08/12/2026 · Instagram 10:00 09/12/2026",
+    });
+  });
+
+  it("trả về Đang chờ đăng khi job pending đã đến hạn hoặc đang running", () => {
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-07T01:00:00.000Z", status: "pending", channel: "facebook" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "due",
+      tone: "waiting",
+      label: "Đang chờ đăng",
+    });
+
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-08T02:00:00.000Z", status: "running", channel: "facebook" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "due",
+      tone: "waiting",
+      label: "Đang chờ đăng",
+    });
+  });
+
+  it("trả về Hẹn giờ lỗi — cần kiểm tra khi job failed/needs_review và không có job active", () => {
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-06T02:00:00.000Z", status: "failed", channel: "facebook" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "failed",
+      tone: "action",
+      label: "Hẹn giờ lỗi — cần kiểm tra",
+    });
+
+    expect(
+      buildDraftScheduleStatus(
+        [{ scheduledAt: "2026-12-06T02:00:00.000Z", status: "needs_review", channel: "instagram" }],
+        now,
+      ),
+    ).toEqual({
+      kind: "failed",
+      tone: "action",
+      label: "Hẹn giờ lỗi — cần kiểm tra",
+    });
+  });
+
+  it("ưu tiên lịch pending mới hơn job failed cũ", () => {
+    expect(
+      buildDraftScheduleStatus(
+        [
+          { scheduledAt: "2026-12-06T02:00:00.000Z", status: "failed", channel: "facebook" },
+          { scheduledAt: "2026-12-08T02:00:00.000Z", status: "pending", channel: "facebook" },
+        ],
+        now,
+      ),
+    ).toEqual({
+      kind: "scheduled",
+      tone: "waiting",
+      label: "Đã hẹn giờ đăng lúc 09:00 08/12/2026",
+    });
   });
 });

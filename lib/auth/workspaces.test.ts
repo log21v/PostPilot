@@ -12,7 +12,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("./membership", async importOriginal => ({
   ...await importOriginal<typeof import("./membership")>(), requireMembership,
 }));
-import { requireWorkspace } from "./workspaces";
+import { requireWorkspace, resolveUserDisplayName } from "./workspaces";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -60,4 +60,29 @@ it("dùng luôn membership trả về cùng query workspaces và vẫn kiểm va
   await expect(requireWorkspace("ecomdy-demo", ["reviewer", "admin"])).rejects.toMatchObject({
     status: 403,
   });
+});
+
+it("resolveUserDisplayName ưu tiên full_name/name, fallback phần trước @ của email", () => {
+  expect(
+    resolveUserDisplayName({
+      email: "thuy.nguyen@example.com",
+      user_metadata: { full_name: "Nguyễn Thùy" },
+    }),
+  ).toBe("Nguyễn Thùy");
+
+  expect(
+    resolveUserDisplayName({
+      email: "long.tran@example.com",
+      user_metadata: { full_name: "   ", name: "Trần Long" },
+    }),
+  ).toBe("Trần Long");
+
+  expect(
+    resolveUserDisplayName({
+      email: "editor.demo@ecomdy.vn",
+      user_metadata: {},
+    }),
+  ).toBe("editor.demo");
+
+  expect(resolveUserDisplayName({ email: null, user_metadata: null })).toBe("Tài khoản");
 });

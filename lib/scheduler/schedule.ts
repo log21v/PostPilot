@@ -47,6 +47,11 @@ export interface ItemScheduleSummary {
   lastError: string | null;
   canCancelOrReschedule: boolean;
   channels: ChannelType[];
+  jobs?: Array<{
+    channel: string | null;
+    scheduledAt: string;
+    status: ScheduleJobStatus;
+  }>;
 }
 
 export interface MonthlyScheduleChannelEntry {
@@ -282,7 +287,11 @@ export async function getItemScheduleSummary(
     .eq("workspace_id", workspaceId)
     .in("id", variantIds);
 
-  const channels = ((variantRows ?? []) as { id: string; channel: ChannelType }[])
+  const variantChannelRows = (variantRows ?? []) as { id: string; channel: ChannelType }[];
+  const channelByVariantId = new Map<string, string>(
+    variantChannelRows.map((v) => [v.id, v.channel]),
+  );
+  const channels = variantChannelRows
     .map((v) => v.channel)
     .filter((ch): ch is ChannelType => ch === "facebook" || ch === "instagram" || ch === "tiktok");
 
@@ -317,6 +326,11 @@ export async function getItemScheduleSummary(
     lastError,
     canCancelOrReschedule: hasPending && !hasRunning,
     channels: [...new Set(channels)],
+    jobs: targetJobs.map((j) => ({
+      channel: channelByVariantId.get(j.variant_id) ?? null,
+      scheduledAt: j.scheduled_at,
+      status: j.status,
+    })),
   };
 }
 

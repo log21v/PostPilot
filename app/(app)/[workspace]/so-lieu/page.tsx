@@ -129,15 +129,23 @@ async function ResultsBody({ params, searchParams }: PageProps<"/[workspace]/so-
   const [{ workspace }, search] = await Promise.all([params, searchParams]);
   let member;
   try {
-    member = await requireWorkspace(workspace);
+    member = await requireWorkspace(workspace, ["admin"]);
   } catch (err) {
     if (err instanceof ForbiddenError) {
       return (
         <div data-full-bleed-workspace className="w-full px-4 py-4 sm:px-6 lg:px-8">
           <Notice
             tone="action"
-            title="Không xem được số liệu"
-            description="Bạn không có quyền xem số liệu của thương hiệu này."
+            title="Bạn không có quyền xem trang này"
+            description="Chỉ quản trị viên mới xem được mục Kết quả. Liên hệ quản trị viên của thương hiệu nếu cần xem số liệu."
+            action={
+              <Link
+                href={`/${workspace}/duyet`}
+                className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Về Quản lý nội dung
+              </Link>
+            }
           />
         </div>
       );
