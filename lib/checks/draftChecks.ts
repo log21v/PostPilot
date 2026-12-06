@@ -10,7 +10,7 @@ import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
 import { checkSocialLayout } from "./layout";
 import { checkConversationalOpening } from "./opening";
-import { checkChannelHashtags, checkInstagramCaption } from "./platform";
+import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "./platform";
 import { checkChannelPolicies } from "./policyChecks";
 import { findTerms, isEmojiOnly } from "./text";
 import type { CheckFlag } from "./types";
@@ -96,6 +96,9 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     for (const f of checkInstagramCaption(captionWithTags)) {
       flags.push({ ...f, detected_by: "code" });
     }
+  }
+  if (draft.channel === "tiktok") {
+    flags.push(...checkTikTokCaption(captionWithTags));
   }
   if (draft.channel === "facebook" || draft.channel === "instagram") {
     flags.push(...checkChannelHashtags(draft.channel, captionWithTags, ctx.brand.hashtags));

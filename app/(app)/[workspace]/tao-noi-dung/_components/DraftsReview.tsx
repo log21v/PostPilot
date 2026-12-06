@@ -121,6 +121,11 @@ const InstagramPostPreview = dynamic(
   { ssr: false }
 );
 
+const TikTokPostPreview = dynamic(
+  () => import("@/components/preview/TikTokPostPreview").then((m) => m.TikTokPostPreview),
+  { ssr: false }
+);
+
 const SensitiveFixModal = dynamic(
   () => import("./SensitiveFixModal").then((m) => m.SensitiveFixModal),
   { ssr: false }
@@ -139,6 +144,7 @@ const DraftReport = dynamic(
 const CHANNEL_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
   instagram: "Instagram",
+  tiktok: "TikTok",
   email: "Email gửi riêng",
   message: "Tin nhắn gửi riêng",
 };
@@ -157,6 +163,11 @@ function getTabBrandClasses(channel: VariantDraft["channel"], isActive: boolean)
     return isActive
       ? "border-brand-instagram bg-brand-instagram text-white"
       : "border-input bg-surface text-foreground hover:border-brand-instagram/60 hover:bg-brand-instagram/5";
+  }
+  if (channel === "tiktok") {
+    return isActive
+      ? "border-foreground bg-foreground text-surface"
+      : "border-input bg-surface text-foreground hover:border-foreground/60 hover:bg-background";
   }
   if (channel === "email") {
     return isActive
@@ -1227,7 +1238,8 @@ function DraftCard({
       ? computeInlineDiff(fixQueue.baseRawText, fixQueue.latestRawText)
       : null;
 
-  const supportsPostPreview = draft.channel === "facebook" || draft.channel === "instagram";
+  const supportsPostPreview =
+    draft.channel === "facebook" || draft.channel === "instagram" || draft.channel === "tiktok";
   const showPostPreview = supportsPostPreview && viewMode === "preview" && !editing && !hasQueuePreview;
   const channelPreviewUrls = useMemo(
     () => previewUrlsForChannel(draft.channel, attachedImages),
@@ -1638,6 +1650,15 @@ function DraftCard({
                     imageUrls={channelPreviewUrls}
                     videoUrl={channelVideoPreview?.videoUrl ?? null}
                     videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
+                    device={previewDevice}
+                  />
+                ) : draft.channel === "tiktok" ? (
+                  <TikTokPostPreview
+                    accountName={resolveInstagramUsername(workspaceName)}
+                    caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                    videoUrl={channelVideoPreview?.videoUrl ?? null}
+                    videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
+                    privacyLevel="SELF_ONLY"
                     device={previewDevice}
                   />
                 ) : (

@@ -16,6 +16,8 @@ export interface ChannelListBoxProps {
   disabled?: boolean;
   /** Số ảnh đã thêm (sẵn sàng hoặc đang xử lý) — > 20 ảnh sẽ làm xám & gắn nhãn "tạm ẩn" cho Instagram. */
   imageCount?: number;
+  /** true khi bài đang đính kèm video — khi false, TikTok vẫn hiện nhưng bị xám và không chọn được. */
+  hasVideo?: boolean;
 }
 
 function ChevronIcon({ open }: { open: boolean }) {
@@ -43,6 +45,7 @@ export function ChannelListBox({
   onToggle,
   disabled = false,
   imageCount = 0,
+  hasVideo = false,
 }: ChannelListBoxProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -69,9 +72,12 @@ export function ChannelListBox({
     };
   }, [open]);
 
-  const optionStates = getChannelOptionStates(imageCount);
-  const summary = formatSelectedChannelsSummary(selection);
-  const selectedOptions = CHANNEL_OPTIONS.filter((opt) => selection[opt.key]);
+  const optionStates = getChannelOptionStates(imageCount, hasVideo);
+  const effectiveSelection: ChannelSelection = hasVideo ? selection : { ...selection, tiktok: false };
+  const summary = formatSelectedChannelsSummary(effectiveSelection);
+  const selectedOptions = CHANNEL_OPTIONS.filter(
+    (opt) => (opt.key !== "tiktok" || hasVideo) && effectiveSelection[opt.key],
+  );
   const noneSelected = selectedOptions.length === 0;
 
   return (

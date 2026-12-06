@@ -169,7 +169,8 @@ export function buildAiEditPrompt(input: AiEditDraftInput): string {
     })
     .filter(Boolean);
 
-  const isPublic = input.channel === "facebook" || input.channel === "instagram";
+  const isPublic =
+    input.channel === "facebook" || input.channel === "instagram" || input.channel === "tiktok";
   const blocks: string[] = [
     `Kênh: ${input.channel}. Chế độ bài: ${input.contentMode === "campaign" ? "Chiến dịch" : "Cập nhật chính thức"}.`,
     input.mode === "selection"

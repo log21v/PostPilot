@@ -22,7 +22,7 @@ export type CheckSeverity = "block" | "review" | "info";
 
 export type CheckCategory = "platform_spec" | "content" | "grounding" | "structure" | "voice" | "image";
 
-export type ChannelType = "facebook" | "instagram";
+export type ChannelType = "facebook" | "instagram" | "tiktok";
 
 export type VariantChannel = ChannelType | "email" | "message";
 
@@ -109,9 +109,12 @@ export interface ChannelConnection {
   channel: ChannelType;
   page_id: string | null;
   ig_id: string | null;
+  open_id?: string | null;
   account_name: string;
   token_encrypted: string;
   token_expires_at: string | null;
+  refresh_token_encrypted?: string | null;
+  refresh_token_expires_at?: string | null;
   status: string;
   created_at: string;
   updated_at: string;
@@ -271,6 +274,8 @@ export interface PublishRecord {
   schedule_job_id: string | null;
   channel: ChannelType;
   platform_post_id: string | null;
+  publish_id?: string | null;
+  privacy_level?: string | null;
   status: PublishRecordStatus;
   error: string | null;
   idempotency_key: string;

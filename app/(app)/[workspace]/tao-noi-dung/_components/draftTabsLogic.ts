@@ -6,6 +6,7 @@ import { summarizeDraftStatus, type DraftStatusSummary } from "./draftSummary";
 const CHANNEL_ORDER: readonly VariantDraft["channel"][] = [
   "facebook",
   "instagram",
+  "tiktok",
   "email",
   "message",
 ];
@@ -13,6 +14,7 @@ const CHANNEL_ORDER: readonly VariantDraft["channel"][] = [
 const TAB_LABELS: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
   instagram: "Instagram",
+  tiktok: "TikTok",
   email: "Email",
   message: "Tin nhắn",
 };

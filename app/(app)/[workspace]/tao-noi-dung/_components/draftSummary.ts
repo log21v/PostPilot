@@ -8,6 +8,7 @@ import type { PipelineStage } from "./pipelineState";
 const CHANNEL_PLAIN_NAME: Record<VariantDraft["channel"], string> = {
   facebook: "Facebook",
   instagram: "Instagram",
+  tiktok: "TikTok",
   email: "Email",
   message: "Tin nhắn",
 };

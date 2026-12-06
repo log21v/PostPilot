@@ -94,6 +94,59 @@ vi.mock("./instagram", () => ({
   publishInstagramReel: (...args: unknown[]) => mockPublishInstagramReel(...args),
 }));
 
+const mockPublishTikTokVideo = vi.fn();
+vi.mock("./tiktok", () => {
+  class TikTokInputError extends Error {
+    readonly channel = "tiktok";
+    constructor(message: string) {
+      super(message);
+      this.name = "TikTokInputError";
+    }
+  }
+  class TikTokRejectionError extends Error {
+    readonly channel = "tiktok";
+    constructor(
+      readonly status: number,
+      message: string,
+      readonly apiErrorCode?: string,
+    ) {
+      super(message);
+      this.name = "TikTokRejectionError";
+    }
+  }
+  class TikTokUnknownError extends Error {
+    readonly channel = "tiktok";
+    constructor(message: string) {
+      super(message);
+      this.name = "TikTokUnknownError";
+    }
+  }
+  return {
+    TikTokInputError,
+    TikTokRejectionError,
+    TikTokUnknownError,
+    publishTikTokVideo: (...args: unknown[]) => mockPublishTikTokVideo(...args),
+  };
+});
+
+const mockEnsureValidTikTokAccessToken = vi.fn();
+vi.mock("./tiktokOAuth", () => {
+  class TikTokOAuthError extends Error {
+    constructor(
+      message: string,
+      readonly code: string = "expired",
+      readonly apiErrorCode?: string,
+    ) {
+      super(message);
+      this.name = "TikTokOAuthError";
+    }
+  }
+  return {
+    TikTokOAuthError,
+    ensureValidTikTokAccessToken: (...args: unknown[]) => mockEnsureValidTikTokAccessToken(...args),
+  };
+});
+
 const db = {
   from: (table: string) => createQuery(table),
   rpc: (name: string, args: Row) => {
@@ -111,7 +164,7 @@ import { PublishImageError } from "./image";
 import { PublishGateError, publishApprovedItem } from "./publish";
 
 type Row = Record<string, unknown>;
-type Channel = "facebook" | "instagram";
+type Channel = "facebook" | "instagram" | "tiktok";
 
 interface DbResult {
   data: unknown;
@@ -785,5 +838,62 @@ describe("publishApprovedItem — rẽ nhánh video (Facebook video & Instagram 
     expect(result.channels[0].message).toMatch(/Không thể trộn ảnh và video/);
     expect(mockPublishFacebookVideo).not.toHaveBeenCalled();
     expect(mockPublishFacebookMultiPhoto).not.toHaveBeenCalled();
+  });
+
+  it("reviewer thứ hai trong cùng thương hiệu dùng được kết nối TikTok của thương hiệu để đăng", async () => {
+    const SECOND_REVIEWER = "u-reviewer-tuan";
+    const tt = makeVariant("tiktok", { assetIds: ["vid-tt-1"] });
+    setupApproved([tt]);
+    scenario.connections.tiktok = {
+      id: "conn-tt-workspace",
+      open_id: "open-long-1",
+      token_encrypted: "enc-tiktok-ws",
+      token_expires_at: "2099-01-01T00:00:00.000Z",
+      refresh_token_encrypted: "enc-refresh-ws",
+      refresh_token_expires_at: "2099-01-01T00:00:00.000Z",
+      status: "active",
+    };
+    scenario.assets["vid-tt-1"] = {
+      id: "vid-tt-1",
+      storage_path: `${WORKSPACE}/vid-tt-1.mp4`,
+      kind: "video",
+      mime_type: "video/mp4",
+      duration_seconds: 20,
+      size_bytes: 4 * 1024 * 1024,
+    };
+    mockSignedMediaForPublish.mockResolvedValue("https://signed.example.test/vid-tt-1.mp4");
+    mockEnsureValidTikTokAccessToken.mockResolvedValue({ accessToken: "act-ws", refreshed: false });
+    mockPublishTikTokVideo.mockResolvedValue({
+      outcome: "complete",
+      publishId: "pub_ws_1",
+      platformPostId: "pub_ws_1",
+      privacyLevel: "SELF_ONLY",
+      sandboxOnly: true,
+      hasPublicLink: false,
+    });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, SECOND_REVIEWER, {
+      tiktokPrivacyLevel: "SELF_ONLY",
+    });
+
+    expect(mockRequireMembership).toHaveBeenCalledWith(SECOND_REVIEWER, WORKSPACE, [
+      "reviewer",
+      "admin",
+    ]);
+    expect(mockEnsureValidTikTokAccessToken).toHaveBeenCalledWith(
+      db,
+      WORKSPACE,
+      expect.objectContaining({ id: "conn-tt-workspace", open_id: "open-long-1" }),
+    );
+    expect(result.status).toBe("success");
+    expect(result.channels).toEqual([
+      expect.objectContaining({
+        channel: "tiktok",
+        status: "success",
+        postId: "pub_ws_1",
+        publishId: "pub_ws_1",
+        privacyLevel: "SELF_ONLY",
+      }),
+    ]);
   });
 });

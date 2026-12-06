@@ -385,7 +385,7 @@ const WriteInputSchema = z.object({
   mode: z.enum(["update", "campaign"]).optional(),
   facts: FactListSchema,
   segments: SegmentRowsSchema,
-  channels: z.array(z.enum(["facebook", "instagram", "email"])).max(3),
+  channels: z.array(z.enum(["facebook", "instagram", "tiktok", "email"])).max(4),
   source: SourceInfoSchema,
   sourceText: z.string().max(MAX_SOURCE_CHARS),
   expertNote: z.string().max(2000).optional(),
@@ -589,7 +589,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
   const publicChannels = channels.filter(
-    (c): c is "facebook" | "instagram" => c === "facebook" || c === "instagram",
+    (c): c is "facebook" | "instagram" | "tiktok" =>
+      c === "facebook" || c === "instagram" || c === "tiktok",
   );
   const includeEmail = channels.includes("email");
   const rawMatrix = buildVariantMatrix(segments, publicChannels);

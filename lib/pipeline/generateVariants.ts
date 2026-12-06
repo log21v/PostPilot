@@ -200,6 +200,8 @@ export const CHANNEL_RULES: Record<Channel, string> = {
     'Bài đăng Facebook hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, chung cho mọi người đọc. ĐỊNH DẠNG BÀI MẠNG XÃ HỘI, không viết thành một khối văn nghị luận: (1) dòng 1 là tiêu đề/câu móc (hook) ngắn, tối đa 90 ký tự, đi thẳng vào nội dung; KHÔNG chào hỏi kiểu chat; (2) thân bài chia đoạn ngắn 1–3 câu, các đoạn cách nhau 1 dòng trống; khi liệt kê thì mỗi ý một dòng, đầu dòng bằng dấu •; (3) lời kêu gọi hành động là 1 dòng riêng (điền cùng câu vào `cta`); (4) dòng "Nguồn: …, dd/mm/yyyy." (nếu có) là dòng RIÊNG cuối cùng của `text`, không chèn vào giữa đoạn; (5) hashtag chỉ đặt trong `hashtags` (hiển thị ở dòng cuối riêng), không viết trong `text`: 3–7 hashtag đúng chủ đề bài (không thêm cho đủ số, không chèn hashtag không liên quan). KHÔNG dùng emoji (Long 06/12/2026).',
   instagram:
     'Caption Instagram hoàn chỉnh của thương hiệu gửi trực tiếp cho độc giả, ngắn hơn bài Facebook (thân bài 2–3 đoạn ngắn), tối đa 2.200 ký tự. ĐỊNH DẠNG BÀI MẠNG XÃ HỘI, không viết thành một khối văn nghị luận: (1) dòng 1 là tiêu đề/câu móc (hook) ngắn, tối đa 90 ký tự, đi thẳng vào nội dung; KHÔNG chào hỏi kiểu chat; (2) thân bài chia đoạn ngắn 1–3 câu, các đoạn cách nhau 1 dòng trống; khi liệt kê thì mỗi ý một dòng, đầu dòng bằng dấu •; (3) lời kêu gọi hành động là 1 dòng riêng (điền cùng câu vào `cta`); (4) dòng "Nguồn: …, dd/mm/yyyy." (nếu có) là dòng RIÊNG cuối cùng của `text`, không chèn vào giữa đoạn; (5) hashtag đặt trong `hashtags` (hiển thị ở dòng cuối riêng), không viết trong `text`: luôn đúng 5 hashtag đúng chủ đề bài. KHÔNG dùng emoji (Long 06/12/2026).',
+  tiktok:
+    'Chú thích video TikTok ngắn gọn, thu hút, tối đa 2.200 ký tự: (1) dòng 1 là câu móc (hook) ngắn gợi tò mò cho video, đi thẳng vào nội dung, KHÔNG chào hỏi kiểu chat; (2) thân bài ngắn gọn 1–2 đoạn ngắn; (3) lời kêu gọi hành động ngắn gọn là 1 dòng riêng (điền cùng câu vào `cta`); (4) hashtag đặt trong `hashtags`, 3–5 hashtag sát chủ đề video (không viết trong `text`). KHÔNG dùng emoji (Long 06/12/2026).',
   email: 'Email gửi riêng cho một tệp: có `subject`; mở đầu "Chào [Tên khách],"; không dùng hashtag (`hashtags: []`).',
   message: 'Tin nhắn gửi riêng cho một tệp: ngắn (dưới 500 ký tự); mở đầu "Chào [Tên khách],"; không dùng hashtag (`hashtags: []`).',
 };
@@ -416,7 +418,10 @@ export function verifyVariants(
   for (const v of raw) {
     const slot: VariantSlot = {
       channel: v.channel,
-      segment_id: v.channel === "facebook" || v.channel === "instagram" ? null : v.segment_id.trim().toUpperCase() || null,
+      segment_id:
+        v.channel === "facebook" || v.channel === "instagram" || v.channel === "tiktok"
+          ? null
+          : v.segment_id.trim().toUpperCase() || null,
     };
     const ref = slotRef(slot);
     if (!slotKeys.has(ref)) {
