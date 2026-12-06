@@ -1149,7 +1149,7 @@ feat/mt-p3a-analyze-image
 
 ## Giấy 2.20 — T1–T4 luật kiểm mới — 07/12/2026 khoảng 01:30 (giờ VN)
 
-**Nhánh:** `feat/t1-t4-luat-kiem` (từ `main` 96cd445) · **PR:** xem bên dưới · **Trạng thái:** xong T1–T4, T5 chờ PR prompt của Long · **Không gọi Gemini** (0 lượt, $0).
+**Nhánh:** `feat/t1-t4-luat-kiem` (từ `main` 96cd445) · **PR:** #83 · **Trạng thái:** xong T1–T4, T5 chờ PR prompt của Long · Code luật không gọi Gemini; lần thử localhost gọi 6 lượt (xem dưới).
 
 | Việc | Mã cờ | Mức | File mới | Ghi chú |
 |---|---|---|---|---|
@@ -1163,3 +1163,11 @@ feat/mt-p3a-analyze-image
 **Kiểm:** `npm run check` xanh (**1169 test**, thêm 4 file test: `linkCaption.test.ts`, `engagementBait.test.ts`, `shoutingStyle.test.ts`, `crossPlatformVideo.test.ts`); `npm run build` xanh.
 
 **Câu hỏi cho Long:** T2 giữ mã `POL_ENGAGEMENT_BAIT` cũ thay vì tạo mã mới — đúng ý Long không? T4 chỉ cảnh báo theo "cùng mã video", chưa biết video có logo thật hay không (đọc khung hình cần AI, giấy không giao).
+
+**Thử localhost (tài khoản Vy, Nắng Sân Trường Studio, 07/12 khoảng 02:10):**
+- T1: gõ thử "Website: nangsantruong.vn" vào ô Chân bài (không lưu) → dòng cảnh báo hiện ngay dưới ô; chân bài thật (địa chỉ + hotline) không bị cảnh báo.
+- Viết 1 bài thật (ưu đãi kỷ yếu, FB + IG): bài FB "Đạt", không có cờ mới nào bắt nhầm.
+- T3: sửa tay chèn "ƯU ĐÃI CỰC SỐC CHỈ TRONG THÁNG NÀY!!!" → FB chuyển "Cần xem 2 chỗ", có 2 cờ "Câu viết HOA toàn bộ", "Nhiều dấu chấm than liên tiếp" (gộp cùng thẻ với cờ Gemini "Thông tin không có trong nguồn" cho câu đó).
+- T2: thay câu trên bằng "Tag 3 người bạn cùng lớp vào bài để nhận quà nhé." → cờ "Lời kêu gọi câu tương tác"; Gemini bước 4 cũng xác nhận; 2 cờ T3 tự đóng.
+- T4 chưa thử trên màn hình (NST chưa kết nối TikTok và cần tải video); đã có test.
+- Gemini: 6 lượt (bước 1, 2, 3 Flash; bước 4 Hydrogen × 3 do kiểm lại sau mỗi lần sửa), khoảng **0,058 USD**. Bản nháp thử còn trong DB ở trạng thái nháp, chưa gửi duyệt.
