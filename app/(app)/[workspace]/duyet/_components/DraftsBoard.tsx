@@ -132,6 +132,14 @@ export function DraftsBoard({
   const [cancelTarget, setCancelTarget] = useState<{ id: string; title: string } | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [bulkConfirm, setBulkConfirm] = useState<{
+    action: "cancel" | "delete";
+    ids: string[];
+  } | null>(null);
+  const [bulkCancelReason, setBulkCancelReason] = useState("");
+  const [bulkFailures, setBulkFailures] = useState<
+    Array<{ id: string; title: string; reason: string }>
+  >([]);
   const [editWarnTarget, setEditWarnTarget] = useState<{
     id: string;
     title: string;
@@ -183,7 +191,13 @@ export function DraftsBoard({
           | (Review & { message?: string })
           | null;
         if (!res.ok || !data || !data.id) {
-          setDrawerError(data?.message ?? "Không tải được chi tiết bài viết.");
+          const fallbackReason =
+            res.status === 401 || res.status === 403
+              ? "Bạn không có quyền xem bài viết này."
+              : res.status === 404
+                ? "Không tìm thấy bài viết."
+                : "Hệ thống gặp lỗi khi tải dữ liệu bài viết.";
+          setDrawerError(data?.message ?? fallbackReason);
           setDrawerReview(null);
           return;
         }
@@ -226,6 +240,7 @@ export function DraftsBoard({
     setStatusFilter("all");
     setPage(1);
     setSelectedIds(new Set());
+    setBulkFailures([]);
   }
 
   function toggleRowSelect(id: string) {
@@ -363,12 +378,95 @@ export function DraftsBoard({
     }
   }
 
+  async function confirmBulkAction() {
+    if (!bulkConfirm || actionBusy) return;
+    setActionBusy(true);
+    setToastMessage(null);
+    setBulkFailures([]);
+    const { action, ids } = bulkConfirm;
+    try {
+      const res = await fetch(`/${encodeURIComponent(workspace)}/duyet/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          action,
+          itemIds: ids,
+          ...(action === "cancel" && bulkCancelReason.trim()
+            ? { reason: bulkCancelReason.trim() }
+            : {}),
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+        total?: number;
+        succeeded?: number;
+        failed?: number;
+        results?: Array<{ id: string; ok: boolean; message?: string; warning?: string }>;
+      } | null;
+
+      if (!res.ok || !data || !Array.isArray(data.results)) {
+        setToastMessage(
+          data?.message ??
+            (action === "delete"
+              ? "Chưa xóa được các bài đã chọn."
+              : "Chưa hủy được các bài đã chọn."),
+        );
+        return;
+      }
+
+      const titleById = new Map(items.map((item) => [item.id, item.title]));
+      const succeededIds = new Set(data.results.filter((r) => r.ok).map((r) => r.id));
+      const failedItems = data.results
+        .filter((r) => !r.ok)
+        .map((r) => ({
+          id: r.id,
+          title: titleById.get(r.id) ?? "Bài viết",
+          reason: r.message ?? "Không thể thực hiện thao tác.",
+        }));
+
+      const total = data.total ?? ids.length;
+      const succeeded = data.succeeded ?? succeededIds.size;
+      const verb = action === "delete" ? "Đã xóa" : "Đã hủy";
+
+      setBulkConfirm(null);
+      setBulkCancelReason("");
+      setBulkFailures(failedItems);
+      setSelectedIds(new Set(failedItems.map((f) => f.id)));
+      setToastMessage(`${verb} ${succeeded}/${total} bài.`);
+
+      if (drawerItemId && succeededIds.has(drawerItemId)) {
+        closeDrawer();
+      }
+      if (succeeded > 0) {
+        router.refresh();
+      }
+    } catch {
+      setToastMessage("Không kết nối được để thực hiện thao tác hàng loạt.");
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
+  const tabItemIds = useMemo(
+    () => new Set(items.filter((item) => item.tab === activeTab).map((item) => item.id)),
+    [items, activeTab],
+  );
+  const selectedItems = useMemo(
+    () => items.filter((item) => item.tab === activeTab && selectedIds.has(item.id)),
+    [items, activeTab, selectedIds],
+  );
+  const selectedCount = selectedItems.length;
+  const bulkExceedsLimit = selectedCount > 50;
+  const canBulkCancel = activeTab !== "cancelled" && selectedItems.some((item) => item.canCancel);
+  const canBulkDelete = activeTab === "cancelled" && selectedItems.some((item) => item.canDelete);
+
   const allOnPageSelected =
     paginated.items.length > 0 && paginated.items.every((item) => selectedIds.has(item.id));
   const statusOptions = STATUS_OPTIONS_BY_TAB[activeTab];
 
   return (
-    <section className="flex flex-col gap-3">
+    <section className="flex flex-col gap-3 px-4 py-2 sm:px-6 lg:px-8">
       {/* Tiêu đề màn hình + nút Tạo bài mới */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
@@ -507,6 +605,94 @@ export function DraftsBoard({
           >
             ✕
           </button>
+        </div>
+      )}
+
+      {bulkFailures.length > 0 && (
+        <div
+          role="alert"
+          className="flex flex-col gap-1.5 rounded-card border border-state-action-border bg-state-action-bg p-3 text-caption text-foreground"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-state-action">
+              Có {bulkFailures.length} bài chưa thực hiện được (được giữ lại trong danh sách chọn):
+            </span>
+            <button
+              type="button"
+              onClick={() => setBulkFailures([])}
+              aria-label="Đóng thông báo lỗi"
+              className="cursor-pointer text-muted-foreground hover:text-foreground"
+            >
+              ✕
+            </button>
+          </div>
+          <ul className="list-disc space-y-1 pl-5">
+            {bulkFailures.map((fail) => (
+              <li key={fail.id}>
+                <span className="font-semibold">{fail.title}:</span> {fail.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Thanh thao tác hàng loạt khi có bài được chọn */}
+      {selectedCount > 0 && (
+        <div
+          role="region"
+          aria-label="Thao tác hàng loạt"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-primary/40 bg-primary-soft px-3.5 py-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-body font-semibold text-brand-dark">
+              Đã chọn {selectedCount} bài
+            </span>
+            {bulkExceedsLimit && (
+              <span className="text-caption font-medium text-state-action">
+                (Chỉ thao tác tối đa 50 bài mỗi lần)
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {activeTab !== "cancelled" && (
+              <button
+                type="button"
+                disabled={!canBulkCancel || bulkExceedsLimit || actionBusy}
+                onClick={() => {
+                  const ids = selectedItems.filter((i) => tabItemIds.has(i.id)).map((i) => i.id);
+                  setBulkCancelReason("");
+                  setBulkConfirm({ action: "cancel", ids });
+                }}
+                className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-state-action-bg px-3.5 text-caption font-semibold text-state-action transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Hủy bài
+              </button>
+            )}
+            {activeTab === "cancelled" && (
+              <button
+                type="button"
+                disabled={!canBulkDelete || bulkExceedsLimit || actionBusy}
+                onClick={() => {
+                  const ids = selectedItems.filter((i) => tabItemIds.has(i.id)).map((i) => i.id);
+                  setBulkConfirm({ action: "delete", ids });
+                }}
+                className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-3.5 text-caption font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Xóa vĩnh viễn
+              </button>
+            )}
+            <Button
+              variant="secondary"
+              type="button"
+              disabled={actionBusy}
+              onClick={() => {
+                setSelectedIds(new Set());
+                setBulkFailures([]);
+              }}
+            >
+              Bỏ chọn
+            </Button>
+          </div>
         </div>
       )}
 
@@ -798,6 +984,7 @@ export function DraftsBoard({
         review={drawerReview}
         canApprove={canApprove}
         onClose={closeDrawer}
+        onRetry={drawerItemId ? () => void fetchDetail(drawerItemId) : undefined}
         onChanged={(itemId) => {
           void fetchDetail(itemId);
           router.refresh();
@@ -895,6 +1082,101 @@ export function DraftsBoard({
                 className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-4 text-body font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50"
               >
                 {actionBusy ? "Đang xóa…" : "Xóa vĩnh viễn"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hộp thoại xác nhận thao tác hàng loạt */}
+      {bulkConfirm && (
+        <div
+          role={bulkConfirm.action === "delete" ? "alertdialog" : "dialog"}
+          aria-modal="true"
+          aria-label={
+            bulkConfirm.action === "delete"
+              ? "Xác nhận xóa vĩnh viễn hàng loạt"
+              : "Xác nhận hủy bài hàng loạt"
+          }
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        >
+          <div
+            className={[
+              "w-full max-w-md rounded-card border bg-surface p-5 shadow-xl",
+              bulkConfirm.action === "delete" ? "border-state-action-border" : "border-border",
+            ].join(" ")}
+          >
+            <h2
+              className={[
+                "text-section font-semibold",
+                bulkConfirm.action === "delete" ? "text-state-action" : "text-foreground",
+              ].join(" ")}
+            >
+              {bulkConfirm.action === "delete"
+                ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài viết?`
+                : `Hủy ${bulkConfirm.ids.length} bài viết?`}
+            </h2>
+
+            {bulkConfirm.action === "delete" ? (
+              <>
+                <p className="mt-2 text-body text-foreground">
+                  Bạn sắp xóa vĩnh viễn {bulkConfirm.ids.length} bài viết đã chọn cùng lịch sử duyệt
+                  và tệp media chỉ dùng riêng cho các bài này.
+                </p>
+                <p className="mt-1.5 text-caption font-semibold text-state-action">
+                  Thao tác này không thể hoàn tác.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-1.5 text-body text-muted-foreground">
+                  {bulkConfirm.ids.length} bài viết đã chọn sẽ chuyển sang mục Đã hủy và tự động xóa
+                  vĩnh viễn sau 20 ngày.
+                </p>
+                <label
+                  htmlFor="bulk-cancel-reason-input"
+                  className="mt-3 block text-caption font-semibold text-foreground"
+                >
+                  Lý do hủy (tùy chọn)
+                </label>
+                <textarea
+                  id="bulk-cancel-reason-input"
+                  rows={2}
+                  maxLength={300}
+                  value={bulkCancelReason}
+                  onChange={(event) => setBulkCancelReason(event.target.value)}
+                  placeholder="Ví dụ: Đổi kế hoạch chiến dịch, nội dung không còn phù hợp…"
+                  className="mt-1 w-full rounded-control border border-input bg-background p-2.5 text-body text-foreground focus:border-primary focus:outline-none"
+                />
+              </>
+            )}
+
+            <div className="mt-4 flex justify-end gap-2">
+              <Button
+                variant="secondary"
+                type="button"
+                disabled={actionBusy}
+                onClick={() => setBulkConfirm(null)}
+              >
+                {bulkConfirm.action === "delete" ? "Giữ lại" : "Đóng"}
+              </Button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => void confirmBulkAction()}
+                className={
+                  bulkConfirm.action === "delete"
+                    ? "inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-4 text-body font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50"
+                    : "inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-state-action-bg px-4 text-body font-semibold text-state-action transition-colors hover:opacity-90 disabled:opacity-50"
+                }
+              >
+                {actionBusy
+                  ? bulkConfirm.action === "delete"
+                    ? "Đang xóa…"
+                    : "Đang hủy…"
+                  : bulkConfirm.action === "delete"
+                    ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài`
+                    : `Xác nhận hủy ${bulkConfirm.ids.length} bài`}
               </button>
             </div>
           </div>
