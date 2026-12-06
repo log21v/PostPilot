@@ -16,6 +16,109 @@ export const MISSING_SOCIAL_IMAGE_ERROR =
 export type ImageProcessStep = "check" | "resize" | "crop";
 export type InstagramCropAction = "keep" | "crop_4x5" | "crop_191";
 
+export type ImageStageId = "img_upload" | "img_check" | "img_ai" | "img_resize" | "img_crop";
+export type ImageStageStatus = "pending" | "running" | "done" | "error";
+
+export interface ImagePipelineStage {
+  id: ImageStageId;
+  order: number;
+  label: string;
+  description: string;
+  status: ImageStageStatus;
+  summary: string;
+}
+
+export const IMAGE_STAGE_DEFS: readonly {
+  id: ImageStageId;
+  order: number;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "img_upload",
+    order: 1,
+    label: "Lưu ảnh vào kho riêng",
+    description: "Tải ảnh gốc lên kho riêng tư của thương hiệu và xác nhận định dạng.",
+  },
+  {
+    id: "img_check",
+    order: 2,
+    label: "Kiểm ảnh",
+    description: "Kiểm tra ảnh gốc đọc được, kích thước và dung lượng đạt quy cách.",
+  },
+  {
+    id: "img_ai",
+    order: 3,
+    label: "AI đọc ảnh",
+    description: "Nhận diện phần quan trọng trong ảnh và kiểm tra các lưu ý trước khi đăng.",
+  },
+  {
+    id: "img_resize",
+    order: 4,
+    label: "Giảm dung lượng",
+    description: "Tối ưu dung lượng và chất lượng ảnh để hiển thị rõ khi đăng.",
+  },
+  {
+    id: "img_crop",
+    order: 5,
+    label: "Tạo bản theo kênh",
+    description: "Tạo bản riêng cho Facebook (giữ tỷ lệ gốc) và Instagram (cắt khi ngoài 4:5 đến 1.91:1).",
+  },
+];
+
+export function createInitialImageStages(): ImagePipelineStage[] {
+  return IMAGE_STAGE_DEFS.map((def) => ({
+    ...def,
+    status: "pending",
+    summary: "",
+  }));
+}
+
+export function updateImageStage(
+  stages: readonly ImagePipelineStage[],
+  id: ImageStageId,
+  patch: Partial<Pick<ImagePipelineStage, "status" | "summary">>,
+): ImagePipelineStage[] {
+  return stages.map((stage) => (stage.id === id ? { ...stage, ...patch } : stage));
+}
+
+export function applyProcessStepToImageStages(
+  stages: readonly ImagePipelineStage[],
+  step: ImageProcessStep,
+): ImagePipelineStage[] {
+  if (step === "check") {
+    return stages.map((s) => {
+      if (s.id === "img_upload" || s.id === "img_check") return { ...s, status: "done" };
+      if (s.id === "img_ai") return { ...s, status: "running" };
+      return s;
+    });
+  }
+  if (step === "resize") {
+    return stages.map((s) => {
+      if (s.id === "img_upload" || s.id === "img_check" || s.id === "img_ai" || s.id === "img_resize") {
+        return { ...s, status: "done" };
+      }
+      if (s.id === "img_crop") return { ...s, status: "running" };
+      return s;
+    });
+  }
+  // step === "crop"
+  return stages.map((s) => ({ ...s, status: "done" }));
+}
+
+export function failRunningImageStages(
+  stages: readonly ImagePipelineStage[],
+  message: string,
+): ImagePipelineStage[] {
+  const hasRunning = stages.some((s) => s.status === "running");
+  if (!hasRunning) {
+    return updateImageStage(stages, "img_upload", { status: "error", summary: message });
+  }
+  return stages.map((s) =>
+    s.status === "running" ? { ...s, status: "error", summary: message } : s,
+  );
+}
+
 export interface ProcessImageResult {
   assetId: string;
   fbAssetId?: string;

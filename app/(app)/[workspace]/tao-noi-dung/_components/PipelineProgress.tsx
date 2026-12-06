@@ -3,6 +3,8 @@
 // Khi đang chạy mặc định mở danh sách các bước kèm icon "i" chú giải; khi xong thu gọn thành 1 dòng.
 // Dòng thời gian gọi Gemini (T20) đặt gọn trong phần mở rộng.
 import { useId, useState } from "react";
+import type { ImagePipelineStage } from "./attachImageLogic";
+import { ImageProcessingIcon } from "./ImageProcessingIcon";
 import {
   getActivePipelineProgress,
   getVisiblePipelineStages,
@@ -21,6 +23,10 @@ export interface PipelineProgressProps {
   draftReviewState: "idle" | "ready";
   /** T20: Chuỗi thời gian gọi Gemini đã định dạng, hiển thị nhỏ trong phần mở rộng. */
   timingsText?: string;
+  /** Các bước xử lý ảnh chạy song song/độc lập với bước viết bài. */
+  imageStages?: readonly ImagePipelineStage[];
+  /** Đã bắt đầu luồng viết bài chưa (cho phép hiện thanh tiến độ kể cả khi mới xử lý ảnh). */
+  hasPostStarted?: boolean;
 }
 
 function InfoCircleIcon({ className }: { className?: string }) {
@@ -201,20 +207,80 @@ function StageStatusGlyph({ status }: { status: PipelineStage["status"] }) {
   );
 }
 
+function ImageStageStatusGlyph({ status }: { status: ImagePipelineStage["status"] }) {
+  if (status === "done") {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
+      >
+        <CheckIcon className="h-3 w-3" />
+      </span>
+    );
+  }
+  if (status === "error") {
+    return (
+      <span
+        aria-hidden="true"
+        className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-state-action-bg text-state-action"
+      >
+        <AlertIcon className="h-3 w-3" />
+      </span>
+    );
+  }
+  if (status === "running") {
+    return <ImageProcessingIcon size="xs" animate />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex h-4 w-4 shrink-0 items-center justify-center text-muted-foreground"
+    >
+      <ImageProcessingIcon size="xs" className="opacity-45" />
+    </span>
+  );
+}
+
 export function PipelineProgress({
   stages,
   quickCheckState,
   pausePoint = "none",
   quickCheckNote,
   draftReviewState,
+  imageStages,
+  hasPostStarted = true,
 }: PipelineProgressProps) {
   const [toggleOverride, setToggleOverride] = useState<{ forDone: boolean; open: boolean } | null>(
     null,
   );
 
+  const visibleImageStages = (imageStages ?? []).filter((s) => s.status !== "pending");
+  const hasImageProgress = visibleImageStages.length > 0;
+  const runningImageStage = visibleImageStages.find((s) => s.status === "running") ?? null;
+  const errorImageStage = visibleImageStages.find((s) => s.status === "error") ?? null;
+  const imageDoneCount = (imageStages ?? []).filter((s) => s.status === "done").length;
+  const imageTotalCount = imageStages?.length ?? 0;
+  const isImageAllDone = hasImageProgress && imageTotalCount > 0 && imageDoneCount === imageTotalCount;
+
   const progress = getActivePipelineProgress(stages, quickCheckState, draftReviewState, pausePoint);
-  const visibleStages = getVisiblePipelineStages(stages);
-  const isDone = progress.status === "done";
+  const visibleStages = hasPostStarted ? getVisiblePipelineStages(stages) : [];
+
+  const combinedStatus: "running" | "done" | "paused" | "error" = !hasPostStarted
+    ? errorImageStage
+      ? "error"
+      : runningImageStage
+        ? "running"
+        : isImageAllDone
+          ? "done"
+          : "running"
+    : progress.status === "error" || (progress.status === "done" && Boolean(errorImageStage))
+      ? "error"
+      : progress.status === "running" || Boolean(runningImageStage)
+        ? "running"
+        : progress.status;
+
+  const isDone =
+    combinedStatus === "done" && (!hasImageProgress || isImageAllDone);
   const isExpanded =
     toggleOverride && toggleOverride.forDone === isDone ? toggleOverride.open : !isDone;
   const hasExplicitPausedStage = visibleStages.some((s) => s.status === "paused");
@@ -225,29 +291,52 @@ export function PipelineProgress({
       ? "PostPilot tạm dừng để bạn kiểm tra nhóm khách áp dụng ở khung bên phải trước khi viết bài."
       : "PostPilot tạm dừng để bạn chọn chủ đề và ý chính ở khung bên phải trước khi viết tiếp.";
 
-  const headline =
-    progress.status === "running"
-      ? progress.stageLabel
-      : progress.status === "done"
-        ? `Xong ${progress.total} bước`
-        : progress.status === "paused"
+  const totalSteps = (hasPostStarted ? progress.total : 0) + (hasImageProgress ? imageTotalCount : 0);
+  const currentStepNumber =
+    (hasPostStarted ? progress.stepNumber : 0) + (hasImageProgress ? imageDoneCount : 0);
+
+  const headline = !hasPostStarted
+    ? errorImageStage
+      ? `Lỗi ảnh: ${errorImageStage.label}`
+      : runningImageStage
+        ? `${runningImageStage.label}…`
+        : isImageAllDone
+          ? "Đã xử lý ảnh xong"
+          : "Đang xử lý ảnh…"
+    : combinedStatus === "running"
+      ? progress.status === "running"
+        ? progress.stageLabel
+        : runningImageStage
+          ? `${runningImageStage.label}…`
+          : progress.stageLabel
+      : combinedStatus === "done"
+        ? `Xong ${totalSteps} bước`
+        : combinedStatus === "paused"
           ? "Chờ bạn quyết định"
-          : progress.title;
+          : progress.status === "error"
+            ? progress.title
+            : `Lỗi ảnh: ${errorImageStage?.label ?? "Chưa xử lý được ảnh"}`;
+
+  const showImageIconInHeader =
+    combinedStatus === "running" && (!hasPostStarted || (progress.status !== "running" && Boolean(runningImageStage)));
 
   return (
     <section
-      aria-label="Tiến độ viết bài"
+      aria-label="Tiến độ viết bài và xử lý ảnh"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface px-3 py-2 shadow-[0_-2px_8px_rgba(15,23,42,0.08)] sm:px-4 lg:sticky lg:inset-x-auto lg:z-20 lg:shadow-none"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          {progress.status === "running" && (
-            <span
-              aria-hidden="true"
-              className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary-soft border-t-primary"
-            />
-          )}
-          {progress.status === "done" && (
+          {combinedStatus === "running" &&
+            (showImageIconInHeader ? (
+              <ImageProcessingIcon size="xs" animate className="h-5 w-5" />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-primary-soft border-t-primary"
+              />
+            ))}
+          {combinedStatus === "done" && (
             <span
               aria-hidden="true"
               className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-ok-bg text-state-ok"
@@ -255,7 +344,7 @@ export function PipelineProgress({
               <CheckIcon className="h-3.5 w-3.5" />
             </span>
           )}
-          {progress.status === "error" && (
+          {combinedStatus === "error" && (
             <span
               aria-hidden="true"
               className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-action-bg text-state-action"
@@ -263,7 +352,7 @@ export function PipelineProgress({
               <AlertIcon className="h-3.5 w-3.5" />
             </span>
           )}
-          {progress.status === "paused" && (
+          {combinedStatus === "paused" && (
             <span
               aria-hidden="true"
               className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-state-waiting-bg text-state-waiting"
@@ -276,11 +365,11 @@ export function PipelineProgress({
             role="status"
             className={[
               "truncate text-caption font-semibold",
-              progress.status === "done"
+              combinedStatus === "done"
                 ? "text-state-ok"
-                : progress.status === "error"
+                : combinedStatus === "error"
                   ? "text-state-action"
-                  : progress.status === "paused"
+                  : combinedStatus === "paused"
                     ? "text-state-waiting"
                     : "text-foreground",
             ].join(" ")}
@@ -291,7 +380,7 @@ export function PipelineProgress({
 
         <div className="flex shrink-0 items-center gap-1.5">
           <span className="text-caption font-semibold tabular-nums text-muted-foreground">
-            {progress.stepNumber}/{progress.total}
+            {Math.min(currentStepNumber, totalSteps)}/{totalSteps}
           </span>
 
           <button
@@ -308,43 +397,81 @@ export function PipelineProgress({
 
       {isExpanded && (
         <div className="mt-2 max-h-[40vh] overflow-y-auto border-t border-border pt-1.5 lg:max-h-none lg:overflow-visible">
-          <ol className="flex flex-col gap-0.5">
-            {visibleStages.map((stage) => {
-              const textClass =
-                stage.status === "error"
-                  ? "font-semibold text-state-action"
-                  : stage.status === "paused"
-                    ? "font-semibold text-state-waiting"
-                    : stage.status === "running"
-                      ? "font-semibold text-foreground"
-                      : "text-muted-foreground";
-              return (
-                <li key={stage.id} className="flex items-center gap-1.5 py-0.5 text-caption">
-                  <StageStatusGlyph status={stage.status} />
-                  <span className={["min-w-0 truncate", textClass].join(" ")}>{stage.label}</span>
+          {hasPostStarted && (
+            <ol className="flex flex-col gap-0.5">
+              {visibleStages.map((stage) => {
+                const textClass =
+                  stage.status === "error"
+                    ? "font-semibold text-state-action"
+                    : stage.status === "paused"
+                      ? "font-semibold text-state-waiting"
+                      : stage.status === "running"
+                        ? "font-semibold text-foreground"
+                        : "text-muted-foreground";
+                return (
+                  <li key={stage.id} className="flex items-center gap-1.5 py-0.5 text-caption">
+                    <StageStatusGlyph status={stage.status} />
+                    <span className={["min-w-0 truncate", textClass].join(" ")}>{stage.label}</span>
+                    <StageInfoButton
+                      label={stage.label}
+                      description={
+                        stage.status === "error" && stage.summary ? stage.summary : stage.description
+                      }
+                    />
+                  </li>
+                );
+              })}
+
+              {quickCheckState === "paused" && !hasExplicitPausedStage && (
+                <li className="flex items-center gap-1.5 py-0.5 text-caption">
+                  <StageStatusGlyph status="paused" />
+                  <span className="min-w-0 truncate font-semibold text-state-waiting">
+                    {pausedStepLabel}
+                  </span>
                   <StageInfoButton
-                    label={stage.label}
-                    description={
-                      stage.status === "error" && stage.summary ? stage.summary : stage.description
-                    }
+                    label={pausedStepLabel}
+                    description={quickCheckNote || pausedStepFallbackNote}
                   />
                 </li>
-              );
-            })}
+              )}
+            </ol>
+          )}
 
-            {quickCheckState === "paused" && !hasExplicitPausedStage && (
-              <li className="flex items-center gap-1.5 py-0.5 text-caption">
-                <StageStatusGlyph status="paused" />
-                <span className="min-w-0 truncate font-semibold text-state-waiting">
-                  {pausedStepLabel}
-                </span>
-                <StageInfoButton
-                  label={pausedStepLabel}
-                  description={quickCheckNote || pausedStepFallbackNote}
-                />
-              </li>
-            )}
-          </ol>
+          {hasImageProgress && (
+            <div className={hasPostStarted ? "mt-1.5 border-t border-border/70 pt-1.5" : undefined}>
+              {hasPostStarted && (
+                <p className="mb-0.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Xử lý ảnh
+                </p>
+              )}
+              <ol className="flex flex-col gap-0.5" aria-label="Tiến độ các bước ảnh">
+                {visibleImageStages.map((stage) => {
+                  const textClass =
+                    stage.status === "error"
+                      ? "font-semibold text-state-action"
+                      : stage.status === "running"
+                        ? "font-semibold text-foreground"
+                        : "text-muted-foreground";
+                  return (
+                    <li key={stage.id} className="flex items-center gap-1.5 py-0.5 text-caption">
+                      <ImageStageStatusGlyph status={stage.status} />
+                      <span className={["min-w-0 truncate", textClass].join(" ")}>
+                        {stage.label}
+                      </span>
+                      <StageInfoButton
+                        label={stage.label}
+                        description={
+                          stage.status === "error" && stage.summary
+                            ? stage.summary
+                            : stage.description
+                        }
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          )}
         </div>
       )}
     </section>
