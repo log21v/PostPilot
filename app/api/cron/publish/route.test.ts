@@ -1,40 +1,67 @@
-// Người giữ: Ngân (từ C04). Thùy tạo trước ở C03: test mẫu cho route cron.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const TEST_SECRET = "test-cron-secret";
-
-// Không đọc env thật: chỉ cần CRON_SECRET cho route này.
-vi.mock("@/lib/env", () => ({
-  serverEnv: () => ({ CRON_SECRET: TEST_SECRET }),
+const { mockRunDueScheduleJobs } = vi.hoisted(() => ({
+  mockRunDueScheduleJobs: vi.fn(),
 }));
 
-import { POST } from "./route";
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/env", () => ({
+  serverEnv: () => ({ CRON_SECRET: "test-cron-secret-value-123456" }),
+}));
+vi.mock("@/lib/scheduler/runner", () => ({
+  MAX_JOBS_PER_RUN: 3,
+  runDueScheduleJobs: (...args: unknown[]) => mockRunDueScheduleJobs(...args),
+}));
 
-function callCron(authorization?: string) {
-  const headers = new Headers();
-  if (authorization !== undefined) headers.set("authorization", authorization);
-  return POST(new Request("http://localhost/api/cron/publish", { method: "POST", headers }));
-}
+import { maxDuration, POST } from "./route";
 
 describe("POST /api/cron/publish", () => {
-  it("thiếu khóa → 401", async () => {
-    const res = await callCron();
-    expect(res.status).toBe(401);
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockRunDueScheduleJobs.mockResolvedValue({
+      processed: 2,
+      published: 1,
+      retrying: 1,
+      failed: 0,
+      needsReview: 0,
+    });
   });
 
-  it("sai khóa → 401", async () => {
-    const res = await callCron("Bearer sai-khoa");
-    expect(res.status).toBe(401);
+  it("đặt maxDuration = 120", () => {
+    expect(maxDuration).toBe(120);
   });
 
-  it("đúng khóa nhưng không có tiền tố Bearer → 401", async () => {
-    const res = await callCron(TEST_SECRET);
-    expect(res.status).toBe(401);
+  it("trả 401 khi thiếu hoặc sai Authorization Bearer", async () => {
+    const noAuth = await POST(new Request("http://localhost/api/cron/publish", { method: "POST" }));
+    expect(noAuth.status).toBe(401);
+
+    const wrongAuth = await POST(
+      new Request("http://localhost/api/cron/publish", {
+        method: "POST",
+        headers: { Authorization: "Bearer wrong-secret" },
+      }),
+    );
+    expect(wrongAuth.status).toBe(401);
+    expect(mockRunDueScheduleJobs).not.toHaveBeenCalled();
   });
 
-  it("đúng khóa → 200", async () => {
-    const res = await callCron(`Bearer ${TEST_SECRET}`);
+  it("chấp nhận đúng CRON_SECRET, gọi runner với limit=3 và trả số job đã xử lý", async () => {
+    const res = await POST(
+      new Request("http://localhost/api/cron/publish", {
+        method: "POST",
+        headers: { Authorization: "Bearer test-cron-secret-value-123456" },
+      }),
+    );
     expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toMatchObject({ ok: true });
+    expect(mockRunDueScheduleJobs).toHaveBeenCalledWith({ limit: 3 });
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect(await res.json()).toEqual({
+      ok: true,
+      processed: 2,
+      published: 1,
+      retrying: 1,
+      failed: 0,
+      needsReview: 0,
+    });
   });
 });
