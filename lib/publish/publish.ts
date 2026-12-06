@@ -125,10 +125,16 @@ async function runChannel(
       .eq("workspace_id", variant.workspace_id).eq("channel", channel).eq("status", "active")
       .limit(1).maybeSingle();
     if (connectionError || !connection) {
+      if (channel === "tiktok") {
+        console.warn("[tiktok][publish] connection_missing", {
+          workspaceId: variant.workspace_id,
+          hasDbError: Boolean(connectionError),
+        });
+      }
       throw new PublishPreflightError(
         "connection",
         channel === "tiktok"
-          ? "Chưa kết nối kênh TikTok. Hãy kết nối tài khoản TikTok trước khi đăng."
+          ? "Chưa kết nối tài khoản TikTok cho thương hiệu này. Hãy bấm Kết nối TikTok để kết nối."
           : "Chưa kết nối kênh đăng hoặc cần cập nhật token.",
       );
     }
@@ -138,10 +144,15 @@ async function runChannel(
         const ensured = await ensureValidTikTokAccessToken(db, variant.workspace_id, connection);
         token = ensured.accessToken;
       } catch (err) {
+        console.warn("[tiktok][publish] ensure_token_failed", {
+          workspaceId: variant.workspace_id,
+          code: err instanceof TikTokOAuthError ? err.code : "unknown",
+          apiCode: err instanceof TikTokOAuthError ? err.apiErrorCode ?? null : null,
+        });
         const msg =
           err instanceof TikTokOAuthError
             ? err.message
-            : "Token TikTok đã hết hạn hoặc không dùng được. Cần kết nối lại kênh TikTok.";
+            : "Kết nối TikTok đã hết hạn hoặc thiếu quyền. Hãy bấm Kết nối TikTok để kết nối lại.";
         throw new PublishPreflightError("token", msg);
       }
     } else {
@@ -394,6 +405,17 @@ async function runChannel(
       ...(tiktokMeta ? { publishId: tiktokMeta.publishId, privacyLevel: tiktokMeta.privacyLevel } : {}),
     };
   } catch (error) {
+    if (channel === "tiktok") {
+      console.warn("[tiktok][publish] channel_failed", {
+        workspaceId: variant.workspace_id,
+        actorId,
+        errorName: error instanceof Error ? error.name : "unknown",
+        reason: error instanceof PublishPreflightError ? error.reason : undefined,
+        status: error instanceof TikTokRejectionError ? error.status : undefined,
+        apiCode: error instanceof TikTokRejectionError ? error.apiErrorCode ?? null : undefined,
+        externalCallStarted,
+      });
+    }
     // Before external API is contacted we know it is safe to try again after correction.
     // Once contacted, a timeout/parse error is ambiguous: leave the record blocked.
     const safe = !externalCallStarted ||

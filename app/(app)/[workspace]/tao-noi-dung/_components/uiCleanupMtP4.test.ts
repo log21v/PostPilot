@@ -6,7 +6,11 @@ vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("next/link", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
-import { approvalActionLabel, outcomeMessage } from "../../duyet/_components/ApprovalView";
+import {
+  approvalActionLabel,
+  needsTikTokReconnect,
+  outcomeMessage,
+} from "../../duyet/_components/ApprovalView";
 import { formatCustomDateTime, formatTimezoneLabel } from "../../lich/_components/ScheduleView";
 
 const ROOT = process.cwd();
@@ -44,6 +48,65 @@ describe("MT-P4: map lỗi đăng bài và nhãn thao tác duyệt", () => {
         message: "Bài chưa được duyệt nên chưa thể đăng.",
       }),
     ).toBe("Bài chưa được duyệt nên chưa thể đăng.");
+  });
+
+  it("trả thông báo lỗi đúng theo kênh TikTok (không báo nhầm Facebook/Instagram)", () => {
+    const expired = outcomeMessage({
+      channel: "tiktok",
+      status: "failed",
+      error: "access_token_invalid",
+    });
+    expect(expired).toBe(
+      "Kết nối TikTok đã hết hạn hoặc thiếu quyền. Hãy bấm Kết nối TikTok để kết nối lại.",
+    );
+    expect(expired).not.toContain("Facebook/Instagram");
+    expect(
+      needsTikTokReconnect({ channel: "tiktok", status: "failed", error: "access_token_invalid" }),
+    ).toBe(true);
+
+    const scopeErr = outcomeMessage({
+      channel: "tiktok",
+      status: "failed",
+      error: "scope_not_authorized",
+    });
+    expect(scopeErr).toContain("thiếu quyền đăng video");
+    expect(scopeErr).toContain("Kết nối TikTok");
+
+    const sandboxErr = outcomeMessage({
+      channel: "tiktok",
+      status: "failed",
+      error: "unaudited_client_can_only_post_to_private_accounts",
+    });
+    expect(sandboxErr).toContain("Sandbox");
+
+    const unknownTt = outcomeMessage({
+      channel: "tiktok",
+      status: "failed",
+      error: "unknown",
+    });
+    expect(unknownTt).toContain("TikTok");
+    expect(unknownTt).not.toContain("Facebook/Instagram");
+
+    const networkTt = outcomeMessage({
+      channel: "tiktok",
+      status: "failed",
+      error: "ETIMEDOUT fetch failed",
+    });
+    expect(networkTt).toContain("TikTok");
+    expect(networkTt).not.toContain("Facebook/Instagram");
+    expect(
+      needsTikTokReconnect({ channel: "tiktok", status: "failed", error: "ETIMEDOUT fetch failed" }),
+    ).toBe(false);
+
+    // Giữ nguyên câu tiếng Việt cụ thể của server cho TikTok ngay cả khi có chữ 'kết nối'
+    const serverSpecific =
+      "Chưa kết nối tài khoản TikTok cho thương hiệu này. Hãy bấm Kết nối TikTok để kết nối.";
+    expect(
+      outcomeMessage({ channel: "tiktok", status: "failed", message: serverSpecific }),
+    ).toBe(serverSpecific);
+    expect(
+      needsTikTokReconnect({ channel: "tiktok", status: "failed", message: serverSpecific }),
+    ).toBe(true);
   });
 
   it("fallback nhãn thao tác duyệt lạ sang 'Thao tác khác' thay vì enum thô", () => {

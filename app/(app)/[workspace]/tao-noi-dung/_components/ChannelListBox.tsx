@@ -16,7 +16,7 @@ export interface ChannelListBoxProps {
   disabled?: boolean;
   /** Số ảnh đã thêm (sẵn sàng hoặc đang xử lý) — > 20 ảnh sẽ làm xám & gắn nhãn "tạm ẩn" cho Instagram. */
   imageCount?: number;
-  /** true khi bài đang đính kèm video — TikTok chỉ hiện khi có video. */
+  /** true khi bài đang đính kèm video — khi false, TikTok vẫn hiện nhưng bị xám và không chọn được. */
   hasVideo?: boolean;
 }
 
@@ -165,11 +165,6 @@ export function ChannelListBox({
               </label>
             );
           })}
-          {!hasVideo && (
-            <p className="mt-1 border-t border-border px-2.5 py-1.5 text-[12px] text-muted-foreground">
-              TikTok chỉ đăng video — hãy đính kèm video để bật kênh TikTok.
-            </p>
-          )}
         </div>
       )}
     </div>

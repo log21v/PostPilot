@@ -37,10 +37,16 @@ describe("channelListBoxLogic", () => {
   });
 
   it("getChannelOptionStates tạm ẩn và khóa Instagram khi > 20 ảnh, bật lại khi ≤ 20 ảnh", () => {
-    const at20 = getChannelOptionStates(MAX_INSTAGRAM_IMAGES);
-    expect(at20.every((opt) => !opt.disabled && opt.hiddenLabel === null)).toBe(true);
+    const at20 = getChannelOptionStates(MAX_INSTAGRAM_IMAGES, false);
+    const fb20 = at20.find((opt) => opt.key === "facebook")!;
+    const ig20 = at20.find((opt) => opt.key === "instagram")!;
+    const email20 = at20.find((opt) => opt.key === "email")!;
+    expect(fb20.disabled).toBe(false);
+    expect(ig20.disabled).toBe(false);
+    expect(ig20.hiddenLabel).toBeNull();
+    expect(email20.disabled).toBe(false);
 
-    const at21 = getChannelOptionStates(MAX_INSTAGRAM_IMAGES + 1);
+    const at21 = getChannelOptionStates(MAX_INSTAGRAM_IMAGES + 1, false);
     const fb = at21.find((opt) => opt.key === "facebook")!;
     const ig = at21.find((opt) => opt.key === "instagram")!;
     const email = at21.find((opt) => opt.key === "email")!;
@@ -55,6 +61,7 @@ describe("channelListBoxLogic", () => {
     const over = reconcileChannelsForImageCount(DEFAULT_CHANNEL_SELECTION, 21, null);
     expect(over.selection).toEqual({ facebook: true, instagram: false, tiktok: false, email: false });
     expect(over.rememberedInstagram).toBe(true);
+    expect(over.tiktokAutoDisabled).toBe(false);
 
     // Tiếp tục thêm lên 25 ảnh -> vẫn giữ nhớ true
     const stillOver = reconcileChannelsForImageCount(over.selection, 25, over.rememberedInstagram);
@@ -76,18 +83,26 @@ describe("channelListBoxLogic", () => {
     expect(restoredOff.rememberedInstagram).toBeNull();
   });
 
-  it("TikTok chỉ hiện khi có video đính kèm và tự tắt khi gỡ video", () => {
+  it("TikTok luôn hiện trong danh sách, bị xám khi chưa có video, bật khi có video và tự tắt kèm báo khi gỡ video", () => {
     const noVideo = getChannelOptionStates(1, false);
-    expect(noVideo.some((opt) => opt.key === "tiktok")).toBe(false);
+    const tiktokOff = noVideo.find((opt) => opt.key === "tiktok");
+    expect(tiktokOff).toBeDefined();
+    expect(tiktokOff?.disabled).toBe(true);
+    expect(tiktokOff?.hiddenLabel).toBe("Cần đính kèm video");
 
     const withVideo = getChannelOptionStates(0, true);
-    expect(withVideo.some((opt) => opt.key === "tiktok" && !opt.disabled)).toBe(true);
+    const tiktokOn = withVideo.find((opt) => opt.key === "tiktok");
+    expect(tiktokOn).toBeDefined();
+    expect(tiktokOn?.disabled).toBe(false);
+    expect(tiktokOn?.hiddenLabel).toBeNull();
 
     const selectedWithTikTok = { facebook: true, instagram: true, tiktok: true, email: false };
     const afterRemoveVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, false);
     expect(afterRemoveVideo.selection.tiktok).toBe(false);
+    expect(afterRemoveVideo.tiktokAutoDisabled).toBe(true);
 
     const keepWithVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, true);
     expect(keepWithVideo.selection.tiktok).toBe(true);
+    expect(keepWithVideo.tiktokAutoDisabled).toBe(false);
   });
 });

@@ -2,8 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { createAdminClient } from "@/lib/supabase/server";
-import { ensureValidTikTokAccessToken } from "@/lib/publish/tiktokOAuth";
-import { queryTikTokCreatorInfo, resolveTikTokPrivacyLevel } from "@/lib/publish/tiktok";
+import { ensureValidTikTokAccessToken, TikTokOAuthError } from "@/lib/publish/tiktokOAuth";
+import {
+  queryTikTokCreatorInfo,
+  resolveTikTokPrivacyLevel,
+  TikTokRejectionError,
+} from "@/lib/publish/tiktok";
 
 export async function GET(request: NextRequest) {
   const workspaceSlug = request.nextUrl.searchParams.get("workspace")?.trim() ?? "";
@@ -21,6 +25,7 @@ export async function GET(request: NextRequest) {
     throw error;
   }
 
+  const canConnect = member.role === "admin" || member.role === "reviewer";
   const includeCreatorInfo = request.nextUrl.searchParams.get("creatorInfo") === "1";
   const db = createAdminClient();
   const { data: conn, error } = await db
@@ -42,6 +47,7 @@ export async function GET(request: NextRequest) {
         privacyOptions: ["SELF_ONLY"],
         sandboxOnly: true,
         needsReconnect: false,
+        canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -59,6 +65,7 @@ export async function GET(request: NextRequest) {
         privacyOptions: ["SELF_ONLY"],
         sandboxOnly: true,
         needsReconnect: false,
+        canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
@@ -77,10 +84,24 @@ export async function GET(request: NextRequest) {
         sandboxOnly: resolved.sandboxOnly,
         maxVideoDurationSec: creator.maxVideoPostDurationSec,
         needsReconnect: false,
+        canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
-  } catch {
+  } catch (err) {
+    const isAuthError =
+      (err instanceof TikTokOAuthError && (err.code === "expired" || err.code === "refresh")) ||
+      (err instanceof TikTokRejectionError &&
+        (err.status === 401 ||
+          err.status === 403 ||
+          err.apiErrorCode === "access_token_invalid" ||
+          err.apiErrorCode === "scope_not_authorized"));
+    console.warn("[tiktok][status] creator_info_failed", {
+      workspaceId: member.workspace_id,
+      errorName: err instanceof Error ? err.name : "unknown",
+      code: err instanceof TikTokOAuthError ? err.code : err instanceof TikTokRejectionError ? err.apiErrorCode ?? err.status : undefined,
+      needsReconnect: isAuthError,
+    });
     return NextResponse.json(
       {
         connected: true,
@@ -88,7 +109,8 @@ export async function GET(request: NextRequest) {
         privacyOptions: ["SELF_ONLY"],
         defaultPrivacyLevel: "SELF_ONLY",
         sandboxOnly: true,
-        needsReconnect: false,
+        needsReconnect: isAuthError,
+        canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

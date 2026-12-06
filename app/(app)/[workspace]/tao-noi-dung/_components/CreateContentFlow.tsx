@@ -231,7 +231,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     connected: boolean;
     accountName: string | null;
     sandboxOnly: boolean;
-  }>({ loaded: false, connected: false, accountName: null, sandboxOnly: true });
+    canConnect: boolean;
+    needsReconnect: boolean;
+  }>({
+    loaded: false,
+    connected: false,
+    accountName: null,
+    sandboxOnly: true,
+    canConnect: false,
+    needsReconnect: false,
+  });
+  const [channelAutoNotice, setChannelAutoNotice] = useState<string | null>(null);
   const [tiktokNotice] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     const params = new URLSearchParams(window.location.search);
@@ -470,6 +480,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     const next = toggleChannelSelection(channelsRef.current, key);
     channelsRef.current = next;
     setChannels(next);
+    setChannelAutoNotice(null);
   }
 
   const activeImageCount = countActiveAttachedImages(attachedImages);
@@ -488,6 +499,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             connected?: boolean;
             accountName?: string | null;
             sandboxOnly?: boolean;
+            canConnect?: boolean;
+            needsReconnect?: boolean;
           } | null,
         ) => {
           if (cancelled || !payload) return;
@@ -496,6 +509,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             connected: Boolean(payload.connected),
             accountName: payload.accountName ?? null,
             sandboxOnly: payload.sandboxOnly !== false,
+            canConnect: Boolean(payload.canConnect),
+            needsReconnect: Boolean(payload.needsReconnect),
           });
         },
       )
@@ -528,16 +543,22 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       // Tự tắt TikTok nếu không có video đính kèm (TikTok chỉ đăng video).
       const nextActiveCount = countActiveAttachedImages(next);
       const nextHasVideo = hasAttachedVideo(next);
-      const { selection: nextChannels, rememberedInstagram } = reconcileChannelsForImageCount(
-        channelsRef.current,
-        nextActiveCount,
-        rememberedInstagramRef.current,
-        nextHasVideo,
-      );
+      const { selection: nextChannels, rememberedInstagram, tiktokAutoDisabled } =
+        reconcileChannelsForImageCount(
+          channelsRef.current,
+          nextActiveCount,
+          rememberedInstagramRef.current,
+          nextHasVideo,
+        );
       rememberedInstagramRef.current = rememberedInstagram;
       if (nextChannels !== channelsRef.current) {
         channelsRef.current = nextChannels;
         setChannels(nextChannels);
+      }
+      if (tiktokAutoDisabled) {
+        setChannelAutoNotice("Đã tự bỏ chọn TikTok vì bài không còn video đính kèm.");
+      } else if (nextHasVideo) {
+        setChannelAutoNotice(null);
       }
 
       if (prevSig === nextSig) return;
@@ -1831,9 +1852,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                   imageCount={activeImageCount}
                   hasVideo={hasVideoAttached}
                 />
+                {channelAutoNotice && (
+                  <p
+                    role="status"
+                    className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-3 py-1.5 text-caption text-state-waiting"
+                  >
+                    {channelAutoNotice}
+                  </p>
+                )}
                 {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
                   <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
-                    {tiktokStatus.connected ? (
+                    {tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
                       <div className="flex flex-col gap-1">
                         <p className="font-semibold text-state-ok">
                           ✓ Đã kết nối TikTok: {tiktokStatus.accountName ?? "Tài khoản TikTok"}
@@ -1846,13 +1875,22 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-foreground">Chưa kết nối tài khoản TikTok cho thương hiệu này.</p>
-                        <a
-                          href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
-                          className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                        >
-                          Kết nối TikTok
-                        </a>
+                        <p className="text-foreground">
+                          {tiktokStatus.needsReconnect
+                            ? "Kết nối TikTok đã hết hạn hoặc thiếu quyền."
+                            : "Chưa kết nối tài khoản TikTok cho thương hiệu này."}
+                          {!tiktokStatus.canConnect
+                            ? " Hãy nhờ quản trị hoặc người duyệt kết nối."
+                            : ""}
+                        </p>
+                        {tiktokStatus.canConnect && (
+                          <a
+                            href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
+                            className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          >
+                            Kết nối TikTok
+                          </a>
+                        )}
                       </div>
                     )}
                   </div>
@@ -2103,6 +2141,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             imageCount={activeImageCount}
             hasVideo={hasVideoAttached}
           />
+          {channelAutoNotice && (
+            <p
+              role="status"
+              className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-3 py-1.5 text-caption text-state-waiting"
+            >
+              {channelAutoNotice}
+            </p>
+          )}
           {tiktokNotice && (
             <p
               role="status"
@@ -2113,7 +2159,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           )}
           {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
             <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
-              {tiktokStatus.connected ? (
+              {tiktokStatus.connected && !tiktokStatus.needsReconnect ? (
                 <div className="flex flex-col gap-1">
                   <p className="font-semibold text-state-ok">
                     ✓ Đã kết nối TikTok: {tiktokStatus.accountName ?? "Tài khoản TikTok"}
@@ -2126,13 +2172,22 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-foreground">Chưa kết nối tài khoản TikTok cho thương hiệu này.</p>
-                  <a
-                    href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
-                    className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                  >
-                    Kết nối TikTok
-                  </a>
+                  <p className="text-foreground">
+                    {tiktokStatus.needsReconnect
+                      ? "Kết nối TikTok đã hết hạn hoặc thiếu quyền."
+                      : "Chưa kết nối tài khoản TikTok cho thương hiệu này."}
+                    {!tiktokStatus.canConnect
+                      ? " Hãy nhờ quản trị hoặc người duyệt kết nối."
+                      : ""}
+                  </p>
+                  {tiktokStatus.canConnect && (
+                    <a
+                      href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/tao-noi-dung`)}`}
+                      className="inline-flex min-h-[2.25rem] items-center justify-center rounded-control bg-primary px-3 py-1.5 text-caption font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      Kết nối TikTok
+                    </a>
+                  )}
                 </div>
               )}
             </div>
