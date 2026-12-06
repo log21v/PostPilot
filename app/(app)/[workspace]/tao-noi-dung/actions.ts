@@ -11,11 +11,19 @@
 // Membership. Lưu lỗi thì vẫn trả kết quả Gemini, kèm cảnh báo. Chưa lưu SegmentAssessment (T5).
 // T20: mỗi action có ngân sách thời gian tính từ lúc bắt đầu (ACTION_BUDGET_MS trong gemini.ts, dưới maxDuration 300 giây)
 // và trả `timings` (thời gian từng lần gọi Gemini) về màn hình, kể cả khi lỗi.
+import sharp from "sharp";
 import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
-import { serverEnv } from "@/lib/env";
-import { getSignedMediaUrl, MediaNotFoundError, MediaValidationError } from "@/lib/media/signed";
+import { isGeminiPaidKey, serverEnv } from "@/lib/env";
+import {
+  getSignedMediaUrl,
+  MEDIA_BUCKET,
+  MediaNotFoundError,
+  MediaValidationError,
+} from "@/lib/media/signed";
+import { MAX_ORIGINAL_BYTES } from "@/lib/media/upload";
+import { analyzeImage } from "@/lib/pipeline/analyzeImage";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership, MembershipRole } from "@/lib/types/db";
 import {
@@ -871,5 +879,106 @@ export async function syncImageChecksAction(
   } catch (err) {
     console.error("[db] lưu cờ ảnh lỗi", err instanceof Error ? err.message : err);
     return { ok: false, error: "Chưa cập nhật được cảnh báo ảnh vào hệ thống." };
+  }
+}
+
+const ReanalyzeAttachedImageSchema = z.object({
+  workspace: z.string().max(100),
+  originalAssetId: z.string().uuid(),
+  hasIdentifiablePeople: z.boolean(),
+});
+
+/**
+ * Chạy lại riêng bước AI đọc ảnh khi người dùng đổi tick "Ảnh có người nhận diện được"
+ * sau khi ảnh đã tải lên và cắt xong (không bắt tải lên hay cắt lại).
+ */
+export async function reanalyzeAttachedImageAction(
+  input: unknown,
+): Promise<
+  | { ok: true; flags: z.infer<typeof ImageCheckFlagSchema>[]; warning: string | null }
+  | { ok: false; error: string }
+> {
+  const member = await guard(
+    (input as { workspace?: unknown } | null)?.workspace,
+    ["editor", "reviewer", "admin"],
+  );
+  if (typeof member === "string") return { ok: false, error: member };
+  const parsed = ReanalyzeAttachedImageSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Thông tin ảnh cần đọc lại không hợp lệ." };
+
+  const { originalAssetId, hasIdentifiablePeople } = parsed.data;
+  const db = createAdminClient();
+  const { data: original, error: originalError } = await db
+    .from("assets")
+    .select("id,storage_path,kind")
+    .eq("workspace_id", member.workspace_id)
+    .eq("id", originalAssetId)
+    .maybeSingle();
+  if (
+    originalError ||
+    !original ||
+    original.kind !== "original" ||
+    !String(original.storage_path).startsWith(`${member.workspace_id}/`)
+  ) {
+    return { ok: false, error: "Không tìm thấy ảnh gốc của thương hiệu." };
+  }
+
+  // Cập nhật cờ has_identifiable_people cho ảnh gốc và các bản dẫn xuất đã tạo.
+  const { error: updateOrigError } = await db
+    .from("assets")
+    .update({ has_identifiable_people: hasIdentifiablePeople })
+    .eq("workspace_id", member.workspace_id)
+    .eq("id", originalAssetId);
+  if (updateOrigError) {
+    return { ok: false, error: "Chưa cập nhật được thiết lập ảnh trong kho." };
+  }
+  await db
+    .from("assets")
+    .update({ has_identifiable_people: hasIdentifiablePeople })
+    .eq("workspace_id", member.workspace_id)
+    .eq("original_asset_id", originalAssetId);
+
+  if (hasIdentifiablePeople && !isGeminiPaidKey()) {
+    return {
+      ok: true,
+      flags: [],
+      warning: "Chưa kiểm được nội dung ảnh có người: cần xác nhận key trả phí trước khi dùng AI.",
+    };
+  }
+
+  const { data: file, error: downloadError } = await db.storage
+    .from(MEDIA_BUCKET)
+    .download(original.storage_path);
+  if (downloadError || !file || file.size > MAX_ORIGINAL_BYTES) {
+    return { ok: false, error: "Không đọc được ảnh gốc trong kho riêng." };
+  }
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!bytes.length || bytes.length > MAX_ORIGINAL_BYTES) {
+    return { ok: false, error: "Ảnh gốc quá lớn hoặc rỗng." };
+  }
+
+  try {
+    const prepared = await sharp(bytes, { limitInputPixels: 40_000_000 })
+      .rotate()
+      .resize({ width: 1080, withoutEnlargement: true })
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 78 })
+      .toBuffer();
+    const analysis = await analyzeImage({
+      image: prepared,
+      mimeType: "image/jpeg",
+      channel: "instagram",
+    });
+    return {
+      ok: true,
+      flags: analysis.flags.map((f) => ({ ...f, detected_by: "image" as const })),
+      warning: null,
+    };
+  } catch {
+    return {
+      ok: true,
+      flags: [],
+      warning: "Chưa kiểm được nội dung ảnh; cần người kiểm lại trước khi đăng.",
+    };
   }
 }

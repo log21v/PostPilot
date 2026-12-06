@@ -32,6 +32,7 @@ import {
   type KnowledgeReference,
 } from "../actions";
 import { AttachImagePanel } from "./AttachImagePanel";
+import { useAttachedImageUpload } from "./useAttachedImageUpload";
 import {
   assetIdsForChannel,
   buildImageFlagsByRef,
@@ -389,44 +390,53 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setChannels((prev) => toggleChannelSelection(prev, key));
   }
 
-  function handleAttachedImageChange(next: AttachedImageState | null) {
-    attachedImageRef.current = next;
-    setAttachedImage(next);
-    setSubmitError(null);
+  const handleAttachedImageChange = useCallback(
+    (next: AttachedImageState | null) => {
+      attachedImageRef.current = next;
+      setAttachedImage(next);
+      setSubmitError(null);
 
-    // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
-    if (drafts && drafts.length > 0 && reviews) {
-      const nextFlags = reviewFlagsForAttachedImage(next);
-      setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
-      setFlagStatesByRef((prev) => {
-        const cleaned: Record<string, DraftFlagState> = {};
-        for (const [ref, st] of Object.entries(prev)) {
-          cleaned[ref] = {
-            resolvedKeys: st.resolvedKeys.filter((k) => !k.startsWith("IMG-")),
-            dismissedKeys: st.dismissedKeys.filter((k) => !k.startsWith("IMG-")),
-            dismissedRecords: st.dismissedRecords.filter((rec) => !isImageFlag(rec)),
-          };
-        }
-        return cleaned;
-      });
+      // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
+      if (drafts && drafts.length > 0 && reviews) {
+        const nextFlags = reviewFlagsForAttachedImage(next);
+        setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
+        setFlagStatesByRef((prev) => {
+          const cleaned: Record<string, DraftFlagState> = {};
+          for (const [ref, st] of Object.entries(prev)) {
+            cleaned[ref] = {
+              resolvedKeys: st.resolvedKeys.filter((k) => !k.startsWith("IMG-")),
+              dismissedKeys: st.dismissedKeys.filter((k) => !k.startsWith("IMG-")),
+              dismissedRecords: st.dismissedRecords.filter((rec) => !isImageFlag(rec)),
+            };
+          }
+          return cleaned;
+        });
 
-      const variantIds = savedVariantIds.current;
-      if (variantIds && variantIds.length === drafts.length) {
-        const socialItems = drafts
-          .map((d, idx) =>
-            isSocialImageChannel(d.channel)
-              ? { variantId: variantIds[idx], flags: nextFlags }
-              : null,
-          )
-          .filter((item): item is NonNullable<typeof item> => item !== null);
-        if (socialItems.length > 0) {
-          void syncImageChecksAction({ workspace, items: socialItems }).then((res) => {
-            if (!res.ok) setDraftSaveWarning(res.error);
-          });
+        const variantIds = savedVariantIds.current;
+        if (variantIds && variantIds.length === drafts.length) {
+          const socialItems = drafts
+            .map((d, idx) =>
+              isSocialImageChannel(d.channel)
+                ? { variantId: variantIds[idx], flags: nextFlags }
+                : null,
+            )
+            .filter((item): item is NonNullable<typeof item> => item !== null);
+          if (socialItems.length > 0) {
+            void syncImageChecksAction({ workspace, items: socialItems }).then((res) => {
+              if (!res.ok) setDraftSaveWarning(res.error);
+            });
+          }
         }
       }
-    }
-  }
+    },
+    [drafts, reviews, workspace],
+  );
+
+  const imageController = useAttachedImageUpload({
+    workspace,
+    attached: attachedImage,
+    onChange: handleAttachedImageChange,
+  });
 
   async function runReviewStep(
     run: number,
@@ -446,6 +456,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
 
+    const sentImageAssetId = attachedImageRef.current?.editedAssetId ?? null;
     const imageFlags = buildImageFlagsByRef(list, reviewFlagsForAttachedImage(attachedImageRef.current));
     const res = await reviewDraftsAction({
       workspace,
@@ -477,12 +488,20 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       return;
     }
 
-    setReviews(res.reviews);
+    // Nếu ảnh vừa xử lý xong trong lúc bước 4 đang chạy song song: gộp cờ ảnh mới nhất ngay.
+    const latestImage = attachedImageRef.current;
+    const finalReviews =
+      latestImage && latestImage.editedAssetId !== sentImageAssetId
+        ? (mergeImageFlagsIntoReviews(res.reviews, list, reviewFlagsForAttachedImage(latestImage)) ??
+          res.reviews)
+        : res.reviews;
+
+    setReviews(finalReviews);
     setReviewModel(res.model);
     setReviewUsedFallback(res.usedFallback);
     if (res.saveWarning) setDraftSaveWarning(res.saveWarning);
 
-    const summaries = summarizeReviewStages(res.reviews);
+    const summaries = summarizeReviewStages(finalReviews);
     setStage("optimize_brand", { status: "done", summary: summaries.brandSummary });
     setStage("check_platform", { status: "done", summary: summaries.platformSummary });
     setStage("check_sensitive", { status: "done", summary: summaries.sensitiveSummary });
@@ -695,43 +714,53 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setUserBrief(parsed.userBrief);
     setIsPipelineBusy(true);
 
-    try {
-      setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
-      let resolved: SourceDraft;
+    const writeTask = (async () => {
+      try {
+        setStage("read_source", { status: "running", summary: "Đang đọc nội dung bài gốc…" });
+        let resolved: SourceDraft;
 
-      if (parsed.kind === "links_only" || parsed.kind === "links_with_brief") {
-        const fetched = await fetchSourcesAction(workspace, parsed.urls);
-        if (run !== pipelineRun.current) return;
-        if (!fetched.ok) {
-          setFailedUrls(parsed.urls);
-          setFetchError(fetched.error);
-          setStage("read_source", { status: "error", summary: fetched.error });
-          return;
+        if (parsed.kind === "links_only" || parsed.kind === "links_with_brief") {
+          const fetched = await fetchSourcesAction(workspace, parsed.urls);
+          if (run !== pipelineRun.current) return;
+          if (!fetched.ok) {
+            setFailedUrls(parsed.urls);
+            setFetchError(fetched.error);
+            setStage("read_source", { status: "error", summary: fetched.error });
+            return;
+          }
+          resolved = fetched.source;
+          const linkCountLabel = parsed.urls.length > 1 ? `${parsed.urls.length} link` : "bài gốc";
+          const briefSuffix = parsed.kind === "links_with_brief" ? " kèm yêu cầu của bạn" : "";
+          setStage("read_source", {
+            status: "done",
+            summary: `Đã đọc ${linkCountLabel}${briefSuffix} (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+          });
+          await executeFromSource(run, resolved, {
+            userBrief: parsed.userBrief,
+            hasExternalSource: true,
+          });
+        } else {
+          resolved = buildTextSource(sourceText);
+          setStage("read_source", {
+            status: "done",
+            summary: `Đã nhận mô tả/nội dung (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
+          });
+          await executeFromSource(run, resolved, {
+            userBrief: "",
+            hasExternalSource: false,
+          });
         }
-        resolved = fetched.source;
-        const linkCountLabel = parsed.urls.length > 1 ? `${parsed.urls.length} link` : "bài gốc";
-        const briefSuffix = parsed.kind === "links_with_brief" ? " kèm yêu cầu của bạn" : "";
-        setStage("read_source", {
-          status: "done",
-          summary: `Đã đọc ${linkCountLabel}${briefSuffix} (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
-        });
-        await executeFromSource(run, resolved, {
-          userBrief: parsed.userBrief,
-          hasExternalSource: true,
-        });
-      } else {
-        resolved = buildTextSource(sourceText);
-        setStage("read_source", {
-          status: "done",
-          summary: `Đã nhận mô tả/nội dung (${resolved.text.length.toLocaleString("vi-VN")} ký tự).`,
-        });
-        await executeFromSource(run, resolved, {
-          userBrief: "",
-          hasExternalSource: false,
-        });
+      } finally {
+        if (run === pipelineRun.current) setIsPipelineBusy(false);
       }
-    } finally {
-      if (run === pipelineRun.current) setIsPipelineBusy(false);
+    })();
+
+    // Chạy song song việc viết bài và tác vụ xử lý ảnh đang chạy (nếu có); ảnh lỗi không chặn bài viết xong.
+    const activeImageTask = imageController.getActivePromise();
+    if (activeImageTask) {
+      await Promise.allSettled([writeTask, activeImageTask]);
+    } else {
+      await writeTask;
     }
   }
 
@@ -1574,14 +1603,6 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               </div>
             </details>
 
-            <AttachImagePanel
-              workspace={workspace}
-              attached={attachedImage}
-              onChange={handleAttachedImageChange}
-              disabled={submittedForApproval}
-              missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
-            />
-
             {showTopicSummary && facts && (
               <div className="flex flex-col gap-1 rounded-control border border-border bg-surface px-3 py-2 text-caption">
                 <p
@@ -1660,6 +1681,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
               attachedImage={attachedImageProp}
+              imageController={imageController}
+              missingImageHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
               splitPreviewLayout
               previewDevice={previewDevice}
               onPreviewDeviceChange={setPreviewDevice}
@@ -1667,7 +1690,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             />
           </div>
 
-          {hasStarted && (
+          {(hasStarted || imageController.hasImageActivity) && (
             <PipelineProgress
               stages={stages}
               quickCheckState={quickCheckState}
@@ -1675,6 +1698,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               quickCheckNote={quickCheckNote}
               draftReviewState={draftReviewState}
               timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
+              imageStages={imageController.hasImageActivity ? imageController.imageStages : undefined}
+              hasPostStarted={hasStarted}
             />
           )}
 
@@ -1776,9 +1801,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           </div>
 
           <AttachImagePanel
-            workspace={workspace}
-            attached={attachedImage}
-            onChange={handleAttachedImageChange}
+            controller={imageController}
             disabled={submittedForApproval}
             missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
           />
@@ -1813,8 +1836,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           </div>
         </div>
 
-        {/* Tiến độ AI: chỉ hiện khi đã chạy, dính góc dưới cùng khung trái (mobile dính đáy màn hình) */}
-        {hasStarted && (
+        {/* Tiến độ AI & xử lý ảnh: dính góc dưới cùng khung trái (mobile dính đáy màn hình) */}
+        {(hasStarted || imageController.hasImageActivity) && (
           <PipelineProgress
             stages={stages}
             quickCheckState={quickCheckState}
@@ -1822,6 +1845,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             quickCheckNote={quickCheckNote}
             draftReviewState={draftReviewState}
             timingsText={timings.length > 0 ? formatTimings(timings) : undefined}
+            imageStages={imageController.hasImageActivity ? imageController.imageStages : undefined}
+            hasPostStarted={hasStarted}
           />
         )}
       </section>

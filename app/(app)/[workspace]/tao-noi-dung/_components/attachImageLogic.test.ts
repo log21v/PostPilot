@@ -6,13 +6,17 @@ import { canDismissFlag, requiresSelfResponsibility } from "./flagActionsLogic";
 import {
   MAX_IMAGE_BYTES,
   MISSING_SOCIAL_IMAGE_ERROR,
+  applyProcessStepToImageStages,
   assetIdsForChannel,
   buildImageFlagsByRef,
+  createInitialImageStages,
+  failRunningImageStages,
   formatProcessPaddedNotice,
   hasSocialChannelMissingImage,
   mergeImageFlagsIntoReviews,
   parseProcessNdjsonLine,
   previewUrlForChannel,
+  updateImageStage,
   validateSelectedImageFile,
 } from "./attachImageLogic";
 
@@ -181,5 +185,35 @@ describe("attachImageLogic", () => {
     });
     expect(formatProcessPaddedNotice(true)).toMatch(/viền trắng/);
     expect(formatProcessPaddedNotice(false)).toBeNull();
+  });
+
+  it("chuyển trạng thái 5 bước xử lý ảnh đúng thứ tự và đánh dấu lỗi đúng bước đang chạy", () => {
+    const initial = createInitialImageStages();
+    expect(initial.map((s) => s.id)).toEqual([
+      "img_upload",
+      "img_check",
+      "img_ai",
+      "img_resize",
+      "img_crop",
+    ]);
+    expect(initial.every((s) => s.status === "pending")).toBe(true);
+
+    const uploading = updateImageStage(initial, "img_upload", { status: "running" });
+    expect(uploading[0].status).toBe("running");
+
+    const afterCheck = applyProcessStepToImageStages(uploading, "check");
+    expect(afterCheck.map((s) => s.status)).toEqual(["done", "done", "running", "pending", "pending"]);
+
+    const failedAtAi = failRunningImageStages(afterCheck, "Lỗi AI");
+    expect(failedAtAi.find((s) => s.id === "img_ai")).toMatchObject({
+      status: "error",
+      summary: "Lỗi AI",
+    });
+
+    const afterResize = applyProcessStepToImageStages(afterCheck, "resize");
+    expect(afterResize.map((s) => s.status)).toEqual(["done", "done", "done", "done", "running"]);
+
+    const afterCrop = applyProcessStepToImageStages(afterResize, "crop");
+    expect(afterCrop.every((s) => s.status === "done")).toBe(true);
   });
 });
