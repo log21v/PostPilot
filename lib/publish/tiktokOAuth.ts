@@ -9,6 +9,7 @@ export const TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
 export const TIKTOK_USER_INFO_URL =
   "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name";
 export const TIKTOK_SCOPES = "user.info.basic,video.publish";
+export const TIKTOK_REQUIRED_PUBLISH_SCOPE = "video.publish";
 export const DEFAULT_APP_BASE_URL = "https://post-pilot-azure-ten.vercel.app";
 export const TIKTOK_STATE_COOKIE = "pp_tiktok_oauth_state";
 
@@ -164,19 +165,42 @@ export function verifyTikTokOAuthState(
   };
 }
 
+export function parseTikTokScopes(rawScope?: string | null): string[] {
+  if (!rawScope || typeof rawScope !== "string") return [];
+  return [
+    ...new Set(
+      rawScope
+        .split(/[,\s]+/)
+        .map((scope) => scope.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function hasTikTokPublishScope(rawScope?: string | null): boolean {
+  return parseTikTokScopes(rawScope).includes(TIKTOK_REQUIRED_PUBLISH_SCOPE);
+}
+
 export function buildTikTokAuthorizeUrl(params: {
   clientKey: string;
   redirectUri: string;
   state: string;
   scope?: string;
 }): string {
-  const url = new URL(TIKTOK_AUTH_URL);
-  url.searchParams.set("client_key", params.clientKey);
-  url.searchParams.set("scope", params.scope ?? TIKTOK_SCOPES);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("redirect_uri", params.redirectUri);
-  url.searchParams.set("state", params.state);
-  return url.toString();
+  const scopes = parseTikTokScopes(params.scope ?? TIKTOK_SCOPES);
+  const normalizedScope = scopes.length > 0 ? scopes.join(",") : TIKTOK_SCOPES;
+  const query = [
+    `client_key=${encodeURIComponent(params.clientKey)}`,
+    // Giữ nguyên dấu phẩy (,) giữa các scope theo chuẩn TikTok OAuth v2, không mã hóa thành %2C.
+    `scope=${normalizedScope
+      .split(",")
+      .map((item) => encodeURIComponent(item))
+      .join(",")}`,
+    `response_type=code`,
+    `redirect_uri=${encodeURIComponent(params.redirectUri)}`,
+    `state=${encodeURIComponent(params.state)}`,
+  ].join("&");
+  return `${TIKTOK_AUTH_URL}?${query}`;
 }
 
 function requireTikTokClientCredentials(): { clientKey: string; clientSecret: string } {
@@ -392,6 +416,7 @@ export interface StoredTikTokConnection {
   token_expires_at: string | null;
   refresh_token_encrypted?: string | null;
   refresh_token_expires_at?: string | null;
+  granted_scope?: string | null;
 }
 
 /**
@@ -476,22 +501,39 @@ export async function ensureValidTikTokAccessToken(
     ? new Date(nowMs + refreshed.refreshExpiresIn * 1000).toISOString()
     : connection.refresh_token_expires_at ?? null;
 
-  const updateQuery = db
-    .from("channel_connections")
-    .update({
-      token_encrypted: nextTokenEncrypted,
-      token_expires_at: nextExpiresAt,
-      refresh_token_encrypted: nextRefreshEncrypted,
-      refresh_token_expires_at: nextRefreshExpiresAt,
-      updated_at: new Date(nowMs).toISOString(),
-    })
-    .eq("workspace_id", workspaceId)
-    .eq("channel", "tiktok");
+  const baseUpdatePayload = {
+    token_encrypted: nextTokenEncrypted,
+    token_expires_at: nextExpiresAt,
+    refresh_token_encrypted: nextRefreshEncrypted,
+    refresh_token_expires_at: nextRefreshExpiresAt,
+    updated_at: new Date(nowMs).toISOString(),
+  };
+  const updatePayload =
+    refreshed.scope !== undefined
+      ? {
+          ...baseUpdatePayload,
+          granted_scope: parseTikTokScopes(refreshed.scope).join(","),
+        }
+      : baseUpdatePayload;
 
-  if (connection.id) {
-    await updateQuery.eq("id", connection.id);
-  } else {
-    await updateQuery;
+  const runUpdate = async (payload: Record<string, unknown>) => {
+    const query = db
+      .from("channel_connections")
+      .update(payload)
+      .eq("workspace_id", workspaceId)
+      .eq("channel", "tiktok");
+    return connection.id ? await query.eq("id", connection.id) : await query;
+  };
+
+  const updateRes = await runUpdate(updatePayload);
+  const updateError = (updateRes as { error?: { code?: string; message?: string } | null } | null)?.error;
+  if (
+    updateError &&
+    refreshed.scope !== undefined &&
+    (updateError.code === "42703" || updateError.message?.includes("granted_scope"))
+  ) {
+    console.warn("[tiktok][oauth] granted_scope_column_missing", { workspaceId });
+    await runUpdate(baseUpdatePayload);
   }
 
   return { accessToken: refreshed.accessToken, refreshed: true };

@@ -135,6 +135,8 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     id: string;
     kind: string | null;
     mime_type: string | null;
+    width: number | null;
+    height: number | null;
     duration_seconds: number | null;
     thumbnail_asset_id: string | null;
   };
@@ -143,7 +145,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   if (assetIds.length > 0) {
     const { data: assetMetaRows } = await db
       .from("assets")
-      .select("id,kind,mime_type,duration_seconds,thumbnail_asset_id")
+      .select("id,kind,mime_type,width,height,duration_seconds,thumbnail_asset_id")
       .eq("workspace_id", workspace_id)
       .in("id", assetIds);
     for (const r of (assetMetaRows ?? []) as AssetMetaRow[]) {
@@ -241,6 +243,8 @@ export async function readReview(membership: Membership, requestedItemId?: strin
               url: videoUrl,
               posterUrl,
               mimeType: videoMeta?.mime_type ?? "video/mp4",
+              width: videoMeta?.width ?? null,
+              height: videoMeta?.height ?? null,
               durationSeconds: videoMeta?.duration_seconds ?? null,
             }
           : null,

@@ -413,6 +413,8 @@ async function runChannel(
         reason: error instanceof PublishPreflightError ? error.reason : undefined,
         status: error instanceof TikTokRejectionError ? error.status : undefined,
         apiCode: error instanceof TikTokRejectionError ? error.apiErrorCode ?? null : undefined,
+        apiMessage: error instanceof TikTokRejectionError ? error.apiErrorMessage ?? null : undefined,
+        logId: error instanceof TikTokRejectionError ? error.logId ?? null : undefined,
         externalCallStarted,
       });
     }

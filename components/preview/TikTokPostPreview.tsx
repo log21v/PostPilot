@@ -9,9 +9,32 @@ export interface TikTokPostPreviewProps {
   caption: string;
   videoUrl?: string | null;
   videoPosterUrl?: string | null;
+  /** Kích thước gốc của video/ảnh bìa (nếu đã biết) để dựng đúng khung ngang 16:9 hoặc dọc 9:16 ngay từ đầu. */
+  videoWidth?: number | null;
+  videoHeight?: number | null;
   /** Hiển thị nhãn "Riêng tư" ở góc ngoài khung video khi đăng ở chế độ SELF_ONLY. */
   privacyLevel?: string | null;
   device?: PreviewDevice;
+}
+
+export type TikTokVideoOrientation = "landscape" | "portrait";
+
+/** Xác định hướng video theo tỉ lệ thật (videoWidth/videoHeight hoặc kích thước ảnh bìa). Mặc định dọc 9:16 nếu chưa rõ. */
+export function resolveTikTokVideoOrientation(
+  width?: number | null,
+  height?: number | null,
+): TikTokVideoOrientation {
+  if (
+    typeof width === "number" &&
+    typeof height === "number" &&
+    Number.isFinite(width) &&
+    Number.isFinite(height) &&
+    width > 0 &&
+    height > 0
+  ) {
+    return width > height ? "landscape" : "portrait";
+  }
+  return "portrait";
 }
 
 export function isLongTikTokCaption(caption: string): boolean {
@@ -122,10 +145,26 @@ export function TikTokPostPreview({
   caption,
   videoUrl = null,
   videoPosterUrl = null,
+  videoWidth = null,
+  videoHeight = null,
   privacyLevel = "SELF_ONLY",
   device = "mobile",
 }: TikTokPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const mediaKey = videoUrl ?? videoPosterUrl ?? "";
+  const [measured, setMeasured] = useState<{
+    key: string;
+    width: number;
+    height: number;
+  } | null>(null);
+
+  const effectiveWidth =
+    measured && measured.key === mediaKey ? measured.width : videoWidth;
+  const effectiveHeight =
+    measured && measured.key === mediaKey ? measured.height : videoHeight;
+  const orientation = resolveTikTokVideoOrientation(effectiveWidth, effectiveHeight);
+  const isLandscape = orientation === "landscape";
+
   const { displayName, handle } = formatTikTokAccountLabel(accountName);
   const initial = getAvatarInitial(displayName);
   const segments = parseCaptionSegments(caption);
@@ -133,36 +172,45 @@ export function TikTokPostPreview({
   const isPrivate = !privacyLevel || privacyLevel === "SELF_ONLY";
   const isMobile = device === "mobile";
 
-  const videoSlot = (
-    <div className="relative flex aspect-[9/16] max-h-[460px] w-full items-center justify-center overflow-hidden bg-black">
-      {videoUrl ? (
-        <video
-          src={videoUrl}
-          poster={videoPosterUrl ?? undefined}
-          controls
-          playsInline
-          preload="metadata"
-          aria-label={`Video TikTok của ${displayName}`}
-          className="block h-full w-full bg-black object-contain"
-        />
-      ) : videoPosterUrl ? (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={videoPosterUrl}
-          alt={`Ảnh bìa video TikTok của ${displayName}`}
-          className="block h-full w-full object-contain"
-        />
-      ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-caption text-white/75">
-          <span>Chưa có video đính kèm</span>
-          <span className="text-[12px] text-white/55">TikTok chỉ đăng video (ưu tiên dọc 9:16)</span>
-        </div>
-      )}
-    </div>
-  );
+  const handleVideoMetadata = (width: number, height: number) => {
+    if (width > 0 && height > 0) {
+      setMeasured({ key: mediaKey, width, height });
+    }
+  };
 
-  const captionBlock = (
-    <div className="border-t border-white/10 bg-[#121212] px-3 py-2.5 text-left">
+  const renderMediaElement = () =>
+    videoUrl ? (
+      <video
+        src={videoUrl}
+        poster={videoPosterUrl ?? undefined}
+        controls
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={(event) => {
+          handleVideoMetadata(event.currentTarget.videoWidth, event.currentTarget.videoHeight);
+        }}
+        aria-label={`Video TikTok của ${displayName}`}
+        className="block h-full w-full bg-black object-contain"
+      />
+    ) : videoPosterUrl ? (
+      /* eslint-disable-next-line @next/next/no-img-element */
+      <img
+        src={videoPosterUrl}
+        alt={`Ảnh bìa video TikTok của ${displayName}`}
+        onLoad={(event) => {
+          handleVideoMetadata(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight);
+        }}
+        className="block h-full w-full object-contain"
+      />
+    ) : (
+      <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-caption text-white/75">
+        <span>Chưa có video đính kèm</span>
+        <span className="text-[12px] text-white/55">TikTok chỉ đăng video</span>
+      </div>
+    );
+
+  const accountAndCaptionContent = (
+    <>
       <div className="flex items-center gap-2">
         <span
           aria-hidden="true"
@@ -170,22 +218,22 @@ export function TikTokPostPreview({
         >
           {initial}
         </span>
-        <p className="min-w-0 truncate text-[13px] font-bold text-white" title={handle}>
+        <p className="min-w-0 truncate text-[13px] font-bold text-white drop-shadow-xs" title={handle}>
           {displayName}
         </p>
         <span
           aria-hidden="true"
-          className="ml-auto shrink-0 rounded-full bg-[#fe2c55] px-2.5 py-0.5 text-[11px] font-semibold text-white"
+          className="shrink-0 rounded-full bg-[#fe2c55] px-2.5 py-0.5 text-[11px] font-semibold text-white"
         >
           Follow
         </span>
       </div>
 
       {caption.trim().length > 0 && (
-        <div className="mt-1.5">
+        <div className="mt-1">
           <p
             className={[
-              "whitespace-pre-wrap break-words text-[13px] leading-snug text-white/95",
+              "whitespace-pre-wrap break-words text-[13px] leading-snug text-white/95 drop-shadow-xs",
               isLongCaption && !expanded ? "line-clamp-2" : "",
             ].join(" ")}
           >
@@ -203,20 +251,21 @@ export function TikTokPostPreview({
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
-              className="mt-0.5 cursor-pointer text-[12px] font-semibold text-white/75 hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="pointer-events-auto mt-0.5 cursor-pointer text-[12px] font-semibold text-white/80 hover:text-white hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               {expanded ? "thu gọn" : "thêm"}
             </button>
           )}
         </div>
       )}
-    </div>
+    </>
   );
 
   if (isMobile) {
     return (
       <div
         data-tiktok-preview="mobile"
+        data-video-orientation={orientation}
         aria-label={`Xem trước video TikTok của ${displayName}`}
         className="mx-auto w-full max-w-[300px] overflow-hidden rounded-[24px] border-2 border-input bg-black text-white shadow-sm"
       >
@@ -233,8 +282,13 @@ export function TikTokPostPreview({
           )}
         </div>
 
-        {videoSlot}
-        {captionBlock}
+        <div className="relative flex aspect-[9/16] max-h-[420px] w-full items-center justify-center overflow-hidden bg-black">
+          {renderMediaElement()}
+        </div>
+
+        <div className="border-t border-white/10 bg-[#121212] px-3 py-2.5 text-left">
+          {accountAndCaptionContent}
+        </div>
 
         {/* Thanh biểu tượng tương tác rút gọn — không bịa số liệu */}
         <div
@@ -261,29 +315,30 @@ export function TikTokPostPreview({
   return (
     <div
       data-tiktok-preview="desktop"
+      data-video-orientation={orientation}
       aria-label={`Xem trước video TikTok của ${displayName}`}
-      className="mx-auto w-full max-w-[760px] overflow-hidden rounded-card border border-white/15 bg-[#121212] text-white shadow-sm"
+      className="mx-auto w-full max-w-[840px] max-h-[560px] overflow-hidden rounded-card border border-white/15 bg-[#121212] text-white shadow-sm"
     >
-      <div className="flex min-h-[460px] items-stretch">
-        {/* Thanh bên trái tối giản của TikTok web */}
+      <div className="flex max-h-[558px] items-stretch">
+        {/* Thanh bên trái thu hẹp tối giản của TikTok web */}
         <aside
           aria-hidden="true"
-          className="hidden w-[144px] shrink-0 flex-col gap-2.5 border-r border-white/10 bg-[#121212] px-2.5 py-3 sm:flex"
+          className="hidden w-[116px] shrink-0 flex-col gap-2 border-r border-white/10 bg-[#121212] px-2 py-2.5 sm:flex"
         >
-          <div className="flex items-center gap-1.5 px-1 text-[14px] font-bold tracking-tight text-white">
+          <div className="flex items-center gap-1.5 px-1 text-[13px] font-bold tracking-tight text-white">
             <TikTokLogoMark />
             <span>TikTok</span>
           </div>
-          <div className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1.5 text-[12px] text-white/50">
+          <div className="flex items-center gap-1 rounded-full bg-white/10 px-2 py-1 text-[11px] text-white/50">
             <SearchIcon />
             <span className="truncate">Tìm kiếm</span>
           </div>
-          <ul className="mt-1 flex flex-col gap-1 text-[12px]">
+          <ul className="mt-0.5 flex flex-col gap-0.5 text-[11px]">
             {DESKTOP_NAV_ITEMS.map((item, index) => (
               <li
                 key={item}
                 className={[
-                  "rounded-control px-2.5 py-1.5",
+                  "truncate rounded-control px-2 py-1.5",
                   index === 0 ? "bg-white/10 font-semibold text-[#fe2c55]" : "text-white/70",
                 ].join(" ")}
               >
@@ -293,29 +348,48 @@ export function TikTokPostPreview({
           </ul>
         </aside>
 
-        {/* Vùng giữa: nhãn Riêng tư ngoài video + khung video đen bo góc + cột nút phải */}
-        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0b] px-3 py-3 sm:px-5">
+        {/* Vùng giữa: nhãn Riêng tư ngoài video + khung video theo tỉ lệ thật + cột nút phải */}
+        <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0b] px-3 py-2.5 sm:px-4">
           {isPrivate && (
-            <div className="mb-2 flex w-full justify-end">
+            <div className="mb-1.5 flex w-full justify-end">
               <span className="rounded-full bg-state-waiting-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-waiting">
                 Riêng tư
               </span>
             </div>
           )}
 
-          <div className="flex w-full items-end justify-center gap-3">
-            {/* Khung video lớn nền đen bo góc + tên tài khoản & caption dưới-trái, không đè thanh phát */}
-            <div className="w-full max-w-[320px] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-md">
-              {videoSlot}
-              {captionBlock}
+          <div className="flex w-full min-w-0 items-center justify-center gap-3">
+            {/* Khung video lớn nền đen bo góc: ngang 16:9 lấp đầy chiều rộng, dọc 9:16 nằm giữa */}
+            <div
+              data-tiktok-video-frame={orientation}
+              className={[
+                "relative overflow-hidden rounded-2xl border border-white/10 bg-black shadow-md",
+                isLandscape
+                  ? "aspect-video w-full max-h-[470px] flex-1"
+                  : "mx-auto aspect-[9/16] h-[460px] max-h-[460px] w-auto max-w-full",
+              ].join(" ")}
+            >
+              {renderMediaElement()}
+
+              {/* Tên tài khoản + Follow + caption dưới-trái TRONG video, đặt trên thanh phát với nền mờ chuyển đen */}
+              <div
+                className={[
+                  "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pt-10 text-left",
+                  videoUrl ? "pb-12" : "pb-3",
+                ].join(" ")}
+              >
+                <div className={isLandscape ? "max-w-[78%]" : "max-w-full"}>
+                  {accountAndCaptionContent}
+                </div>
+              </div>
             </div>
 
             {/* Cột nút dọc bên phải khung video — chỉ biểu tượng, không bịa số liệu */}
             <div
               aria-hidden="true"
-              className="flex shrink-0 flex-col items-center gap-2.5 pb-2 text-white"
+              className="flex shrink-0 flex-col items-center gap-2 text-white"
             >
-              <div className="mb-2 flex flex-col gap-1.5">
+              <div className="mb-1.5 flex flex-col gap-1.5">
                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/80">
                   <ChevronVerticalIcon direction="up" />
                 </span>

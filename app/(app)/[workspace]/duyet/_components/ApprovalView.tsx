@@ -106,6 +106,10 @@ export function outcomeMessage(result: ChannelOutcome): string {
       : "Chưa chắc bài đã lên Facebook/Instagram chưa. Hãy kiểm trên trang trước khi đăng lại.";
   }
   const lower = raw.toLowerCase();
+  // Với lỗi TikTok đã có mã lỗi gốc từ server ("Mã lỗi TikTok: ...") thì giữ nguyên để người duyệt/quản trị chẩn đoán được.
+  if (isTikTok && raw.includes("Mã lỗi TikTok:")) {
+    return raw;
+  }
   // Nếu server đã trả câu tiếng Việt thân thiện (không chứa mã kỹ thuật) thì giữ nguyên để không làm mất chi tiết lỗi theo từng kênh.
   if (VIETNAMESE_CHAR_PATTERN.test(raw) && !TECHNICAL_ERROR_PATTERN.test(raw)) {
     return raw;
@@ -145,7 +149,7 @@ export function needsTikTokReconnect(result: ChannelOutcome): boolean {
   if (result.channel !== "tiktok" || result.status !== "failed") return false;
   const raw = (result.message ?? result.error ?? "").toLowerCase();
   if (!raw) return false;
-  return /kết nối|chưa kết nối|hết hạn|thiếu quyền|target user|sandbox|token|oauth|unauthorized|forbidden|scope_not_authorized|access_token_invalid/i.test(
+  return /kết nối|chưa kết nối|hết hạn|thiếu quyền|target user|direct post|video\.publish|scope_not_authorized|access_token_invalid|access_token_expired|token_expired|invalid_token|user_has_no_permission|access_denied/i.test(
     raw,
   );
 }
@@ -236,6 +240,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     loaded: boolean;
     connected: boolean;
     needsReconnect: boolean;
+    missingPublishScope: boolean;
+    grantedScopes: string[];
     accountName: string | null;
     privacyOptions: string[];
     sandboxOnly: boolean;
@@ -243,6 +249,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
     loaded: false,
     connected: false,
     needsReconnect: false,
+    missingPublishScope: false,
+    grantedScopes: [],
     accountName: null,
     privacyOptions: ["SELF_ONLY"],
     sandboxOnly: true,
@@ -263,6 +271,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
           payload: {
             connected?: boolean;
             needsReconnect?: boolean;
+            missingPublishScope?: boolean;
+            grantedScopes?: string[];
             accountName?: string | null;
             privacyOptions?: string[];
             defaultPrivacyLevel?: string;
@@ -278,6 +288,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
             loaded: true,
             connected: Boolean(payload.connected),
             needsReconnect: Boolean(payload.needsReconnect),
+            missingPublishScope: Boolean(payload.missingPublishScope),
+            grantedScopes: Array.isArray(payload.grantedScopes) ? payload.grantedScopes : [],
             accountName: payload.accountName ?? null,
             privacyOptions: options,
             sandboxOnly: payload.sandboxOnly !== false,
@@ -776,6 +788,8 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   caption={combineCaptionWithHashtags(current.body, current.hashtags)}
                   videoUrl={current.video?.url ?? null}
                   videoPosterUrl={current.video?.posterUrl ?? null}
+                  videoWidth={current.video?.width ?? null}
+                  videoHeight={current.video?.height ?? null}
                   privacyLevel={tiktokPrivacyLevel}
                   device={previewDevice}
                 />
@@ -1003,7 +1017,19 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
 
               {showPublish && hasTikTokVariant && tiktokInfo.loaded && (
                 <div className="flex flex-wrap items-center gap-2 text-caption">
-                  {!tiktokInfo.connected || tiktokInfo.needsReconnect ? (
+                  {tiktokInfo.connected && tiktokInfo.missingPublishScope ? (
+                    <>
+                      <span className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1 font-medium text-state-action">
+                        Kết nối TikTok chưa có quyền đăng video
+                      </span>
+                      <a
+                        href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/duyet?item=${review.id}`)}`}
+                        className="inline-flex min-h-[2rem] items-center rounded-control border border-primary bg-primary-soft px-2.5 py-1 font-semibold text-brand-dark hover:bg-primary hover:text-primary-foreground"
+                      >
+                        Kết nối lại
+                      </a>
+                    </>
+                  ) : !tiktokInfo.connected || tiktokInfo.needsReconnect ? (
                     <a
                       href={`/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/duyet?item=${review.id}`)}`}
                       className="inline-flex min-h-[2rem] items-center rounded-control border border-primary bg-primary-soft px-2.5 py-1 font-semibold text-brand-dark hover:bg-primary hover:text-primary-foreground"

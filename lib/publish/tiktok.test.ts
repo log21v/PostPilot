@@ -3,11 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  classifyTikTokRejection,
   initTikTokVideoPublish,
   pollTikTokPublishStatus,
   publishTikTokVideo,
   queryTikTokCreatorInfo,
   resolveTikTokPrivacyLevel,
+  sanitizeTikTokErrorMessage,
   TIKTOK_CREATOR_INFO_URL,
   TIKTOK_STATUS_FETCH_URL,
   TIKTOK_VIDEO_INIT_URL,
@@ -247,27 +249,39 @@ describe("tiktok publish connector", () => {
     ]);
   });
 
-  it("queryTikTokCreatorInfo phân biệt rõ lỗi token hết hạn, thiếu scope và app Sandbox/Target Users", async () => {
+  it("queryTikTokCreatorInfo phân biệt rõ lỗi token hết hạn, thiếu scope và app Sandbox/Target Users kèm mã lỗi gốc và log_id", async () => {
     const expiredFetch = vi.fn(async () =>
       new Response(
-        JSON.stringify({ error: { code: "access_token_invalid", message: "invalid" } }),
+        JSON.stringify({
+          error: {
+            code: "access_token_invalid",
+            message: "The access token is invalid or expired.",
+            log_id: "20261206111111ABCDEF",
+          },
+        }),
         { status: 401 },
       ),
     ) as unknown as typeof fetch;
 
     await expect(queryTikTokCreatorInfo("bad_token", { fetch: expiredFetch })).rejects.toThrow(
-      /Kết nối TikTok đã hết hạn hoặc thiếu quyền/,
+      /Phiên kết nối TikTok đã hết hạn.*Mã lỗi TikTok: access_token_invalid.*log_id 20261206111111ABCDEF/,
     );
 
     const scopeFetch = vi.fn(async () =>
       new Response(
-        JSON.stringify({ error: { code: "scope_not_authorized", message: "missing scope" } }),
+        JSON.stringify({
+          error: {
+            code: "scope_not_authorized",
+            message: "The user did not authorize the scope required for completing this request.",
+            log_id: "20261206222222XYZ",
+          },
+        }),
         { status: 403 },
       ),
     ) as unknown as typeof fetch;
 
     await expect(queryTikTokCreatorInfo("no_scope", { fetch: scopeFetch })).rejects.toThrow(
-      /thiếu quyền đăng video/,
+      /Content Posting API và Direct Post.*video\.publish.*Mã lỗi TikTok: scope_not_authorized.*log_id 20261206222222XYZ/,
     );
 
     const sandboxFetch = vi.fn(async () =>
@@ -278,7 +292,79 @@ describe("tiktok publish connector", () => {
     ) as unknown as typeof fetch;
 
     await expect(queryTikTokCreatorInfo("sandbox_token", { fetch: sandboxFetch })).rejects.toThrow(
-      /Target Users/,
+      /Target Users.*Mã lỗi TikTok: user_has_no_permission/,
     );
+  });
+
+  it("classifyTikTokRejection phân loại rõ từng mã lỗi TikTok đã biết, mã lạ giữ mã gốc và không lộ token", () => {
+    const unaudited = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      403,
+      "unaudited_client_can_only_post_to_private_accounts",
+      "Please review our integration guidelines",
+      "log_unaudited_1",
+    );
+    expect(unaudited).toContain("chế độ riêng tư");
+    expect(unaudited).toContain("SELF_ONLY");
+    expect(unaudited).toContain("Mã lỗi TikTok: unaudited_client_can_only_post_to_private_accounts");
+    expect(unaudited).toContain("log_id log_unaudited_1");
+
+    const spam = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      429,
+      "spam_risk_too_many_posts",
+      "Too many posts",
+      "log_spam_1",
+    );
+    expect(spam).toContain("giới hạn tần suất đăng bài");
+    expect(spam).toContain("Mã lỗi TikTok: spam_risk_too_many_posts");
+
+    const cap = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      403,
+      "reached_active_user_cap",
+      "Active user cap reached",
+      "log_cap_1",
+    );
+    expect(cap).toContain("giới hạn số người dùng hoạt động");
+    expect(cap).toContain("Mã lỗi TikTok: reached_active_user_cap");
+
+    const urlUnverified = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      403,
+      "url_ownership_unverified",
+      "URL ownership not verified",
+      "log_url_1",
+    );
+    expect(urlUnverified).toContain("xác minh");
+    expect(urlUnverified).toContain("Mã lỗi TikTok: url_ownership_unverified");
+
+    const invalidParam = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      400,
+      "invalid_param",
+      "Invalid video format",
+      "log_param_1",
+    );
+    expect(invalidParam).toContain("định dạng video");
+    expect(invalidParam).toContain("Mã lỗi TikTok: invalid_param");
+
+    const unknown = classifyTikTokRejection(
+      "khởi tạo phiên đăng video TikTok",
+      400,
+      "some_future_tiktok_code",
+      "Unexpected error",
+      "log_unknown_1",
+    );
+    expect(unknown).toContain("Mã lỗi TikTok: some_future_tiktok_code");
+    expect(unknown).toContain("log_id log_unknown_1");
+
+    // Sanitize không để lộ token nếu error.message có chứa chuỗi token
+    const sanitized = sanitizeTikTokErrorMessage(
+      "Invalid Bearer act.secret_token_value_12345678901234567890 access_token=tok_xyz",
+    );
+    expect(sanitized).not.toContain("secret_token_value");
+    expect(sanitized).not.toContain("tok_xyz");
+    expect(sanitized).toContain("[redacted]");
   });
 });
