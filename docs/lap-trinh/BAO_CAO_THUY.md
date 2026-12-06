@@ -1171,3 +1171,25 @@ feat/mt-p3a-analyze-image
 - T2: thay câu trên bằng "Tag 3 người bạn cùng lớp vào bài để nhận quà nhé." → cờ "Lời kêu gọi câu tương tác"; Gemini bước 4 cũng xác nhận; 2 cờ T3 tự đóng.
 - T4 chưa thử trên màn hình (NST chưa kết nối TikTok và cần tải video); đã có test.
 - Gemini: 6 lượt (bước 1, 2, 3 Flash; bước 4 Hydrogen × 3 do kiểm lại sau mỗi lần sửa), khoảng **0,058 USD**. Bản nháp thử còn trong DB ở trạng thái nháp, chưa gửi duyệt.
+
+## Phản hồi của Long 07/12 (8 mục) — 07/12/2026 khoảng 02:00–03:30 (giờ VN)
+
+**Nhánh:** `feat/long-phan-hoi-0712` · **Trạng thái:** xong #1–#6, #8; #7 (tab Kết quả) Long đang làm, không đụng · Code không gọi Gemini; lần thử localhost không gọi Gemini.
+
+| # | Long chốt | Đã làm |
+|---|---|---|
+| 1 | Hashtag theo gợi ý | Khung 5 loại (thương hiệu, tagline/chiến dịch, chủ đề, vị trí, mục đích) trong `buildHashtagGuidance` (`lib/pipeline/brand.ts`). Facebook 1–3 (trước 3–7), Instagram đúng 5, TikTok 3–5 trộn rộng/hẹp + thương hiệu. Hồ sơ DN thêm ô "Hashtag thương hiệu", "Hashtag tagline hoặc chiến dịch"; vị trí lấy từ ô "Khu vực" |
+| 2 | Hạn chế gạch đầu dòng; không nhắc nền tảng khác, không link, kể cả chân bài | Prompt (`CHANNEL_RULES`, humanizer): viết câu liền mạch, chỉ liệt kê khi ≥ 3 ý, tối đa 1 danh sách, TikTok không liệt kê; không link, không nhắc nền tảng khác. Luật mới `LAYOUT_BULLET_LIST` (Thông tin) trong `layout.ts` (không tạo file mới). Nâng lên **Phải sửa** (vẫn bỏ qua được kèm lý do, D53): link trong bài (`POST_LINK` cho FB/TikTok, `IG_LINK_IN_CAPTION`), link trong chân bài (`FOOTER_LINK`), nhắc nền tảng khác ở thân bài, kéo sang nền tảng khác. Hồ sơ DN **từ chối lưu chân bài có link** |
+| 3 | Thêm phân loại Mass media, chỉ là tính năng mở rộng đang cập nhật | Thẻ "Truyền thông đại chúng (Mass media) — Đang cập nhật" ở Hồ sơ DN và bước "Bài này dành cho nhóm khách nào?"; chỉ hiển thị, chưa chọn được, chưa vào bước phân nhóm |
+| 4 | Tỉ lệ ổn; để ý Instagram; ngang, dọc, vuông | Rà `lib/image/channel.ts`: vuông 1:1, dọc 4:5, ngang tới 1.91:1 giữ nguyên; dọc hơn 4:5 (3:4, 9:16) cắt về 4:5; ngang hơn 1.91 cắt về 1.91. Lỗ hổng thật: **bộ nhiều ảnh Instagram bị cắt theo tỉ lệ ảnh đầu** → thêm cảnh báo `IG_CAROUSEL_MIXED_RATIO` (Nên xem lại) khi bộ ảnh lẫn tỉ lệ |
+| 5 | Chỉ còn Admin (mọi việc) và Biên tập viên (viết bài, xem kế hoạch) | Duyệt, đăng, lên lịch, xóa, khôi phục, kết nối TikTok, sửa Hồ sơ DN: chỉ Admin. Biên tập viên: tạo/sửa bài, gửi duyệt, tải ảnh, xem Bản nháp và Kế hoạch. Menu Biên tập viên ẩn Kết quả, Cài đặt; trang Cài đặt chặn người không phải Admin. Vai trò cũ (reviewer, specialist) chỉ còn xem. **DB (Thùy được phép ghi việc này):** Tuấn → Admin Ecomdy, Huy → Biên tập viên |
+| 6 | Chữ ký email cách A | Ô "Chữ ký email" trong Hồ sơ DN; tự gắn cuối mọi bản nháp email, gỡ ra trước khi kiểm (server + kiểm lại khi sửa tay), AI sửa bài không đụng chữ ký (`lib/pipeline/postFooter.ts`) |
+| 8 | Tạo bảng theo đề xuất | Tab "Người trong nhóm" làm thật (thay dữ liệu mẫu): danh sách thành viên + email, đổi vai trò Admin/Biên tập viên, gỡ, thêm theo email của tài khoản đã có (tài khoản mới vẫn tạo ở Supabase Auth); không cho hạ/gỡ Admin cuối cùng. "Tạo thương hiệu mới": người tạo là Admin. Trang Cài đặt và Tạo bài mới dùng tên thật của thương hiệu (thương hiệu mới không còn hiện "Ecomdy" và nội dung mẫu) |
+
+**Đụng thư mục của Ngân (để thực hiện #5):** `duyet/` (route quyền), `kho-media/` (route quyền), `lib/approval/`, `lib/publish/publish.ts`, `lib/scheduler/`, `app/api/tiktok/`, `_components/WorkspaceNav.tsx`, `layout.tsx` — chỉ đổi danh sách vai trò, không đổi logic khác. Có thể đụng PR prompt của Long ở `generateVariants.ts` (#1, #2).
+
+**Thử localhost:**
+- Vy (Biên tập viên): menu chỉ còn Tạo bài mới, Bản nháp, Kế hoạch; mở Cài đặt bị chặn; Bản nháp không có nút Duyệt/Đăng/Xóa.
+- Hạnh (Admin): đủ 5 mục; Hồ sơ DN có ô hashtag, chữ ký email, thẻ Mass media; tab Người trong nhóm hiện đúng 2 thành viên; hạ Admin cuối → "Thương hiệu cần ít nhất 1 quản trị viên."; thêm email không có tài khoản → báo đúng; tạo thương hiệu test **"Bánh Mì Gió Biển"** (`banh-mi-gio-bien`, hư cấu, Hạnh là Admin) → chuyển sang Cài đặt của thương hiệu mới, hiện đúng tên.
+
+**Kiểm:** `npm run check` xanh (1197 test, thêm test cho từng mục: `members.test.ts`, bổ sung `layout`, `policyChecks`, `crossPlatformVideo`, `businessProfile`, `postFooter`, sửa test cũ theo quyền mới), `npm run build` xanh.

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { Notice } from "@/components/ui";
-import { requireWorkspace } from "@/lib/auth/workspaces";
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { loadStoredBusinessProfile, type StoredBusinessProfile } from "@/lib/pipeline/workspaceBrand";
 import { createAdminClient } from "@/lib/supabase/server";
@@ -20,6 +20,9 @@ async function SettingsBody({
   const member = await requireWorkspace(workspace);
 
   // Long 07/12: chỉ Admin vào Cài đặt (Biên tập viên chỉ viết bài và xem kế hoạch).
+  // Tên thật của thương hiệu (thương hiệu mới tạo không có trong dữ liệu mẫu).
+  const workspaceName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name ?? data.workspaceName;
+
   if (member.role !== "admin") {
     return (
       <Notice
@@ -67,7 +70,7 @@ async function SettingsBody({
         </h1>
         <p className="mt-2 text-body text-muted-foreground">
           Hồ sơ doanh nghiệp, kênh đăng và thành viên cho{" "}
-          {data.workspaceName}.
+          {workspaceName}.
         </p>
       </header>
 
@@ -77,7 +80,7 @@ async function SettingsBody({
         profileContent={
           <BusinessProfilePanel
             workspace={workspace}
-            workspaceName={data.workspaceName}
+            workspaceName={workspaceName}
             canEdit={member.role === "admin"}
             initialInput={stored.input}
             initialProfile={stored.ai}
