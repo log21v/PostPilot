@@ -28,29 +28,51 @@ describe("uploadQueueLogic", () => {
     expect(await runWithConcurrency([], 3, async () => 1)).toEqual([]);
   });
 
-  it("planBatchAddFiles lọc tệp lỗi, giữ tệp hợp lệ và chặn vượt MAX_SOCIAL_IMAGES_HARD (30)", () => {
+  it("planBatchAddFiles lọc tệp lỗi, giữ tệp hợp lệ, chặn trộn ảnh/video và chặn vượt MAX_SOCIAL_IMAGES_HARD (30)", () => {
     const img = (n: number) => ({ name: `anh-${n}.jpg`, type: "image/jpeg", size: 1024 });
-    const vid = { name: "clip.mp4", type: "video/mp4", size: 2048 };
+    const badVid = { name: "clip.webm", type: "video/webm", size: 2048 };
+    const mp4 = (n: number) => ({ name: `reel-${n}.mp4`, type: "video/mp4", size: 2048 });
 
-    // Lẫn 1 video và 2 ảnh hợp lệ -> nhận 2 ảnh, báo đã bỏ qua 1 tệp
-    const mixed = planBatchAddFiles([img(1), vid, img(2)], 0, MAX_SOCIAL_IMAGES_HARD);
-    expect(mixed.accepted.map((f) => f.name)).toEqual(["anh-1.jpg", "anh-2.jpg"]);
-    expect(mixed.rejectedCount).toBe(1);
-    expect(mixed.truncatedCount).toBe(0);
-    expect(mixed.errorMessage).toMatch(/bỏ qua 1 tệp/i);
+    // Lẫn 1 tệp định dạng lỗi và 2 ảnh hợp lệ -> nhận 2 ảnh, báo đã bỏ qua 1 tệp
+    const withInvalid = planBatchAddFiles([img(1), badVid, img(2)], 0, MAX_SOCIAL_IMAGES_HARD, "empty");
+    expect(withInvalid.accepted.map((f) => f.name)).toEqual(["anh-1.jpg", "anh-2.jpg"]);
+    expect(withInvalid.rejectedCount).toBe(1);
+    expect(withInvalid.truncatedCount).toBe(0);
+    expect(withInvalid.errorMessage).toMatch(/bỏ qua 1 tệp/i);
+
+    // Chọn lẫn ảnh và video MP4 cùng lúc -> chặn trộn
+    const mixed = planBatchAddFiles([img(1), mp4(1)], 0, MAX_SOCIAL_IMAGES_HARD, "empty");
+    expect(mixed.accepted).toHaveLength(0);
+    expect(mixed.errorMessage).toMatch(/Không thể trộn ảnh và video/i);
+
+    // Chọn 2 video MP4 -> chỉ nhận video đầu tiên
+    const twoVideos = planBatchAddFiles([mp4(1), mp4(2)], 0, MAX_SOCIAL_IMAGES_HARD, "empty");
+    expect(twoVideos.accepted.map((f) => f.name)).toEqual(["reel-1.mp4"]);
+    expect(twoVideos.truncatedCount).toBe(1);
+
+    // Đã có video -> khóa thêm ảnh hoặc video mới
+    const lockedByVideo = planBatchAddFiles([img(1)], 1, MAX_SOCIAL_IMAGES_HARD, "video");
+    expect(lockedByVideo.accepted).toHaveLength(0);
+    expect(lockedByVideo.errorMessage).toMatch(/chỉ được đính kèm 1 video/i);
+
+    // Đã có ảnh -> khóa thêm video
+    const lockedByImage = planBatchAddFiles([mp4(1)], 1, MAX_SOCIAL_IMAGES_HARD, "image");
+    expect(lockedByImage.accepted).toHaveLength(0);
+    expect(lockedByImage.errorMessage).toMatch(/Không thể trộn ảnh và video/i);
 
     // Đang có 28 ảnh, thêm 5 ảnh -> chỉ nhận 2 ảnh đầu và báo giới hạn 30
     const truncated = planBatchAddFiles(
       [img(1), img(2), img(3), img(4), img(5)],
       28,
       MAX_SOCIAL_IMAGES_HARD,
+      "image",
     );
     expect(truncated.accepted).toHaveLength(2);
     expect(truncated.truncatedCount).toBe(3);
     expect(truncated.errorMessage).toMatch(/tối đa 30 ảnh/);
 
     // Đã đủ 30 ảnh -> không nhận thêm
-    const full = planBatchAddFiles([img(1)], 30, MAX_SOCIAL_IMAGES_HARD);
+    const full = planBatchAddFiles([img(1)], 30, MAX_SOCIAL_IMAGES_HARD, "image");
     expect(full.accepted).toHaveLength(0);
     expect(full.truncatedCount).toBe(1);
     expect(full.errorMessage).toMatch(/Đã đạt giới hạn tối đa 30 ảnh/);

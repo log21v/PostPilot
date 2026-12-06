@@ -40,6 +40,7 @@ import {
   createSignedUpload,
   getSignedMediaUrl,
   getSignedMediaUrls,
+  isAllowedVideoMime,
   MediaNotFoundError,
   MediaValidationError,
 } from "./signed";
@@ -57,13 +58,34 @@ describe("media signed URLs", () => {
     mockCreateSignedUrls.mockReset();
   });
 
-  it("createSignedUpload từ chối file video hoặc định dạng không phải ảnh", async () => {
+  it("createSignedUpload từ chối định dạng không hỗ trợ và cho phép video MP4/MOV", async () => {
     mockRequireMembership.mockResolvedValue({ role: "editor" });
 
     await expect(
-      createSignedUpload("u-1", "w-1", "clip.mp4", "video/mp4")
+      createSignedUpload("u-1", "w-1", "clip.webm", "video/webm")
+    ).rejects.toBeInstanceOf(MediaValidationError);
+    await expect(
+      createSignedUpload("u-1", "w-1", "doc.pdf", "application/pdf")
     ).rejects.toBeInstanceOf(MediaValidationError);
     expect(mockCreateSignedUploadUrl).not.toHaveBeenCalled();
+
+    expect(isAllowedVideoMime("video/mp4")).toBe(true);
+    expect(isAllowedVideoMime("video/quicktime")).toBe(true);
+    expect(isAllowedVideoMime("video/webm")).toBe(false);
+
+    mockCreateSignedUploadUrl.mockResolvedValue({
+      data: {
+        signedUrl: "https://example.supabase.co/storage/v1/upload/sign/media/w-1/v.mp4?token=t",
+        token: "t",
+        path: "w-1/v.mp4",
+      },
+      error: null,
+    });
+    const mp4 = await createSignedUpload("u-1", "w-1", "reel.mp4", "video/mp4");
+    expect(mp4.storagePath).toMatch(/^w-1\/[0-9a-f-]+\.mp4$/);
+
+    const mov = await createSignedUpload("u-1", "w-1", "reel.mov", "video/quicktime");
+    expect(mov.storagePath).toMatch(/^w-1\/[0-9a-f-]+\.mov$/);
   });
 
   it("createSignedUpload cấp URL tải lên đúng đường dẫn {workspace_id}/{asset_id}.{ext}", async () => {

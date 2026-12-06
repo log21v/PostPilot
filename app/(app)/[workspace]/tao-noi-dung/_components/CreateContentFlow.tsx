@@ -45,6 +45,7 @@ import {
   mergeImageFlagsIntoReviews,
   MISSING_SOCIAL_IMAGE_ERROR,
   previewUrlsForChannel,
+  videoPreviewForChannel,
   readyImagesSignature,
   reviewFlagsForAttachedImages,
   type AttachedImageState,
@@ -1686,6 +1687,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       effectiveDrafts && effectiveDrafts.length > 0
         ? previewUrlsForChannel(effectiveDrafts[0].channel, attachedImages)
         : [];
+    const fallbackVideoPreview =
+      effectiveDrafts && effectiveDrafts.length > 0
+        ? videoPreviewForChannel(effectiveDrafts[0].channel, attachedImages)
+        : null;
     const validActivePreview =
       activePreview && effectiveDrafts?.some((d) => draftRefOf(d) === activePreview.ref)
         ? activePreview
@@ -1696,6 +1701,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               caption: combineCaptionWithHashtags(effectiveDrafts[0].text, effectiveDrafts[0].hashtags),
               imageUrl: fallbackPreviewUrls[0] ?? null,
               imageUrls: fallbackPreviewUrls,
+              videoUrl: fallbackVideoPreview?.videoUrl ?? null,
+              videoPosterUrl: fallbackVideoPreview?.posterUrl ?? null,
             }
           : null;
     const canShowLivePlatformPreview =
@@ -1920,6 +1927,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                     pageName={resolveFacebookPageName(data.workspaceName)}
                     caption={validActivePreview.caption}
                     imageUrls={validActivePreview.imageUrls}
+                    videoUrl={validActivePreview.videoUrl ?? null}
+                    videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     device={previewDevice}
                   />
                 ) : (
@@ -1927,6 +1936,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                     username={resolveInstagramUsername(data.workspaceName)}
                     caption={validActivePreview.caption}
                     imageUrls={validActivePreview.imageUrls}
+                    videoUrl={validActivePreview.videoUrl ?? null}
+                    videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     device={previewDevice}
                   />
                 )}

@@ -144,7 +144,42 @@ export interface DraftItemInput {
 }
 
 export const MISSING_SOCIAL_IMAGE_ERROR =
-  "Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.";
+  "Bài Facebook/Instagram cần 1 ảnh hoặc 1 video. Bấm Thêm ảnh/video ở cột trái.";
+
+export const MIXED_IMAGE_VIDEO_ERROR =
+  "Không thể trộn ảnh và video trong cùng một bài. Hãy chỉ chọn ảnh hoặc chỉ chọn 1 video.";
+
+export const MULTIPLE_VIDEO_ERROR =
+  "Mỗi bài chỉ được đính kèm đúng 1 video.";
+
+export interface AssetKindMeta {
+  id: string;
+  kind?: string | null;
+  mime_type?: string | null;
+}
+
+export function isVideoAssetMeta(asset: AssetKindMeta | undefined): boolean {
+  if (!asset) return false;
+  if (asset.kind === "video") return true;
+  if (typeof asset.mime_type === "string" && asset.mime_type.startsWith("video/")) return true;
+  return false;
+}
+
+/**
+ * Kiểm tra tập asset đính kèm cho bài mạng xã hội:
+ * - Nếu có video thì bài chỉ được có đúng 1 video, không trộn với ảnh.
+ * - Trả chuỗi lỗi tiếng Việt nếu vi phạm, `null` nếu hợp lệ.
+ */
+export function validateSocialAssetKinds(assets: readonly AssetKindMeta[]): string | null {
+  if (assets.length <= 1) return null;
+  let videoCount = 0;
+  for (const a of assets) {
+    if (isVideoAssetMeta(a)) videoCount += 1;
+  }
+  if (videoCount === 0) return null;
+  if (videoCount === assets.length) return MULTIPLE_VIDEO_ERROR;
+  return MIXED_IMAGE_VIDEO_ERROR;
+}
 
 function isSocialChannel(channel?: string): channel is "facebook" | "instagram" {
   return channel === "facebook" || channel === "instagram";
@@ -282,14 +317,25 @@ export async function saveDraftItem(
   if (candidateAssetIds.length > 0) {
     const { data } = await db
       .from("assets")
-      .select("id")
+      .select("id, kind, mime_type")
       .in("id", candidateAssetIds)
       .eq("workspace_id", ws);
-    const found = new Set(((data ?? []) as { id: string }[]).map((row) => row.id));
+    const assetRows = (data ?? []) as AssetKindMeta[];
+    const byId = new Map(assetRows.map((row) => [row.id, row]));
+    const found = new Set(byId.keys());
     const ownedSocial = rawSocial.map((id) => (found.has(id) ? id : ""));
     const ownedFb = rawFb.map((id) => (found.has(id) ? id : ""));
     verifiedSocialIds = dedupeAssetIds(ownedSocial);
     verifiedFbIds = pairFacebookAssetIds(ownedFb, ownedSocial);
+
+    const socialKindErr = validateSocialAssetKinds(
+      verifiedSocialIds.map((id) => byId.get(id)!).filter(Boolean),
+    );
+    if (socialKindErr) throw new SubmitValidationError(socialKindErr);
+    const fbKindErr = validateSocialAssetKinds(
+      verifiedFbIds.map((id) => byId.get(id)!).filter(Boolean),
+    );
+    if (fbKindErr) throw new SubmitValidationError(fbKindErr);
   }
 
   const codes = [...new Set(variants.map((v) => v.segment_id).filter((c): c is string => !!c))];
@@ -677,21 +723,33 @@ export async function submitDraftForApproval(
     ...new Set(
       input.variants.flatMap((v) => {
         const existing = existingById.get(v.variantId);
-        if (!v.assetIds || (existing?.channel && !isSocialChannel(existing.channel))) return [];
-        return v.assetIds;
+        if (existing?.channel && !isSocialChannel(existing.channel)) return [];
+        const ids = v.assetIds !== undefined ? v.assetIds : (existing?.asset_ids ?? []);
+        return ids;
       }),
     ),
   ];
+  const assetMetaById = new Map<string, AssetKindMeta>();
   if (requestedAssetIds.length > 0) {
     const { data: ownedAssets, error: assetsErr } = await db
       .from("assets")
-      .select("id")
+      .select("id, kind, mime_type")
       .eq("workspace_id", ws)
       .in("id", requestedAssetIds);
-    if (assetsErr) throw new Error(`Không kiểm tra được ảnh đính kèm: ${assetsErr.message}`);
-    const ownedAssetIds = new Set(((ownedAssets ?? []) as { id: string }[]).map((r) => r.id));
-    if (requestedAssetIds.some((id) => !ownedAssetIds.has(id))) {
-      throw new SubmitValidationError("Ảnh đính kèm không thuộc thương hiệu này. Hãy tải lại ảnh.");
+    if (assetsErr) throw new Error(`Không kiểm tra được tệp đính kèm: ${assetsErr.message}`);
+    const rows = (ownedAssets ?? []) as AssetKindMeta[];
+    for (const r of rows) assetMetaById.set(r.id, r);
+    const explicitAssetIds = new Set(
+      input.variants.flatMap((v) => {
+        const existing = existingById.get(v.variantId);
+        if (!v.assetIds || (existing?.channel && !isSocialChannel(existing.channel))) return [];
+        return v.assetIds;
+      }),
+    );
+    for (const id of explicitAssetIds) {
+      if (!assetMetaById.has(id)) {
+        throw new SubmitValidationError("Ảnh hoặc video đính kèm không thuộc thương hiệu này. Hãy tải lại.");
+      }
     }
   }
 
@@ -709,7 +767,13 @@ export async function submitDraftForApproval(
         throw new SubmitValidationError(MISSING_SOCIAL_IMAGE_ERROR);
       }
       if (new Set(nextAssetIds).size !== nextAssetIds.length) {
-        throw new SubmitValidationError("Danh sách ảnh đính kèm bị trùng lặp. Hãy kiểm tra lại ảnh của bài.");
+        throw new SubmitValidationError("Danh sách tệp đính kèm bị trùng lặp. Hãy kiểm tra lại.");
+      }
+      const kindErr = validateSocialAssetKinds(
+        nextAssetIds.map((id) => assetMetaById.get(id)).filter((a): a is AssetKindMeta => Boolean(a)),
+      );
+      if (kindErr) {
+        throw new SubmitValidationError(kindErr);
       }
       const countFlags = checkChannelImageCount(socialChannel, nextAssetIds.length);
       if (countFlags.length > 0) {

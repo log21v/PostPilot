@@ -16,6 +16,10 @@ export interface ImageLightboxProps {
   src?: string | null;
   /** Danh sách nhiều ảnh để trượt qua lại trong hộp xem ảnh lớn. */
   urls?: readonly string[];
+  /** Đường dẫn video nếu đang mở xem video thay cho ảnh. */
+  videoUrl?: string | null;
+  /** Ảnh bìa (poster) hiển thị trước khi phát video. */
+  videoPoster?: string | null;
   /** Chỉ số ảnh mở đầu tiên trong `urls` (0-based, mặc định 0). */
   initialIndex?: number;
   alt: string;
@@ -80,6 +84,8 @@ export function ImageLightbox({
   open,
   src = null,
   urls,
+  videoUrl = null,
+  videoPoster = null,
   initialIndex = 0,
   alt,
   caption = null,
@@ -90,11 +96,16 @@ export function ImageLightbox({
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
 
+  const cleanVideoUrl = videoUrl?.trim() || null;
   const resolvedUrls = useMemo(() => resolveLightboxUrls(urls, src), [urls, src]);
-  const total = resolvedUrls.length;
+  const total = cleanVideoUrl ? 1 : resolvedUrls.length;
   const isVisible = open && total > 0;
   const clampedInitial = clampLightboxIndex(initialIndex, total);
-  const sessionKey = isVisible ? `${clampedInitial}:${resolvedUrls.join("\0")}` : "";
+  const sessionKey = isVisible
+    ? cleanVideoUrl
+      ? `video:${cleanVideoUrl}`
+      : `${clampedInitial}:${resolvedUrls.join("\0")}`
+    : "";
 
   const [navState, setNavState] = useState<{ sessionKey: string; index: number }>({
     sessionKey: "",
@@ -106,8 +117,9 @@ export function ImageLightbox({
       ? clampLightboxIndex(navState.index, total)
       : clampedInitial;
 
-  const currentSrc = resolvedUrls[activeIndex] ?? null;
-  const isMulti = total > 1;
+  const currentSrc = cleanVideoUrl ?? resolvedUrls[activeIndex] ?? null;
+  const isVideo = Boolean(cleanVideoUrl);
+  const isMulti = !isVideo && total > 1;
   const hasPrev = isMulti && activeIndex > 0;
   const hasNext = isMulti && activeIndex < total - 1;
 
@@ -171,7 +183,13 @@ export function ImageLightbox({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={isMulti ? `Xem ảnh ${activeIndex + 1} trên ${total}` : "Xem ảnh lớn"}
+      aria-label={
+        isVideo
+          ? "Xem video lớn"
+          : isMulti
+            ? `Xem ảnh ${activeIndex + 1} trên ${total}`
+            : "Xem ảnh lớn"
+      }
       onClick={(event) => {
         if (shouldCloseLightboxOnBackdropClick(event.target === event.currentTarget)) {
           onClose();
@@ -221,15 +239,26 @@ export function ImageLightbox({
         onClick={(event) => event.stopPropagation()}
         className="flex max-h-[92vh] max-w-[92vw] flex-col items-center gap-2"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={currentSrc}
-          alt={resolvedAlt}
-          className={[
-            "max-h-[85vh] rounded-card object-contain shadow-2xl",
-            isMulti ? "max-w-[calc(100vw-6.5rem)] sm:max-w-[82vw]" : "max-w-[90vw]",
-          ].join(" ")}
-        />
+        {isVideo ? (
+          <video
+            src={currentSrc}
+            poster={videoPoster ?? undefined}
+            controls
+            autoPlay
+            playsInline
+            className="max-h-[85vh] max-w-[90vw] rounded-card bg-black shadow-2xl"
+          />
+        ) : (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={currentSrc}
+            alt={resolvedAlt}
+            className={[
+              "max-h-[85vh] rounded-card object-contain shadow-2xl",
+              isMulti ? "max-w-[calc(100vw-6.5rem)] sm:max-w-[82vw]" : "max-w-[90vw]",
+            ].join(" ")}
+          />
+        )}
         {(isMulti || caption) && (
           <figcaption className="flex max-w-[85vw] flex-wrap items-center justify-center gap-2">
             {isMulti && (

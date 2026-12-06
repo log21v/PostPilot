@@ -93,6 +93,7 @@ import {
   countActiveAttachedImages,
   isImageFlag,
   previewUrlsForChannel,
+  videoPreviewForChannel,
   type AttachedImageState,
 } from "./attachImageLogic";
 import { ImageLightbox } from "@/components/preview/ImageLightbox";
@@ -194,6 +195,8 @@ export interface LivePreviewSnapshot {
   caption: string;
   imageUrl: string | null;
   imageUrls: readonly string[];
+  videoUrl?: string | null;
+  videoPosterUrl?: string | null;
   segmentName?: string;
 }
 
@@ -1228,6 +1231,10 @@ function DraftCard({
     () => previewUrlsForChannel(draft.channel, attachedImages),
     [draft.channel, attachedImages],
   );
+  const channelVideoPreview = useMemo(
+    () => videoPreviewForChannel(draft.channel, attachedImages),
+    [draft.channel, attachedImages],
+  );
 
   return (
     <article
@@ -1627,6 +1634,8 @@ function DraftCard({
                     pageName={resolveFacebookPageName(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
                     imageUrls={channelPreviewUrls}
+                    videoUrl={channelVideoPreview?.videoUrl ?? null}
+                    videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     device={previewDevice}
                   />
                 ) : (
@@ -1634,6 +1643,8 @@ function DraftCard({
                     username={resolveInstagramUsername(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
                     imageUrls={channelPreviewUrls}
+                    videoUrl={channelVideoPreview?.videoUrl ?? null}
+                    videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     device={previewDevice}
                   />
                 )}
@@ -1866,7 +1877,9 @@ function DraftCard({
 
       <ImageLightbox
         open={lightboxState.open}
-        urls={channelPreviewUrls}
+        urls={channelVideoPreview ? undefined : channelPreviewUrls}
+        videoUrl={channelVideoPreview?.videoUrl ?? null}
+        videoPoster={channelVideoPreview?.posterUrl ?? null}
         initialIndex={lightboxState.index}
         alt={`Ảnh bài ${CHANNEL_LABELS[draft.channel]}`}
         onClose={() => setLightboxState((prev) => ({ ...prev, open: false }))}
@@ -1980,12 +1993,15 @@ export function DraftsReview({
       return;
     }
     const imageUrls = previewUrlsForChannel(activePreviewChannel, attachedImages);
+    const videoPreview = videoPreviewForChannel(activePreviewChannel, attachedImages);
     onActivePreviewChange({
       ref: activePreviewRef,
       channel: activePreviewChannel,
       caption: activePreviewCaption,
       imageUrl: imageUrls[0] ?? null,
       imageUrls,
+      videoUrl: videoPreview?.videoUrl ?? null,
+      videoPosterUrl: videoPreview?.posterUrl ?? null,
       segmentName: activePreviewDraft.segment_id
         ? names.get(activePreviewDraft.segment_id)
         : undefined,

@@ -27,6 +27,7 @@ import {
   toFactRows,
   toSourceRow,
   toVariantRows,
+  validateSocialAssetKinds,
   variantContentHash,
   type SourceInput,
 } from "./persist";
@@ -1275,5 +1276,48 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
         dismissedFlags: [],
       }),
     ).rejects.toThrow(/trùng lặp/);
+  });
+
+  it("video: validateSocialAssetKinds và submitDraftForApproval cho phép 1 video, chặn >1 video và chặn trộn ảnh+video", async () => {
+    expect(
+      validateSocialAssetKinds([{ id: "v1", kind: "video", mime_type: "video/mp4" }]),
+    ).toBeNull();
+    expect(
+      validateSocialAssetKinds([
+        { id: "i1", kind: "edited", mime_type: "image/jpeg" },
+        { id: "i2", kind: "edited", mime_type: "image/jpeg" },
+      ]),
+    ).toBeNull();
+    expect(
+      validateSocialAssetKinds([
+        { id: "v1", kind: "video", mime_type: "video/mp4" },
+        { id: "v2", kind: "video", mime_type: "video/quicktime" },
+      ]),
+    ).toMatch(/đúng 1 video/);
+    expect(
+      validateSocialAssetKinds([
+        { id: "i1", kind: "edited", mime_type: "image/jpeg" },
+        { id: "v1", kind: "video", mime_type: "video/mp4" },
+      ]),
+    ).toMatch(/Không thể trộn ảnh và video/);
+
+    const vid1 = "11111111-1111-4111-8111-111111111111";
+    const img1 = "22222222-2222-4222-8222-222222222222";
+    const { db: dbMixed } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: [
+        { id: vid1, kind: "video", mime_type: "video/mp4" },
+        { id: img1, kind: "edited", mime_type: "image/jpeg" },
+      ] as unknown as { id: string }[],
+    });
+    await expect(
+      submitDraftForApproval(dbMixed, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [img1, vid1] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/Không thể trộn ảnh và video/);
   });
 });

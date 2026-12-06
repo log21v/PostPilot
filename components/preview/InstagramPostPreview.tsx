@@ -18,6 +18,10 @@ export interface InstagramPostPreviewProps {
   imageUrl?: string | null;
   /** Danh sách nhiều ảnh carousel theo đúng thứ tự đăng bài (tối đa 20). */
   imageUrls?: readonly string[];
+  /** Đường dẫn video Reels (khi bài đính kèm 1 video thay cho ảnh). */
+  videoUrl?: string | null;
+  /** Ảnh bìa (poster) của video Reels. */
+  videoPosterUrl?: string | null;
   imageAlt?: string;
   device?: PreviewDevice;
   /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
@@ -126,6 +130,8 @@ export function InstagramPostPreview({
   caption,
   imageUrl,
   imageUrls,
+  videoUrl = null,
+  videoPosterUrl = null,
   imageAlt,
   device = "desktop",
   imageMaxHeightClass = "max-h-[38vh]",
@@ -241,8 +247,40 @@ export function InstagramPostPreview({
         </span>
       </div>
 
-      {/* Ảnh: 1 ảnh giữ tỷ lệ đã cắt sẵn; >= 2 ảnh dùng carousel cắt theo tỷ lệ ảnh đầu (4:5..1.91:1) */}
-      {total === 0 ? (
+      {/* Video Reels hoặc Ảnh */}
+      {videoUrl ? (
+        <div className="relative flex w-full items-center justify-center border-y border-border/60 bg-black">
+          <video
+            src={videoUrl}
+            poster={videoPosterUrl ?? undefined}
+            controls
+            playsInline
+            preload="metadata"
+            aria-label={`Video Reels Instagram của ${displayUsername}`}
+            className={`block ${imageMaxHeightClass} w-full bg-black object-contain`}
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-0.5 text-[12px] font-semibold text-white"
+          >
+            Reels
+          </span>
+          {!onImageClick && (
+            <button
+              ref={lastTriggerRef}
+              type="button"
+              aria-label="Mở video Reels toàn màn hình"
+              onClick={(event) => {
+                event.stopPropagation();
+                handleOpenImage(0, event.currentTarget);
+              }}
+              className="absolute right-2.5 top-2.5 inline-flex cursor-pointer items-center rounded-full bg-black/65 px-2.5 py-1 text-[12px] font-medium text-white transition-colors hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              Mở lớn
+            </button>
+          )}
+        </div>
+      ) : total === 0 ? (
         <div
           className={`flex aspect-[4/5] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
         >
@@ -468,7 +506,9 @@ export function InstagramPostPreview({
       {!onImageClick && (
         <ImageLightbox
           open={lightboxOpen}
-          urls={resolvedUrls}
+          urls={videoUrl ? undefined : resolvedUrls}
+          videoUrl={videoUrl}
+          videoPoster={videoPosterUrl}
           initialIndex={lightboxIndex}
           alt={resolvedImageAlt}
           onClose={() => setLightboxOpen(false)}

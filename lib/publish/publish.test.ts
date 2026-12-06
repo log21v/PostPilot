@@ -29,6 +29,7 @@ vi.mock("@/lib/supabase/crypto", () => ({
 
 const mockValidateInstagramImage = vi.fn();
 const mockSignedImageForPublish = vi.fn();
+const mockSignedMediaForPublish = vi.fn();
 vi.mock("./image", () => {
   class PublishImageError extends Error {
     readonly overridable = false;
@@ -41,13 +42,16 @@ vi.mock("./image", () => {
     PublishImageError,
     validateInstagramImage: (...args: unknown[]) => mockValidateInstagramImage(...args),
     signedImageForPublish: (...args: unknown[]) => mockSignedImageForPublish(...args),
+    signedMediaForPublish: (...args: unknown[]) => mockSignedMediaForPublish(...args),
   };
 });
 
 const mockPublishFacebookPhoto = vi.fn();
 const mockPublishFacebookMultiPhoto = vi.fn();
+const mockPublishFacebookVideo = vi.fn();
 const mockPublishInstagramPhoto = vi.fn();
 const mockPublishInstagramCarousel = vi.fn();
+const mockPublishInstagramReel = vi.fn();
 vi.mock("./facebook", () => {
   class MetaInputError extends Error {
     readonly channel: string;
@@ -81,11 +85,13 @@ vi.mock("./facebook", () => {
     MetaUnknownError,
     publishFacebookPhoto: (...args: unknown[]) => mockPublishFacebookPhoto(...args),
     publishFacebookMultiPhoto: (...args: unknown[]) => mockPublishFacebookMultiPhoto(...args),
+    publishFacebookVideo: (...args: unknown[]) => mockPublishFacebookVideo(...args),
   };
 });
 vi.mock("./instagram", () => ({
   publishInstagramPhoto: (...args: unknown[]) => mockPublishInstagramPhoto(...args),
   publishInstagramCarousel: (...args: unknown[]) => mockPublishInstagramCarousel(...args),
+  publishInstagramReel: (...args: unknown[]) => mockPublishInstagramReel(...args),
 }));
 
 const db = {
@@ -711,5 +717,73 @@ describe("publishApprovedItem — nhiều ảnh (Facebook multi-photo & Instagra
     );
     const failed = scenario.updates.find((u) => u.payload.status === "failed");
     expect(failed?.payload.error).toBe("unknown");
+  });
+});
+
+describe("publishApprovedItem — rẽ nhánh video (Facebook video & Instagram Reels)", () => {
+  it("đăng bài 1 video rẽ nhánh sang publishFacebookVideo và publishInstagramReel, bỏ qua validateInstagramImage", async () => {
+    const fb = makeVariant("facebook", { assetIds: ["vid-1"] });
+    const ig = makeVariant("instagram", { assetIds: ["vid-1"] });
+    setupApproved([fb, ig]);
+    scenario.assets["vid-1"] = {
+      id: "vid-1",
+      storage_path: `${WORKSPACE}/vid-1.mp4`,
+      kind: "video",
+      mime_type: "video/mp4",
+      duration_seconds: 18,
+      size_bytes: 5 * 1024 * 1024,
+    };
+    mockSignedMediaForPublish.mockResolvedValue("https://signed.example.test/vid-1.mp4");
+    mockPublishFacebookVideo.mockResolvedValue({ platformPostId: "fb_vid_1", videoId: "fb_vid_1" });
+    mockPublishInstagramReel.mockResolvedValue({ platformPostId: "ig_reel_1", containerId: "ig_c_1" });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("success");
+    expect(result.channels.map((c) => [c.channel, c.status, c.postId])).toEqual([
+      ["facebook", "success", "fb_vid_1"],
+      ["instagram", "success", "ig_reel_1"],
+    ]);
+    expect(mockValidateInstagramImage).not.toHaveBeenCalled();
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+    expect(mockPublishFacebookVideo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pageId: "1010",
+        videoUrl: "https://signed.example.test/vid-1.mp4",
+        caption: String(fb.body),
+      }),
+    );
+    expect(mockPublishInstagramReel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        igId: "1784",
+        videoUrl: "https://signed.example.test/vid-1.mp4",
+        caption: String(ig.body),
+      }),
+    );
+  });
+
+  it("chặn đăng nếu variant trộn ảnh và video trước khi gọi Meta", async () => {
+    const fb = makeVariant("facebook", { assetIds: ["img-1", "vid-1"] });
+    setupApproved([fb]);
+    scenario.assets["img-1"] = {
+      id: "img-1",
+      storage_path: `${WORKSPACE}/img-1.jpg`,
+      kind: "edited",
+      mime_type: "image/jpeg",
+    };
+    scenario.assets["vid-1"] = {
+      id: "vid-1",
+      storage_path: `${WORKSPACE}/vid-1.mp4`,
+      kind: "video",
+      mime_type: "video/mp4",
+    };
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(result.channels[0].message).toMatch(/Không thể trộn ảnh và video/);
+    expect(mockPublishFacebookVideo).not.toHaveBeenCalled();
+    expect(mockPublishFacebookMultiPhoto).not.toHaveBeenCalled();
   });
 });

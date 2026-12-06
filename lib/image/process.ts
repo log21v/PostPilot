@@ -34,13 +34,87 @@ export async function processOriginalImage(
   await requireMembership(userId, workspaceId);
   const db = createAdminClient();
   const { data: original, error: originalError } = await db.from("assets")
-    .select("id,storage_path,mime_type,kind,has_identifiable_people,rights_status")
+    .select("id,storage_path,mime_type,kind,has_identifiable_people,rights_status,width,height,duration_seconds,thumbnail_asset_id")
     .eq("workspace_id", workspaceId).eq("id", originalId).maybeSingle();
-  if (originalError || !original || original.kind !== "original" ||
+  if (originalError || !original || (original.kind !== "original" && original.kind !== "video") ||
       !String(original.storage_path).startsWith(`${workspaceId}/`)) {
-    throw new MediaValidationError("Không tìm thấy ảnh gốc của thương hiệu.");
+    throw new MediaValidationError("Không tìm thấy ảnh hoặc video gốc của thương hiệu.");
   }
   const storage = db.storage.from(MEDIA_BUCKET);
+
+  // Video: không chạy sharp cắt/nén video; chỉ chạy AI đọc ảnh trên ảnh bìa (thumbnail_asset_id) nếu có.
+  if (original.kind === "video") {
+    onProgress("check");
+    let analysis: ImageAnalysis | null = null;
+    let warning: string | null = null;
+    const paidKey = options.paidKey ?? isGeminiPaidKey();
+    const thumbnailAssetId =
+      typeof original.thumbnail_asset_id === "string" && original.thumbnail_asset_id.trim()
+        ? original.thumbnail_asset_id.trim()
+        : null;
+
+    if (original.has_identifiable_people && !paidKey) {
+      console.info(
+        "[image] Bỏ qua AI đọc ảnh bìa video (processOriginalImage): video có người nhưng GEMINI_PAID_KEY chưa bật.",
+        { workspaceId, originalId },
+      );
+      warning = PAID_KEY_IMAGE_WARNING;
+    } else if (thumbnailAssetId) {
+      try {
+        const { data: thumb, error: thumbErr } = await db
+          .from("assets")
+          .select("id,storage_path")
+          .eq("workspace_id", workspaceId)
+          .eq("id", thumbnailAssetId)
+          .maybeSingle();
+        if (thumbErr || !thumb || !String(thumb.storage_path).startsWith(`${workspaceId}/`)) {
+          warning = "Không tìm thấy ảnh bìa video; cần người kiểm lại trước khi đăng.";
+        } else {
+          const { data: thumbFile, error: thumbDownloadErr } = await storage.download(
+            String(thumb.storage_path),
+          );
+          if (thumbDownloadErr || !thumbFile || thumbFile.size > MAX_ORIGINAL_BYTES) {
+            warning = "Chưa đọc được ảnh bìa video; cần người kiểm lại trước khi đăng.";
+          } else {
+            const thumbBytes = Buffer.from(await thumbFile.arrayBuffer());
+            const prepared = await sharp(thumbBytes, { limitInputPixels: 40_000_000 })
+              .rotate()
+              .resize({ width: 1080, withoutEnlargement: true })
+              .flatten({ background: "#ffffff" })
+              .jpeg({ quality: 78 })
+              .toBuffer();
+            analysis = await analyzer({ image: prepared, mimeType: "image/jpeg", channel: "instagram" });
+          }
+        }
+      } catch {
+        warning = "Chưa kiểm được nội dung ảnh bìa video; cần người kiểm lại trước khi đăng.";
+      }
+    } else {
+      warning = "Video chưa có ảnh bìa để AI kiểm tra; cần người xem kỹ trước khi đăng.";
+    }
+
+    onProgress("resize");
+    onProgress("crop");
+    const width = typeof original.width === "number" ? original.width : 0;
+    const height = typeof original.height === "number" ? original.height : 0;
+    return {
+      assetId: originalId,
+      fbAssetId: originalId,
+      width,
+      height,
+      fbWidth: width,
+      fbHeight: height,
+      igAction: "keep" as const,
+      padded: false,
+      flags: analysis?.flags ?? [],
+      description: analysis?.description?.trim() || null,
+      warning,
+      model: analysis?.model ?? null,
+      usedFallback: analysis?.usedFallback ?? false,
+      calls: analysis ? (analysis.usedFallback ? 2 : 1) : 0,
+    };
+  }
+
   const { data: file, error: downloadError } = await storage.download(original.storage_path);
   if (downloadError || !file || file.size > MAX_ORIGINAL_BYTES) {
     throw new MediaValidationError("Không đọc được ảnh gốc trong kho riêng.");

@@ -5,15 +5,30 @@ import { requireMembership } from "@/lib/auth/membership";
 import { createAdminClient } from "@/lib/supabase/server";
 import { decryptToken } from "@/lib/supabase/crypto";
 import { serverEnv } from "@/lib/env";
-import { signedImageForPublish, validateInstagramImage, PublishImageError } from "./image";
+import {
+  signedImageForPublish,
+  signedMediaForPublish,
+  validateInstagramImage,
+  PublishImageError,
+} from "./image";
 import {
   MetaInputError,
   MetaRejectionError,
   publishFacebookMultiPhoto,
   publishFacebookPhoto,
+  publishFacebookVideo,
 } from "./facebook";
-import { publishInstagramCarousel, publishInstagramPhoto } from "./instagram";
+import {
+  publishInstagramCarousel,
+  publishInstagramPhoto,
+  publishInstagramReel,
+} from "./instagram";
 import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "./limits";
+import {
+  MAX_VIDEO_BYTES,
+  MAX_VIDEO_DURATION_SECONDS,
+  MIN_VIDEO_DURATION_SECONDS,
+} from "@/lib/media/upload";
 
 type Channel = "facebook" | "instagram";
 export interface ChannelResult {
@@ -125,32 +140,109 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
     }
     const { data: assetRows, error: assetError } = await db
       .from("assets")
-      .select("id,storage_path")
+      .select("id,storage_path,kind,mime_type,duration_seconds,size_bytes")
       .eq("workspace_id", variant.workspace_id)
       .in("id", assetIds);
     if (assetError || !assetRows) {
-      throw new PublishPreflightError("asset", "Không tìm thấy ảnh của bài trong kho riêng.");
+      throw new PublishPreflightError("asset", "Không tìm thấy ảnh hoặc video của bài trong kho riêng.");
     }
+    type PublishAssetRow = {
+      id: string;
+      storage_path: string;
+      kind?: string | null;
+      mime_type?: string | null;
+      duration_seconds?: number | null;
+      size_bytes?: number | null;
+    };
     const assetById = new Map(
-      (assetRows as { id: string; storage_path: string }[]).map((row) => [row.id, row.storage_path]),
+      (assetRows as PublishAssetRow[]).map((row) => [row.id, row]),
     );
-    const storagePaths: string[] = [];
+    const orderedAssets: PublishAssetRow[] = [];
     for (const assetId of assetIds) {
-      const storagePath = assetById.get(assetId);
-      if (!storagePath) {
-        throw new PublishPreflightError("asset", "Không tìm thấy ảnh của bài trong kho riêng.");
+      const row = assetById.get(assetId);
+      if (!row?.storage_path) {
+        throw new PublishPreflightError("asset", "Không tìm thấy ảnh hoặc video của bài trong kho riêng.");
       }
-      storagePaths.push(storagePath);
+      orderedAssets.push(row);
+    }
+    const isVideoAsset = (row: PublishAssetRow) =>
+      row.kind === "video" || (typeof row.mime_type === "string" && row.mime_type.startsWith("video/"));
+    const videoCount = orderedAssets.filter(isVideoAsset).length;
+    const isVideoPost = videoCount > 0;
+    if (isVideoPost && orderedAssets.length > 1) {
+      throw new PublishPreflightError(
+        "asset",
+        videoCount === orderedAssets.length
+          ? "Mỗi bài chỉ được đăng đúng 1 video."
+          : "Không thể trộn ảnh và video trong cùng một bài đăng.",
+      );
     }
     if ((channel === "facebook" && !connection.page_id) ||
         (channel === "instagram" && !connection.ig_id)) {
       throw new PublishPreflightError("connection", "Kênh chưa có mã trang để đăng.");
     }
-    const isMulti = storagePaths.length >= 2;
-    if (channel === "instagram") {
+    const version = serverEnv().META_GRAPH_VERSION;
+    let published: { platformPostId: string };
+    if (isVideoPost) {
+      const videoAsset = orderedAssets[0];
+      if (
+        typeof videoAsset.size_bytes === "number" &&
+        videoAsset.size_bytes > MAX_VIDEO_BYTES
+      ) {
+        throw new PublishPreflightError("asset", "Video vượt quá giới hạn 45 MB.");
+      }
+      if (
+        typeof videoAsset.duration_seconds === "number" &&
+        (videoAsset.duration_seconds < MIN_VIDEO_DURATION_SECONDS ||
+          videoAsset.duration_seconds > MAX_VIDEO_DURATION_SECONDS)
+      ) {
+        throw new PublishPreflightError(
+          "asset",
+          `Video cần dài từ ${MIN_VIDEO_DURATION_SECONDS} đến ${MAX_VIDEO_DURATION_SECONDS} giây.`,
+        );
+      }
+      const videoUrl = await signedMediaForPublish(videoAsset.storage_path, variant.workspace_id);
+      if (channel === "facebook") {
+        externalCallStarted = true;
+        published = await publishFacebookVideo({
+          pageId: connection.page_id!,
+          accessToken: token,
+          videoUrl,
+          caption: variant.body,
+          version,
+        });
+      } else {
+        const onFinalPublishStart = () => {
+          externalCallStarted = true;
+        };
+        published = await publishInstagramReel({
+          igId: connection.ig_id!,
+          accessToken: token,
+          videoUrl,
+          caption: variant.body,
+          version,
+          onFinalPublishStart,
+        });
+      }
+    } else {
+      const storagePaths = orderedAssets.map((a) => a.storage_path);
+      const isMulti = storagePaths.length >= 2;
+      if (channel === "instagram") {
+        for (let i = 0; i < storagePaths.length; i += 1) {
+          try {
+            await validateInstagramImage(storagePaths[i], variant.workspace_id);
+          } catch (err) {
+            if (isMulti && err instanceof PublishImageError) {
+              throw new PublishImageError(`Ảnh ${i + 1}: ${err.message}`);
+            }
+            throw err;
+          }
+        }
+      }
+      const imageUrls: string[] = [];
       for (let i = 0; i < storagePaths.length; i += 1) {
         try {
-          await validateInstagramImage(storagePaths[i], variant.workspace_id);
+          imageUrls.push(await signedImageForPublish(storagePaths[i], variant.workspace_id));
         } catch (err) {
           if (isMulti && err instanceof PublishImageError) {
             throw new PublishImageError(`Ảnh ${i + 1}: ${err.message}`);
@@ -158,52 +250,39 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
           throw err;
         }
       }
-    }
-    const imageUrls: string[] = [];
-    for (let i = 0; i < storagePaths.length; i += 1) {
-      try {
-        imageUrls.push(await signedImageForPublish(storagePaths[i], variant.workspace_id));
-      } catch (err) {
-        if (isMulti && err instanceof PublishImageError) {
-          throw new PublishImageError(`Ảnh ${i + 1}: ${err.message}`);
-        }
-        throw err;
-      }
-    }
-    const version = serverEnv().META_GRAPH_VERSION;
-    let published: { platformPostId: string };
-    if (!isMulti) {
-      // A timed-out request may already have created a post. Never retry it blindly.
-      externalCallStarted = true;
-      published = channel === "facebook"
-        ? await publishFacebookPhoto({
-            pageId: connection.page_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
-          })
-        : await publishInstagramPhoto({
-            igId: connection.ig_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
-          });
-    } else {
-      // Nhiều ảnh: chỉ bật externalCallStarted ngay trước bước công khai cuối (/feed hoặc /media_publish).
-      const onFinalPublishStart = () => {
+      if (!isMulti) {
+        // A timed-out request may already have created a post. Never retry it blindly.
         externalCallStarted = true;
-      };
-      published = channel === "facebook"
-        ? await publishFacebookMultiPhoto({
-            pageId: connection.page_id!,
-            accessToken: token,
-            imageUrls,
-            caption: variant.body,
-            version,
-            onFinalPublishStart,
-          })
-        : await publishInstagramCarousel({
-            igId: connection.ig_id!,
-            accessToken: token,
-            imageUrls,
-            caption: variant.body,
-            version,
-            onFinalPublishStart,
-          });
+        published = channel === "facebook"
+          ? await publishFacebookPhoto({
+              pageId: connection.page_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
+            })
+          : await publishInstagramPhoto({
+              igId: connection.ig_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
+            });
+      } else {
+        // Nhiều ảnh: chỉ bật externalCallStarted ngay trước bước công khai cuối (/feed hoặc /media_publish).
+        const onFinalPublishStart = () => {
+          externalCallStarted = true;
+        };
+        published = channel === "facebook"
+          ? await publishFacebookMultiPhoto({
+              pageId: connection.page_id!,
+              accessToken: token,
+              imageUrls,
+              caption: variant.body,
+              version,
+              onFinalPublishStart,
+            })
+          : await publishInstagramCarousel({
+              igId: connection.ig_id!,
+              accessToken: token,
+              imageUrls,
+              caption: variant.body,
+              version,
+              onFinalPublishStart,
+            });
+      }
     }
     const postId = published.platformPostId;
     const saved = await db.from("publish_records")

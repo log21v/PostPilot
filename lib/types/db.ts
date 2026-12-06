@@ -37,7 +37,11 @@ export type SegmentAssessmentStatus =
 
 export type AllowedImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 
-export type AssetKind = "original" | "edited";
+export type AllowedVideoMimeType = "video/mp4" | "video/quicktime";
+
+export type AllowedMediaMimeType = AllowedImageMimeType | AllowedVideoMimeType;
+
+export type AssetKind = "original" | "edited" | "video";
 
 export type ApprovalAction =
   | "submit"
@@ -168,10 +172,12 @@ export interface Asset {
   storage_path: string;
   original_asset_id: string | null;
   kind: AssetKind;
-  mime_type: AllowedImageMimeType;
+  mime_type: AllowedMediaMimeType;
   width: number | null;
   height: number | null;
   size_bytes: number | null;
+  duration_seconds?: number | null;
+  thumbnail_asset_id?: string | null;
   rights_status: string;
   has_identifiable_people: boolean;
   created_by: string | null;

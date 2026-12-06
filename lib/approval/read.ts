@@ -131,11 +131,32 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   );
 
   const assetIds = [...new Set(versions.data.flatMap((row) => row.asset_ids as string[]))];
-  const links = assetIds.length
-    ? await getSignedMediaUrls(user_id, workspace_id, assetIds)
+  type AssetMetaRow = {
+    id: string;
+    kind: string | null;
+    mime_type: string | null;
+    duration_seconds: number | null;
+    thumbnail_asset_id: string | null;
+  };
+  const assetMetaById = new Map<string, AssetMetaRow>();
+  const thumbnailIds: string[] = [];
+  if (assetIds.length > 0) {
+    const { data: assetMetaRows } = await db
+      .from("assets")
+      .select("id,kind,mime_type,duration_seconds,thumbnail_asset_id")
+      .eq("workspace_id", workspace_id)
+      .in("id", assetIds);
+    for (const r of (assetMetaRows ?? []) as AssetMetaRow[]) {
+      assetMetaById.set(String(r.id), r);
+      if (r.thumbnail_asset_id) thumbnailIds.push(String(r.thumbnail_asset_id));
+    }
+  }
+  const allSignIds = [...new Set([...assetIds, ...thumbnailIds])];
+  const links = allSignIds.length
+    ? await getSignedMediaUrls(user_id, workspace_id, allSignIds)
     : new Map<string, string>();
-  if (links.size !== assetIds.length) {
-    throw new Error("Không đọc được ảnh của bài.");
+  if (assetIds.some((id) => !links.has(id))) {
+    throw new Error("Không đọc được ảnh hoặc video của bài.");
   }
 
   const names = new Map<string, string>();
@@ -196,15 +217,35 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       title: String(row.title || "Bài viết chưa đặt tiêu đề"),
       status: String(row.status),
     })),
-    variants: versions.data.map((row) => ({
-      id: String(row.id),
-      channel: String(row.channel),
-      body: String(row.body),
-      hash: String(row.content_hash),
-      status: String(row.status),
-      hashtags: row.hashtags as string[],
-      images: (row.asset_ids as string[]).map((id) => links.get(id)!),
-    })),
+    variants: versions.data.map((row) => {
+      const ids = row.asset_ids as string[];
+      const videoId = ids.find((id) => {
+        const meta = assetMetaById.get(id);
+        return meta?.kind === "video" || Boolean(meta?.mime_type?.startsWith("video/"));
+      });
+      const videoMeta = videoId ? assetMetaById.get(videoId) : undefined;
+      const videoUrl = videoId ? (links.get(videoId) ?? null) : null;
+      const posterUrl = videoMeta?.thumbnail_asset_id
+        ? (links.get(videoMeta.thumbnail_asset_id) ?? null)
+        : null;
+      return {
+        id: String(row.id),
+        channel: String(row.channel),
+        body: String(row.body),
+        hash: String(row.content_hash),
+        status: String(row.status),
+        hashtags: row.hashtags as string[],
+        images: videoUrl ? [] : ids.map((id) => links.get(id)!),
+        video: videoUrl
+          ? {
+              url: videoUrl,
+              posterUrl,
+              mimeType: videoMeta?.mime_type ?? "video/mp4",
+              durationSeconds: videoMeta?.duration_seconds ?? null,
+            }
+          : null,
+      };
+    }),
     dismissedCount: dismissedChecks.length,
     dismissedChecks,
     openReviewChecks,

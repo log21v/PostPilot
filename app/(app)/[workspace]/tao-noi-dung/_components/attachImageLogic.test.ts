@@ -74,10 +74,13 @@ const DRAFTS: Pick<VariantDraft, "channel" | "segment_id">[] = [
 ];
 
 describe("attachImageLogic", () => {
-  it("validateSelectedImageFile từ chối video, sai định dạng, vượt 20MB hoặc chưa tích quyền", () => {
+  it("validateSelectedImageFile nhận ảnh ≤20MB và video MP4/MOV ≤45MB; từ chối sai định dạng, quá dung lượng hoặc chưa tích quyền", () => {
     expect(validateSelectedImageFile(null, true)).toBeTruthy();
-    expect(validateSelectedImageFile({ type: "video/mp4", size: 1000 }, true)).toMatch(/video/i);
-    expect(validateSelectedImageFile({ type: "image/gif", size: 1000 }, true)).toMatch(/JPEG, PNG hoặc WebP/);
+    expect(validateSelectedImageFile({ type: "video/mp4", size: 1000 }, true)).toBeNull();
+    expect(validateSelectedImageFile({ type: "video/quicktime", size: 45 * 1024 * 1024 }, true)).toBeNull();
+    expect(validateSelectedImageFile({ type: "video/mp4", size: 45 * 1024 * 1024 + 1 }, true)).toMatch(/45 MB/);
+    expect(validateSelectedImageFile({ type: "video/webm", size: 1000 }, true)).toMatch(/MP4 hoặc MOV/);
+    expect(validateSelectedImageFile({ type: "image/gif", size: 1000 }, true)).toMatch(/JPEG, PNG, WebP/);
     expect(validateSelectedImageFile({ type: "image/jpeg", size: MAX_IMAGE_BYTES + 1 }, true)).toMatch(/20 MB/);
     expect(validateSelectedImageFile({ type: "image/png", size: 1024 }, false)).toMatch(/quyền sử dụng/);
     expect(validateSelectedImageFile({ type: "image/webp", size: 2048 }, true)).toBeNull();
@@ -119,7 +122,9 @@ describe("attachImageLogic", () => {
         null,
       ),
     ).toBe(false);
-    expect(MISSING_SOCIAL_IMAGE_ERROR).toBe("Bài Facebook/Instagram cần 1 ảnh. Bấm Thêm ảnh ở cột trái.");
+    expect(MISSING_SOCIAL_IMAGE_ERROR).toBe(
+      "Bài Facebook/Instagram cần 1 ảnh hoặc 1 video. Bấm Thêm ảnh/video ở cột trái.",
+    );
   });
 
   it("buildImageFlagsByRef chỉ gắn cờ IMG-* cho FB và IG, không gắn cho email/tin nhắn", () => {
