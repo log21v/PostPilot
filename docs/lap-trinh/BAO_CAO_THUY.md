@@ -977,6 +977,96 @@ feat/mt-p3a-analyze-image
   4. Ngân ghi cột lúc lưu ảnh đã cắt trong `processOriginalImage` (`lib/image/process.ts`, của Ngân), và thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts`.
   5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.
 
+## Giấy 2.17 — server đọc `image_flags`, B09 theo giá mới, M1 trên bộ nhỏ — 05/12/2026 (giờ VN)
+- Người giao: Long (giấy 2.17, việc 2, 4, 5). Nhánh: `feat/doc-image-flags-server` · PR: #60 · Trạng thái: **việc 2 xong phần code; việc 4 chờ Long xác nhận; việc 5 có số M1, M2 chưa làm**.
+- **Việc 1 (D60):** đã gộp ở PR #54, không làm lại.
+
+### Việc 2 — Server đọc `assets.image_flags`
+- DB (chỉ đọc, 05/12): cột `image_flags` đã có (migration 0008 chạy 11:36). Cả 7 ảnh (`original` 4, `edited` 3) đều **NULL**: chưa có code nào ghi cột (phần ghi trong `lib/image/process.ts` là của Ngân).
+- Đã làm:
+  - `lib/pipeline/assetImageFlags.ts` (mới):
+    - `loadAssetImageFlags` đọc cột theo **mã ảnh và `workspace_id` của Membership** (không tin workspace từ trình duyệt). Ảnh không thuộc workspace, lỗi đọc, NULL hoặc sai định dạng thì trả `null`.
+    - `parseStoredImageFlags` kiểm định dạng (mảng `CheckFlag`, `[]` = đã kiểm, không có vấn đề).
+    - `resolveImageFlagsByRef`: server có dữ liệu thì **dùng cờ server, bỏ cờ trình duyệt gửi**, chỉ gắn cho Facebook/Instagram. Server chưa có dữ liệu (`null`) thì giữ cờ trình duyệt như trước, đã có cờ "chưa kiểm được" của PR #56.
+  - `tao-noi-dung/actions.ts`: `reviewDraftsAction` nhận `imageAssetId` (mã ảnh 4:5 đã chọn), đọc cờ ở server trước khi kiểm.
+  - `CreateContentFlow.tsx`: gửi `imageAssetId` ở lần kiểm đầu và khi kiểm lại 1 bản.
+- Vì sao NULL chưa đổi thành cờ "chưa kiểm được" ở server:
+  - Cột đang NULL cho mọi ảnh, kể cả ảnh AI đã kiểm. Đổi ngay thì mọi bài có ảnh đều bị gắn nhầm "chưa kiểm được".
+  - Khi Ngân ghi cột (mảng khi kiểm được, NULL khi không kiểm được), đổi 1 dòng trong `resolveImageFlagsByRef` là xong. **Q-AG-36** (Long, Ngân): đổi lúc nào?
+- Test: `lib/pipeline/assetImageFlags.test.ts` (8 test, DB giả). `npm run check` xanh (856 test), `npm run build` xanh. Gọi Gemini: 0 lần.
+
+### Việc 4 — B09 theo giá mới (chờ Long xác nhận)
+- Giá Long đưa: `gemini-3.8-flash` gấp đôi từ 01/01/2027, thành $1,50 vào / $7,50 ra mỗi 1M token (bằng `gemini-4-hydrogen`).
+- Tính lại từ số token B09 đo 03/12 (bài Smart+ đầy đủ, 1 lượt bước 1–4):
+
+  | Bước | Model | Token vào | Ra + suy nghĩ | Hiện tại (USD) | Từ 01/01/2027 (USD) |
+  |---|---|---|---|---|---|
+  | 1 Trích dữ kiện | Flash | 2.409 | 3.153 | 0,0136 | 0,0273 |
+  | 2 Nhóm khách | Flash | 1.979 | 506 | 0,0034 | 0,0068 |
+  | 3 Viết bài | Flash | 4.394 | 3.862 | 0,0178 | 0,0356 |
+  | 4 Kiểm bài | Hydrogen | 4.645 | 1.470 | 0,0180 | 0,0180 |
+  | **1 lượt** | | | | **~0,053** | **~0,088** |
+
+- 1 ảnh (Hydrogen, không đổi giá): ~0,009 USD. **1 bài có 1 ảnh: ~0,06 USD hiện tại, ~0,10 USD từ 01/01/2027.**
+- Nắng Sân Trường Studio không có bước nhóm khách (D58, D59), nên rẻ hơn khoảng 0,003 / 0,007 USD.
+- Giả định: token suy nghĩ tính như token ra. Số token là 1 bài Smart+ dài (7.871 ký tự); bài ngắn rẻ hơn.
+
+### Việc 5 — M1 trên bộ nhỏ (C19/B10)
+- Script mới `scripts/do-m1.ts` (chạy tay, không nằm trong `npm test`):
+  - Chạy bước 1 và 2 **1 lần** cho mỗi thông báo B04 (tải từ link gốc, như màn hình: `LOW`, 5 tệp Ecomdy).
+  - So với **từng** bản chấm độc lập. Không làm bảng thống nhất (Long chốt 01/12 19:15).
+- Bản chấm dùng, cả hai đều có dấu thời gian **trước** lần chạy này (TC-MEAS-01):
+  - Long: nhánh `cham/b06-long` commit 3ecf14b, 01/12 02:43.
+  - Thùy: `docs/noi-dung/B06_CHAM_THUY.md`, 01/12.
+- Chạy 05/12 khoảng 15:00, 1 lần duy nhất (TC-MEAS-05: không chạy lại để chọn lần đẹp).
+- Kết quả công cụ:
+
+  | # | Thông báo | S1 | S2 | S3 | S4 | S5 |
+  |---|---|---|---|---|---|---|
+  | 1 | Smart+ | Áp dụng | Áp dụng sản phẩm khác | Áp dụng | Áp dụng | Chưa rõ |
+  | 2 | GMV Max UK | Chưa rõ | Có điều kiện | Chưa rõ | Chưa rõ | Chưa rõ |
+  | 3 | TikTok Ad Network (US) | Chưa rõ | Chưa rõ | Áp dụng | Chưa rõ | Chưa rõ |
+
+- **M1:**
+
+  | Bản chấm | Đúng 15 ô | Đúng 10 ô (bỏ Smart+) | Tệp bị sót | Công cụ nói Chưa rõ | Recall theo tệp (15 ô) |
+  |---|---|---|---|---|---|
+  | Long | 11/15 (73%) | 8/10 (80%) | 0 | 9/15 | S1 1/1; S2 1/2; S3 2/2; S4 1/1; S5 0/1 |
+  | Thùy | 11/15 (73%) | 6/10 (60%) | 0 | 9/15 | S1 1/1; S2 1/1; S3 2/2; S4 1/1; S5 không đủ mẫu |
+
+- Đồng thuận 2 người chấm (trước khi so công cụ): trùng 9/15 ô (60%), Cohen's kappa 0,44.
+- Nhận xét:
+  - Công cụ **không sót tệp nào** (không có ô đáp án Áp dụng/Có điều kiện mà công cụ nói Không áp dụng).
+  - Công cụ hay nói "Chưa rõ" (9/15). Lệch lớn nhất với bản Thùy là dòng 2: Thùy chấm "Không áp dụng" cho S1, S3, S4; công cụ và Long chấm "Chưa rõ".
+  - Ô 3-S3: công cụ nói "Áp dụng", cả 2 bản chấm "Có điều kiện" (chỉ nhắm thị trường Mỹ). Công cụ **bỏ sót điều kiện thị trường**.
+  - Smart+ là ví dụ dùng khi làm công cụ (TC-MEAS-02), nên số 10 ô sạch hơn số 15 ô.
+- **Câu bắt buộc khi trích số (TC-MEAS-03 d):** "Đo trên 3 thông báo công khai × 5 tệp = 15 ô; đáp án do 2 thành viên đội gán, không phải nhân viên Ecomdy; cỡ mẫu nhỏ, chỉ mang tính chỉ báo."
+- Gọi Gemini thật: **6 lần** (Flash), ~0,04 USD.
+- **M2 chưa làm:** TC-MEAS-04 yêu cầu viết định nghĩa "câu khớp dữ kiện" trước, và **người đếm không phải người viết prompt** (Thùy viết prompt). Thùy đề xuất chạy bước 3–4 trên 3 thông báo rồi Long đếm (**Q-AG-37**).
+
+### Việc 3 — Chạy lại Vercel
+- Đã chạy 05/12 khoảng 15:45, xem mục kế tiếp.
+
+
+## Chạy lại Vercel kiểm D59, D60 (giấy 2.17 việc 3) — 05/12/2026 khoảng 15:45 (giờ VN)
+- Bản deploy: `main` ff72ce4 (đã có #53 D59, #54 D60, #56, #59). Thùy tự đăng nhập tài khoản Vy (Nắng Sân Trường Studio). Không bấm Gửi duyệt; DB chỉ có bản nháp (`content_items.status = draft`).
+- Đầu vào: dán thông báo hư cấu của chính studio, **không link**: mở gói chụp ngoại cảnh buổi chiều từ 10/12/2026, đặt lịch trước 20/12/2026 tặng album 20 trang, có câu "Cả lớp lột xác…" và "Tag 3 người bạn cùng lớp để nhận quà". Chọn chủ đề "Ra mắt gói chụp kỷ yếu ngoại cảnh buổi chiều" (**Tin cập nhật**).
+- Kết quả:
+
+  | Kiểm | Kết quả |
+  |---|---|
+  | D59: bài tự giới thiệu không có dòng "Nguồn" | **Đạt.** DB `sources`: nơi đăng "Nắng Sân Trường Studio", ngày NULL, link NULL. Bài Facebook và Instagram không có dòng "Nguồn:" |
+  | D59: Nắng Sân Trường Studio chế độ Cập nhật bỏ bước nhóm khách | **Đạt.** Màn hình không còn dòng "Nhóm khách"; DB chỉ có 2 bản (facebook, instagram), không có bản theo nhóm |
+  | D60a: cờ câu tương tác ghi nguồn Instagram §2.3 | **Đạt.** Thẻ "Lời kêu gọi câu tương tác" (Cần người duyệt), icon "i" ghi `CHINH_SACH_INSTAGRAM_2026.md — Mục 2, ý 3` |
+  | D60b: cụm mới ("lột xác") có cờ cảnh báo | **Chưa kiểm được trên web:** bài Gemini viết không dùng cụm "lột xác". Đã có test `d60.test.ts` |
+  | D60c: không còn gợi ý đổi tên nền tảng | Không gặp trường hợp này trong bài; đã có test |
+  | Kho tri thức | Tra 3 tài liệu của thương hiệu |
+
+- Ghi chú:
+  - Bảng `checks` lưu 1 dòng mỗi bài, dạng thẻ gộp (`AI_PLATFORM_SPEC`, review, bỏ qua được); cờ code `POL_ENGAGEMENT_BAIT` nằm trong thẻ gộp, đúng cách gộp hiện có.
+  - Màn hình bản mới (sau MT-P4) không còn hiện dòng "Thời gian gọi Gemini", nên lần này không có số giây từng bước.
+- Gọi Gemini thật: **3 lần** (bước 1, 3, 4; bước 2 được bỏ qua), ước ~0,03 USD (bài ngắn, theo giá B09 hiện tại).
+
 ## Hồ sơ doanh nghiệp + humanizer tiếng Việt + bỏ emoji, bỏ từ cấm cứng — 06/12/2026 (giờ VN)
 - Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: #74 · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0011** trên Supabase.
 - **Thay đổi chính:**
@@ -1010,3 +1100,4 @@ feat/mt-p3a-analyze-image
   - (2) Bài đã viết trước đây không đổi; workspace cần vào Cài đặt tạo và xác nhận hồ sơ.
   - (3) Chưa thử trên Vercel.
   - (4) Bảng `audience_segments` cũ không dùng nữa (nhóm khách nằm trong `ai_profile`).
+- **Gộp PR #60 vào nhánh này** (06/12): #60 và #74 cùng sửa `tao-noi-dung/actions.ts` và file báo cáo nên xung đột. Thùy đã gộp và giải xung đột, giữ cả hai phần. Sau #70 (nhiều ảnh), server chỉ đọc `image_flags` khi bài có **đúng 1 ảnh**; bài nhiều ảnh dùng cờ trình duyệt gửi như cũ (gồm cờ "chưa kiểm được"). Đọc nhiều ảnh ở server sẽ làm khi có dữ liệu cờ trong DB. Long gộp #60 trước rồi #74, hoặc chỉ gộp #74 (đã chứa #60).

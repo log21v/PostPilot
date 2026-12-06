@@ -211,6 +211,12 @@ interface CreateContentFlowProps {
   data: DemoCreateFlow;
 }
 
+/** Mã ảnh Instagram khi bài có đúng 1 ảnh (server đọc cờ ảnh theo mã này); nhiều ảnh hoặc không ảnh thì null. */
+function singleImageAssetId(images: readonly AttachedImageState[]): string | null {
+  const ids = assetIdsForChannel("instagram", images);
+  return ids.length === 1 ? ids[0] : null;
+}
+
 export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
@@ -570,6 +576,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       userBrief: currentUserBrief || undefined,
       ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
       ...(Object.keys(imageFlags).length > 0 ? { imageFlags } : {}),
+      // Q-AG-31: server đọc image_flags khi bài có đúng 1 ảnh; nhiều ảnh thì dùng cờ trình duyệt gửi.
+      imageAssetId: singleImageAssetId(attachedImagesRef.current),
       ...(variantIds ? { variantIds } : {}),
     });
 
@@ -1146,6 +1154,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         variantFlags: draftFlags.filter((f) => f.variant_ref === ref),
         ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
         ...(Object.keys(singleImageFlags).length > 0 ? { imageFlags: singleImageFlags } : {}),
+        // Q-AG-31: server đọc image_flags khi bài có đúng 1 ảnh; nhiều ảnh thì dùng cờ trình duyệt gửi.
+      imageAssetId: singleImageAssetId(attachedImagesRef.current),
         ...(variantId ? { variantIds: [variantId] } : {}),
         inputMode,
         userBrief: userBrief || undefined,
