@@ -438,7 +438,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
     ]);
   });
 
-  it("cho phép bỏ qua cả cờ block/overridable=false và vẫn ghi nhận override trên checks + approval_events", async () => {
+  it("cho phép bỏ qua cờ block có overridable=true và ghi nhận override trên checks + approval_events", async () => {
     const { db, calls } = fakeSubmitDb({
       item: { id: ITEM_ID, status: "draft" },
       variants: [baseVariant],
@@ -450,7 +450,7 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
           severity: "block",
           evidence: "cam kết 100%",
           explanation: "Nguồn không nói",
-          overridable: false,
+          overridable: true,
           overridden_at: null,
         },
       ],
@@ -489,6 +489,42 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
         }),
       ]),
     );
+  });
+
+  it("từ chối bỏ qua mọi cờ overridable=false trên server (như CNT-SELF-HARM) và không ghi DB", async () => {
+    const { db, calls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [baseVariant],
+      checks: [
+        {
+          id: "chk-self-harm",
+          variant_id: VAR_ID,
+          rule_id: "CNT-SELF-HARM",
+          severity: "block",
+          evidence: '"tự tử"',
+          explanation: "Bài có nội dung về tự tử hoặc tự hại. Không được đăng nội dung này.",
+          overridable: false,
+          overridden_at: null,
+        },
+      ],
+    });
+
+    await expect(
+      submitDraftForApproval(db, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags }],
+        dismissedFlags: [
+          {
+            variantId: VAR_ID,
+            rule_id: "CNT-SELF-HARM",
+            evidence: '"tự tử"',
+            explanation: "Bài có nội dung về tự tử hoặc tự hại. Không được đăng nội dung này.",
+          },
+        ],
+      }),
+    ).rejects.toThrow(SubmitValidationError);
+
+    expect(calls.filter((c) => c.op === "update" || c.op === "insert")).toHaveLength(0);
   });
 
   it("D53: từ chối bỏ qua lỗi quy cách API nền tảng (IG_CAPTION_LENGTH) và không ghi DB", async () => {

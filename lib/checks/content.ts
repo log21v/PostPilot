@@ -8,6 +8,7 @@ import {
   POLICY_CLAIM_TERMS,
   POLICY_HIGH_RISK_TERMS,
   POLICY_RESTRICTED_GOODS_TERMS,
+  POLICY_SELF_HARM_TERMS,
   POLICY_SOURCES,
   formatPolicySource,
 } from "@/lib/policy";
@@ -49,19 +50,22 @@ export const CLAIM_PATTERNS: readonly string[] = dedupeTerms(
   POLICY_CLAIM_TERMS,
 );
 
-/** Lớp 2 `high_risk_terms` (CNT-01, CNT-02): chỉ gắn `review`, cần ngữ cảnh để kết luận (mở rộng từ lib/policy). */
+/** Nhóm từ tự tử / tự hại (CNT-SELF-HARM): chặn cứng, không cho bỏ qua, không qua CONTEXT_CANDIDATE_RULES. */
+export const SELF_HARM_TERMS: readonly string[] = POLICY_SELF_HARM_TERMS;
+
+const SELF_HARM_TERMS_LOWER = new Set(SELF_HARM_TERMS.map((t) => t.toLowerCase()));
+
+/** Lớp 2 `high_risk_terms` (CNT-01, CNT-02): chỉ gắn `review`, cần ngữ cảnh để kết luận (mở rộng từ lib/policy, đã tách nhóm tự hại sang CNT-SELF-HARM). */
 export const HIGH_RISK_TERMS: readonly string[] = dedupeTerms(
   [
     "giết",
-    "tự tử",
-    "tự sát",
     "bạo lực",
     "khủng bố",
     "ma túy",
     "khiêu dâm",
   ],
   POLICY_HIGH_RISK_TERMS,
-);
+).filter((t) => !SELF_HARM_TERMS_LOWER.has(t.toLowerCase()));
 
 /** Nhóm hàng/dịch vụ bị hạn chế (CNT-08): cần xác định pháp lý, tuổi, địa bàn (mở rộng từ lib/policy). */
 export const RESTRICTED_GOODS_TERMS: readonly string[] = dedupeTerms(
@@ -168,6 +172,24 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
     }
   }
 
+  // CNT-SELF-HARM: nội dung về tự tử / tự hại — chặn cứng, không cho bỏ qua (từng câu).
+  for (const sentence of units) {
+    const selfHarm = findTerms(sentence, SELF_HARM_TERMS, { unaccentedInput: unaccented });
+    if (selfHarm.length > 0) {
+      flags.push(
+        termFlag(
+          "CNT-SELF-HARM",
+          selfHarm,
+          "block",
+          "Bài có nội dung về tự tử hoặc tự hại. Không được đăng nội dung này.",
+          "Xóa hoàn toàn nội dung liên quan đến tự tử hoặc tự hại khỏi bài viết.",
+          false,
+          formatPolicySource(POLICY_SOURCES.sensitiveZeroTolerance),
+        ),
+      );
+    }
+  }
+
   // CNT-01, CNT-02: từ rủi ro cao, cần ngữ cảnh (từng câu).
   for (const sentence of units) {
     const risky = findTerms(sentence, HIGH_RISK_TERMS, { unaccentedInput: unaccented });
@@ -177,7 +199,7 @@ export function checkContent(text: string, options: ContentCheckOptions = {}): C
           "CNT-01",
           risky,
           "review",
-          "Có từ thuộc nhóm nhạy cảm (bạo lực, tự hại, chất cấm, chính trị...). Cần người duyệt xem ngữ cảnh.",
+          "Có từ thuộc nhóm nhạy cảm (bạo lực, chất cấm, chính trị...). Cần người duyệt xem ngữ cảnh.",
           "Nếu không cần thiết cho nội dung (hoặc không phải tin tức/giáo dục), hãy bỏ hoặc diễn đạt lại.",
           true,
           formatPolicySource(POLICY_SOURCES.sensitiveZeroTolerance),

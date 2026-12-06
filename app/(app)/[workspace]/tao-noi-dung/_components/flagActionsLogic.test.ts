@@ -22,15 +22,26 @@ import {
   restoreDismissedFlags,
 } from "./flagActionsLogic";
 
-const BLOCK_NON_OVERRIDABLE: CheckFlag = {
+const BLOCK_OVERRIDABLE: CheckFlag = {
   rule_id: "AI_OVERGENERALIZATION",
   category: "grounding",
   severity: "block",
   evidence: "tăng 52% ROAS",
   explanation: "Số liệu thiếu điều kiện áp dụng",
   suggestion: "Ghi rõ áp dụng cho chiến dịch thử nghiệm",
-  overridable: false,
+  overridable: true,
   detected_by: "gemini",
+};
+
+const SELF_HARM_NON_OVERRIDABLE: CheckFlag = {
+  rule_id: "CNT-SELF-HARM",
+  category: "content",
+  severity: "block",
+  evidence: '"tự tử"',
+  explanation: "Bài có nội dung về tự tử hoặc tự hại. Không được đăng nội dung này.",
+  suggestion: "Xóa hoàn toàn nội dung liên quan đến tự tử hoặc tự hại khỏi bài viết.",
+  overridable: false,
+  detected_by: "code",
 };
 
 const REVIEW_OVERRIDABLE: CheckFlag = {
@@ -46,17 +57,22 @@ const REVIEW_OVERRIDABLE: CheckFlag = {
 
 const BASE_REVIEW: DraftReview = {
   ref: "facebook:public",
-  flags: [BLOCK_NON_OVERRIDABLE, REVIEW_OVERRIDABLE],
+  flags: [BLOCK_OVERRIDABLE, REVIEW_OVERRIDABLE],
   blocking: true,
   needs_review: true,
 };
 
 describe("flagActionsLogic", () => {
-  it("cho phép bỏ qua mọi cờ (kể cả overridable=false / block), giảm số đếm và ghi nhận để gửi duyệt", () => {
-    expect(canDismissFlag(BLOCK_NON_OVERRIDABLE)).toBe(true);
+  it("cho phép bỏ qua cờ overridable=true (kể cả block), KHÔNG cho bỏ qua cờ overridable=false", () => {
+    expect(canDismissFlag(BLOCK_OVERRIDABLE)).toBe(true);
     expect(canDismissFlag(REVIEW_OVERRIDABLE)).toBe(true);
+    expect(canDismissFlag(SELF_HARM_NON_OVERRIDABLE)).toBe(false);
 
-    const afterDismissBlock = markFlagDismissed(undefined, "facebook:public", BLOCK_NON_OVERRIDABLE);
+    const cannotDismiss = markFlagDismissed(undefined, "facebook:public", SELF_HARM_NON_OVERRIDABLE);
+    expect(cannotDismiss.dismissedKeys).toHaveLength(0);
+    expect(cannotDismiss.dismissedRecords).toHaveLength(0);
+
+    const afterDismissBlock = markFlagDismissed(undefined, "facebook:public", BLOCK_OVERRIDABLE);
     expect(afterDismissBlock.dismissedKeys).toHaveLength(1);
 
     const filteredAfterBlock = applyFlagStateToReview(BASE_REVIEW, afterDismissBlock);
@@ -88,7 +104,7 @@ describe("flagActionsLogic", () => {
   });
 
   it("đánh dấu resolved ẩn cờ, tính lại blocking, và khôi phục chỉ mở lại cờ đã bỏ qua", () => {
-    let state = markFlagResolved(undefined, BLOCK_NON_OVERRIDABLE);
+    let state = markFlagResolved(undefined, BLOCK_OVERRIDABLE);
     state = markFlagDismissed(state, "facebook:public", REVIEW_OVERRIDABLE);
 
     const filtered = applyFlagStateToReview(BASE_REVIEW, state);
@@ -106,7 +122,7 @@ describe("flagActionsLogic", () => {
 
   it("locateSingleFlagRange mở rộng ra đúng phạm vi CÂU chứa evidence và replaceTextRange thay đúng câu", () => {
     const text = "Mở đầu bài viết. Smart+ giúp tăng 52% ROAS cho chiến dịch. Kết thúc bài.";
-    const { text: nfc, range } = locateSingleFlagRange(text, BLOCK_NON_OVERRIDABLE);
+    const { text: nfc, range } = locateSingleFlagRange(text, BLOCK_OVERRIDABLE);
     expect(range).not.toBeNull();
     if (!range) return;
     expect(nfc.slice(range.start, range.end)).toBe("Smart+ giúp tăng 52% ROAS cho chiến dịch.");
@@ -116,7 +132,7 @@ describe("flagActionsLogic", () => {
   });
 
   it("buildFlagFixInstruction gộp suggestion + explanation và cắt tối đa 300 ký tự", () => {
-    const short = buildFlagFixInstruction(BLOCK_NON_OVERRIDABLE);
+    const short = buildFlagFixInstruction(BLOCK_OVERRIDABLE);
     expect(short).toBe("Ghi rõ áp dụng cho chiến dịch thử nghiệm — Số liệu thiếu điều kiện áp dụng");
 
     const long = buildFlagFixInstruction({ suggestion: "a".repeat(250), explanation: "b".repeat(250) });
@@ -398,7 +414,7 @@ describe("flagActionsLogic", () => {
       { ...REVIEW_OVERRIDABLE, rule_id: "REACH_SENSITIVE_WORDING", evidence: '"lừa đảo"' },
       { ...REVIEW_OVERRIDABLE, rule_id: "POL_PERSONAL_ATTRIBUTE", evidence: '"bạn đang bị béo phì"' },
       {
-        ...BLOCK_NON_OVERRIDABLE,
+        ...BLOCK_OVERRIDABLE,
         evidence: "nợ nần hoặc bị lừa đảo cho vay lãi suất cao",
         has_sensitive_terms: true,
       },
@@ -408,7 +424,7 @@ describe("flagActionsLogic", () => {
       expect(requiresSelfResponsibilityConfirmation(flag)).toBe("sensitive");
     }
     expect(requiresSelfResponsibility(REVIEW_OVERRIDABLE)).toBe(false);
-    expect(requiresSelfResponsibility(BLOCK_NON_OVERRIDABLE)).toBe(false);
+    expect(requiresSelfResponsibility(BLOCK_OVERRIDABLE)).toBe(false);
 
     expect(isSelfResponsibilityReason(CIRCUMVENTION_DISMISS_REASON)).toBe(true);
     expect(isSelfResponsibilityReason(SENSITIVE_DISMISS_REASON)).toBe(true);

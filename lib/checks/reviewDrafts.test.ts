@@ -842,4 +842,54 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     expect(verifyFlag?.overridable).toBe(true);
     expect(reviews[0].blocking).toBe(true);
   });
+
+  it("A2: aiCheckToFlag xử lý self_harm (AI_SELF_HARM, block, overridable=false) và ép overridable=false khi sensitive_topic chứa từ tự hại", () => {
+    const directSelfHarm = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      severity: "review",
+      rule_id: "ANY",
+      overridable: true,
+      type: "self_harm",
+      excerpt: "Hướng dẫn hành vi tự hại",
+      explanation: "Nội dung liên quan tự hại.",
+      suggestion: "Xóa nội dung này.",
+    });
+    expect(directSelfHarm).toMatchObject({
+      rule_id: "AI_SELF_HARM",
+      severity: "block",
+      overridable: false,
+    });
+
+    const sensitiveWithSelfHarm = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      severity: "review",
+      rule_id: "ANY",
+      overridable: true,
+      type: "sensitive_topic",
+      excerpt: "Đừng tìm cách tự tử khi bế tắc",
+      explanation: "Chủ đề nhạy cảm.",
+      suggestion: "Xóa nội dung tự tử.",
+    });
+    expect(sensitiveWithSelfHarm).toMatchObject({
+      rule_id: "AI_SENSITIVE_TOPIC",
+      severity: "block",
+      overridable: false,
+    });
+
+    const normalSensitive = aiCheckToFlag({
+      variant_ref: "facebook:public",
+      severity: "review",
+      rule_id: "ANY",
+      overridable: true,
+      type: "sensitive_topic",
+      excerpt: "Nhắc đến tranh luận bầu cử",
+      explanation: "Chủ đề chính trị.",
+      suggestion: "Bỏ chi tiết chính trị.",
+    });
+    expect(normalSensitive).toMatchObject({
+      rule_id: "AI_SENSITIVE_TOPIC",
+      severity: "review",
+      overridable: true,
+    });
+  });
 });

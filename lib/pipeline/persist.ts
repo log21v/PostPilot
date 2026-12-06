@@ -426,16 +426,19 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
 const HARD_SPEC_DISMISS_ERROR =
   "Cảnh báo quy cách nền tảng (ảnh, độ dài caption, hashtag…) không thể bỏ qua. Cần sửa bài mới gửi duyệt được.";
 
+const NON_OVERRIDABLE_DISMISS_ERROR =
+  "Cảnh báo bắt buộc phải sửa (như nội dung tự hại hoặc quy cách bắt buộc) không thể bỏ qua. Cần sửa bài mới gửi duyệt được.";
+
 /**
  * Gom toàn bộ logic ghi/gỡ cờ bị người viết bỏ qua vào 1 hàm duy nhất (quyết định C13 bổ sung #1)
  * để dễ chuyển từ `overridden_*` sang cột `dismissed_*` nếu có migration sau này.
- * D53: từ chối ghi nhận bỏ qua với nhóm lỗi quy cách API nền tảng chắc chắn bị từ chối.
+ * Từ chối ghi nhận bỏ qua với lỗi quy cách API cứng và mọi cờ có `overridable === false`.
  */
 async function persistDismissedChecks(
   db: SupabaseClient,
   membership: Membership,
   variantIds: readonly string[],
-  dismissedChecks: readonly Pick<ExistingCheckRow, "id" | "rule_id" | "evidence">[],
+  dismissedChecks: readonly Pick<ExistingCheckRow, "id" | "rule_id" | "evidence" | "overridable">[],
   reasonByCheckId: ReadonlyMap<string, string>,
   acknowledgedCheckIds: ReadonlySet<string>,
   previouslyDismissedIds: readonly string[],
@@ -443,6 +446,9 @@ async function persistDismissedChecks(
 ): Promise<void> {
   if (dismissedChecks.some((c) => isHardPlatformSpecFlag(c))) {
     throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
+  }
+  if (dismissedChecks.some((c) => c.overridable === false)) {
+    throw new SubmitValidationError(NON_OVERRIDABLE_DISMISS_ERROR);
   }
   for (const c of dismissedChecks) {
     if (requiresSelfResponsibility(c)) {
@@ -578,6 +584,9 @@ export async function submitDraftForApproval(
       if (isHardPlatformSpecFlag(check)) {
         throw new SubmitValidationError(HARD_SPEC_DISMISS_ERROR);
       }
+      if (check.overridable === false) {
+        throw new SubmitValidationError(NON_OVERRIDABLE_DISMISS_ERROR);
+      }
       if (requiresSelfResponsibility(check) && !dismissEntry.selfResponsibilityAcknowledged) {
         throw new SubmitValidationError(
           selfResponsibilityErrorFor(check) ??
@@ -593,7 +602,7 @@ export async function submitDraftForApproval(
       if (dismissEntry.selfResponsibilityAcknowledged) {
         acknowledgedCheckIds.add(check.id);
       }
-    } else if (check.severity === "block" || isHardPlatformSpecFlag(check)) {
+    } else if (check.severity === "block" || isHardPlatformSpecFlag(check) || check.overridable === false) {
       throw new SubmitValidationError("Vẫn còn cảnh báo chặn chưa được xử lý. Hãy sửa bài trước khi gửi duyệt.");
     }
   }
