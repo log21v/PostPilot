@@ -2031,8 +2031,8 @@ export function CreateContentFlow({
                 ? "Đã cập nhật bài viết, hủy lịch hẹn cũ và đưa về Chờ duyệt."
                 : "Đã cập nhật bài viết và đưa về Chờ duyệt."
               : submittedEditedCount > 0
-                ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Bản nháp.`
-                : "Đã chuyển bản nháp sang mục Bản nháp."}
+                ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Quản lý nội dung.`
+                : "Đã chuyển bản nháp sang mục Quản lý nội dung."}
             {submittedDismissedCount > 0
               ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
               : ""}
@@ -2046,7 +2046,7 @@ export function CreateContentFlow({
               }
               className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              Mở mục Bản nháp
+              Mở mục Quản lý nội dung
             </Link>
           )}
         </div>
@@ -2172,7 +2172,7 @@ export function CreateContentFlow({
                     href={`/${encodeURIComponent(workspace)}/duyet?item=${encodeURIComponent(editItemId ?? "")}`}
                     className="text-caption font-medium text-brand-dark underline underline-offset-2 hover:opacity-80"
                   >
-                    Quay lại Bản nháp
+                    Quay lại Quản lý nội dung
                   </Link>
                 )}
               </div>
@@ -2547,7 +2547,7 @@ export function CreateContentFlow({
                     href={`/${encodeURIComponent(workspace)}/duyet`}
                     className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft"
                   >
-                    Quay lại Bản nháp
+                    Quay lại Quản lý nội dung
                   </Link>
                 ) : undefined
               }

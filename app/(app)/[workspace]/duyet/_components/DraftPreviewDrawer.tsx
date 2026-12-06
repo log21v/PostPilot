@@ -33,6 +33,7 @@ import {
   getMinScheduleInput,
   validateScheduleTime,
 } from "@/lib/scheduler/time";
+import type { PublishDeleteStatus } from "@/lib/types/db";
 import {
   approvalActionLabel,
   needsTikTokReconnect,
@@ -87,6 +88,10 @@ type ChannelOutcome = {
   privacyLevel?: string | null;
   message?: string | null;
   error?: string | null;
+  permalink?: string | null;
+  deleteStatus?: PublishDeleteStatus | null;
+  deletedAt?: string | null;
+  deleteError?: string | null;
 };
 
 type StoredPublishResult = {
@@ -96,6 +101,11 @@ type StoredPublishResult = {
   publishId?: string | null;
   privacyLevel?: string | null;
   error: string | null;
+  publishedAt?: string | null;
+  permalink?: string | null;
+  deleteStatus?: PublishDeleteStatus | null;
+  deletedAt?: string | null;
+  deleteError?: string | null;
 };
 
 function latestStoredResults(results: StoredPublishResult[]): StoredPublishResult[] {
@@ -163,7 +173,13 @@ export interface DraftPreviewDrawerProps {
   onRequestEdit: (item: { id: string; title: string; status: string; scheduledAtLabel?: string | null }) => void;
   onRequestCancel: (item: { id: string; title: string }) => void;
   onRequestRestore: (item: { id: string; title: string }) => void;
-  onRequestDelete: (item: { id: string; title: string }) => void;
+  onRequestDelete: (item: {
+    id: string;
+    title: string;
+    isPublished?: boolean;
+    publishedChannels?: string[];
+  }) => void;
+  onConfirmManualDelete?: (itemId: string, channel: "instagram" | "tiktok") => Promise<void>;
 }
 
 export function DraftPreviewDrawer({
@@ -181,10 +197,11 @@ export function DraftPreviewDrawer({
   onRequestCancel,
   onRequestRestore,
   onRequestDelete,
+  onConfirmManualDelete,
 }: DraftPreviewDrawerProps) {
   const [pending, startTransition] = useTransition();
   const [pendingAction, setPendingAction] = useState<
-    "approve" | "publish" | "schedule" | "cancel_schedule" | null
+    "approve" | "publish" | "schedule" | "cancel_schedule" | "manual_delete" | null
   >(null);
   const [message, setMessage] = useState("");
   const [publishStatus, setPublishStatus] = useState("");
@@ -239,10 +256,16 @@ export function DraftPreviewDrawer({
   const hasTikTokVariant = Boolean(
     review?.variants.some((variant) => variant.channel === "tiktok"),
   );
+  const isReviewPublished = Boolean(
+    review &&
+      (review.isPublished ||
+        review.status === "published" ||
+        review.publishResults.some((r) => r.status === "success")),
+  );
   const scheduledTikTokPrivacy = review?.schedule?.tiktokPrivacyLevel ?? null;
 
   useEffect(() => {
-    if (!open || !hasTikTokVariant) return;
+    if (!open || !hasTikTokVariant || isReviewPublished) return;
     let cancelled = false;
     fetch(`/api/tiktok/status?workspace=${encodeURIComponent(workspace)}&creatorInfo=1`, {
       credentials: "same-origin",
@@ -289,7 +312,7 @@ export function DraftPreviewDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, hasTikTokVariant, workspace, scheduledTikTokPrivacy]);
+  }, [open, hasTikTokVariant, isReviewPublished, workspace, scheduledTikTokPrivacy]);
 
   if (!open) return null;
 
@@ -331,6 +354,18 @@ export function DraftPreviewDrawer({
     : null;
 
   const storedResults = latestStoredResults(review?.publishResults ?? []);
+  const isPublishedItem = Boolean(
+    review &&
+      (review.isPublished ||
+        review.status === "published" ||
+        storedResults.some((r) => r.status === "success")),
+  );
+  const publishedChannels = storedResults
+    .filter((r) => r.status === "success")
+    .map((r) => r.channel);
+  const viewOnPlatformLinks = storedResults.filter(
+    (r) => r.status === "success" && r.deleteStatus !== "deleted" && Boolean(r.permalink),
+  );
   const channelResults: ChannelOutcome[] =
     publishChannelsResult ?? storedResults.map((result) => ({ ...result, message: result.error }));
   const scheduleFailureMessage =
@@ -363,7 +398,10 @@ export function DraftPreviewDrawer({
           : null;
 
   const showApprove = Boolean(
-    review && canApprove && review.variants.some((variant) => variant.status === "pending_review"),
+    review &&
+      !isPublishedItem &&
+      canApprove &&
+      review.variants.some((variant) => variant.status === "pending_review"),
   );
   const hasPublishableVariant = Boolean(
     review?.variants.some(
@@ -374,12 +412,13 @@ export function DraftPreviewDrawer({
   );
   const showPublish = Boolean(
     review &&
+      !isPublishedItem &&
       canApprove &&
       (review.status === "approved" || review.status === "scheduled") &&
       hasPublishableVariant,
   );
   const showScheduleAction = Boolean(
-    review && canApprove && review.status === "approved" && hasPublishableVariant,
+    review && !isPublishedItem && canApprove && review.status === "approved" && hasPublishableVariant,
   );
 
   const schedulePreviewValidation = scheduleOpen ? validateScheduleTime(scheduleInput) : null;
@@ -896,6 +935,83 @@ export function DraftPreviewDrawer({
                     {channelResults.map((result) => {
                       const channelName = label(result.channel);
                       if (result.status === "success") {
+                        if (result.deleteStatus === "deleted") {
+                          return (
+                            <li
+                              key={`${result.channel}-deleted`}
+                              className="rounded-control border border-border bg-background px-2.5 py-1.5 text-caption font-medium text-muted-foreground"
+                            >
+                              ✓ Đã xóa trên {channelName}
+                            </li>
+                          );
+                        }
+                        if (result.deleteStatus === "manual_required") {
+                          const manualChannel =
+                            result.channel === "instagram" || result.channel === "tiktok"
+                              ? result.channel
+                              : null;
+                          return (
+                            <li
+                              key={`${result.channel}-manual-del`}
+                              className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-2 text-caption text-state-waiting"
+                            >
+                              <p className="font-semibold">
+                                ! {channelName}: Cần xóa thủ công
+                              </p>
+                              <p className="mt-0.5 text-foreground">
+                                {result.channel === "instagram"
+                                  ? "Instagram không hỗ trợ xóa bài qua API. Hãy mở bài trên Instagram và xóa, sau đó bấm nút bên dưới."
+                                  : "TikTok không hỗ trợ xóa video qua API. Hãy mở ứng dụng TikTok → Hồ sơ → chọn video → ⋯ → Xóa, sau đó bấm nút bên dưới."}
+                              </p>
+                              <div className="mt-2 flex flex-wrap items-center gap-2">
+                                {result.permalink && (
+                                  <a
+                                    href={result.permalink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-[2rem] items-center rounded-control border border-input bg-surface px-2.5 py-1 font-semibold text-foreground hover:border-primary hover:bg-primary-soft"
+                                  >
+                                    Mở bài trên {channelName}
+                                  </a>
+                                )}
+                                {manualChannel &&
+                                  review.canDeletePublishedItem &&
+                                  onConfirmManualDelete && (
+                                    <button
+                                      type="button"
+                                      disabled={pending || pendingAction !== null}
+                                      onClick={() => {
+                                        setPendingAction("manual_delete");
+                                        void onConfirmManualDelete(review.id, manualChannel).finally(
+                                          () => setPendingAction(null),
+                                        );
+                                      }}
+                                      className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control bg-primary px-2.5 py-1 font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50"
+                                    >
+                                      {pendingAction === "manual_delete"
+                                        ? "Đang cập nhật…"
+                                        : "Tôi đã xóa tay"}
+                                    </button>
+                                  )}
+                              </div>
+                            </li>
+                          );
+                        }
+                        if (result.deleteStatus === "failed") {
+                          return (
+                            <li
+                              key={`${result.channel}-del-fail`}
+                              className="rounded-control border border-state-action-border bg-state-action-bg px-2.5 py-1.5 text-caption text-state-action"
+                            >
+                              <p className="font-semibold">
+                                ! {channelName}: Chưa xóa được trên nền tảng
+                              </p>
+                              {result.deleteError && (
+                                <p className="mt-0.5 text-foreground">{result.deleteError}</p>
+                              )}
+                            </li>
+                          );
+                        }
                         const tiktokSuccessText =
                           result.channel === "tiktok"
                             ? !result.privacyLevel || result.privacyLevel === "SELF_ONLY"
@@ -1225,7 +1341,7 @@ export function DraftPreviewDrawer({
                   </Button>
                 )}
 
-                {review.canEditItem && (
+                {!isPublishedItem && review.canEditItem && (
                   <Button
                     variant="secondary"
                     type="button"
@@ -1243,7 +1359,7 @@ export function DraftPreviewDrawer({
                   </Button>
                 )}
 
-                {review.canCancelItem && (
+                {!isPublishedItem && review.canCancelItem && (
                   <button
                     type="button"
                     disabled={pending || pendingAction !== null}
@@ -1251,6 +1367,42 @@ export function DraftPreviewDrawer({
                     className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-surface px-3.5 text-body font-semibold text-state-action transition-colors hover:bg-state-action-bg disabled:opacity-50"
                   >
                     Hủy bài
+                  </button>
+                )}
+
+                {isPublishedItem &&
+                  viewOnPlatformLinks.map((entry) => (
+                    <a
+                      key={`view-${entry.channel}`}
+                      href={entry.permalink as string}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-touch items-center gap-1.5 rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <PlatformIcon
+                        platform={toPlatformName(entry.channel)}
+                        tone="brand"
+                        size={16}
+                      />
+                      <span>Xem bài trên {label(entry.channel)}</span>
+                    </a>
+                  ))}
+
+                {isPublishedItem && review.canDeletePublishedItem && (
+                  <button
+                    type="button"
+                    disabled={pending || pendingAction !== null}
+                    onClick={() =>
+                      onRequestDelete({
+                        id: review.id,
+                        title: review.title,
+                        isPublished: true,
+                        publishedChannels,
+                      })
+                    }
+                    className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-surface px-3.5 text-body font-semibold text-state-action transition-colors hover:bg-state-action-bg disabled:opacity-50"
+                  >
+                    Xóa bài
                   </button>
                 )}
 

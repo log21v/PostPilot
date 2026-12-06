@@ -466,13 +466,26 @@ export async function publishApprovedItem(
   const db = createAdminClient();
   const { data: item, error: itemError } = await db.from("content_items")
     .select("id,status").eq("id", itemId).eq("workspace_id", workspaceId).maybeSingle();
-  if (itemError || !item || (item.status !== "approved" && item.status !== "scheduled")) throw new PublishGateError();
+  if (itemError || !item) throw new PublishGateError();
+  if (item.status === "published") {
+    throw new PublishGateError("Bài đã được đăng, không thể đăng lại.");
+  }
+  if (item.status !== "approved" && item.status !== "scheduled") throw new PublishGateError();
   const { data: rows, error: variantError } = await db.from("variants")
     .select("id,workspace_id,content_item_id,channel,status,content_hash,body,asset_ids,hashtags")
     .eq("workspace_id", workspaceId).eq("content_item_id", itemId)
     .in("channel", ["facebook", "instagram", "tiktok"]);
   if (variantError || !rows || !rows.length) throw new PublishGateError();
   const variants = rows as PublishVariantRow[];
+  const { data: existingSuccessPubs } = await db
+    .from("publish_records")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .eq("status", "success")
+    .in("variant_id", variants.map((v) => v.id));
+  if (Array.isArray(existingSuccessPubs) && existingSuccessPubs.length > 0) {
+    throw new PublishGateError("Bài đã được đăng, không thể đăng lại.");
+  }
   // Validate the entire group before posting either channel.
   if (variants.some(v => (v.status !== "approved" && v.status !== "scheduled") ||
     v.content_hash !== contentHash(v.body, v.asset_ids, v.hashtags)) ||

@@ -82,6 +82,7 @@ const actions: Record<string, string> = {
   edited: "sửa bài và gửi duyệt lại",
   cancel: "hủy bài",
   restore: "khôi phục bài",
+  deleted_remote: "xóa bài trên nền tảng",
 };
 
 const severityLabels: Record<string, string> = {

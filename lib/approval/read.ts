@@ -1,10 +1,14 @@
 import "server-only";
-import type { Membership } from "@/lib/types/db";
+import type { Membership, PublishDeleteStatus } from "@/lib/types/db";
 import { getSignedMediaUrls } from "@/lib/media/signed";
+import { fetchInstagramMediaPermalink } from "@/lib/platform-feed/instagram";
+import { deriveFacebookPermalink, sanitizePlatformPermalink } from "@/lib/platform-feed/permalink";
 import { getItemScheduleSummary } from "@/lib/scheduler/schedule";
+import { decryptToken } from "@/lib/supabase/crypto";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
   canCancelItem,
+  canDeletePublishedItem,
   canEdit,
   canEditItem,
   canPermanentlyDeleteItem,
@@ -189,14 +193,27 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   }
 
   const variantIds = versions.data.map((row) => String(row.id));
-  const [publications, checksRes, scheduleSummary] = await Promise.all([
-    variantIds.length
-      ? db
+  const publicationsPromise = variantIds.length
+    ? (async () => {
+        const fullPub = await db
+          .from("publish_records")
+          .select(
+            "id,variant_id,channel,status,platform_post_id,publish_id,privacy_level,error,published_at,delete_status,deleted_at,delete_error",
+          )
+          .eq("workspace_id", workspace_id)
+          .in("variant_id", variantIds);
+        if (!fullPub.error) return fullPub;
+        // Fallback nếu DB chưa chạy migration 0017
+        return db
           .from("publish_records")
           .select("variant_id,channel,status,platform_post_id,publish_id,privacy_level,error")
           .eq("workspace_id", workspace_id)
-          .in("variant_id", variantIds)
-      : Promise.resolve({ data: [], error: null }),
+          .in("variant_id", variantIds);
+      })()
+    : Promise.resolve({ data: [], error: null });
+
+  const [publications, checksRes, scheduleSummary] = await Promise.all([
+    publicationsPromise,
     variantIds.length
       ? db
           .from("checks")
@@ -329,19 +346,113 @@ export async function readReview(membership: Membership, requestedItemId?: strin
 
   const isOwner = Boolean(item.created_by && item.created_by === user_id);
 
+  type RawPubRow = {
+    id?: string;
+    variant_id: string;
+    channel: string;
+    status: string;
+    platform_post_id: string | null;
+    publish_id?: string | null;
+    privacy_level?: string | null;
+    error: string | null;
+    published_at?: string | null;
+    delete_status?: string | null;
+    deleted_at?: string | null;
+    delete_error?: string | null;
+  };
+  const pubRows = (publications.data ?? []) as RawPubRow[];
+  const hasPublishedChannel = pubRows.some((row) => row.status === "success");
+  const isPublished = String(item.status) === "published" || hasPublishedChannel;
+
+  // Tra cứu permalink Instagram (nếu có bài IG đã đăng thành công và còn kết nối active)
+  const igSuccessRows = pubRows.filter(
+    (row) => row.channel === "instagram" && row.status === "success" && row.platform_post_id,
+  );
+  const igPermalinkByPostId = new Map<string, string>();
+  if (igSuccessRows.length > 0) {
+    try {
+      const { data: igConn } = await db
+        .from("channel_connections")
+        .select("token_encrypted,token_expires_at,status")
+        .eq("workspace_id", workspace_id)
+        .eq("channel", "instagram")
+        .eq("status", "active")
+        .limit(1)
+        .maybeSingle();
+      if (igConn?.token_encrypted) {
+        const exp = igConn.token_expires_at ? Date.parse(String(igConn.token_expires_at)) : null;
+        if (!exp || (Number.isFinite(exp) && exp > Date.now())) {
+          const igToken = decryptToken(String(igConn.token_encrypted));
+          await Promise.all(
+            igSuccessRows.map(async (row) => {
+              const postId = String(row.platform_post_id);
+              const link = await fetchInstagramMediaPermalink({
+                mediaId: postId,
+                accessToken: igToken,
+              }).catch(() => null);
+              if (link) igPermalinkByPostId.set(postId, link);
+            }),
+          );
+        }
+      }
+    } catch {
+      // Không chặn mở chi tiết nếu không lấy được permalink IG
+    }
+  }
+
+  const videoVariantIds = new Set<string>();
+  for (const row of versions.data) {
+    const ids = Array.isArray(row.asset_ids) ? (row.asset_ids as string[]) : [];
+    const hasVideo = ids.some((id) => {
+      const meta = assetMetaById.get(id);
+      return meta?.kind === "video" || Boolean(meta?.mime_type?.startsWith("video/"));
+    });
+    if (hasVideo) videoVariantIds.add(String(row.id));
+  }
+
+  function normalizeDeleteStatus(raw: string | null | undefined): PublishDeleteStatus | null {
+    if (raw === "pending" || raw === "deleted" || raw === "manual_required" || raw === "failed") {
+      return raw;
+    }
+    return null;
+  }
+
+  function resolvePermalink(row: RawPubRow): string | null {
+    if (row.status !== "success" || !row.platform_post_id) return null;
+    const postId = String(row.platform_post_id).trim();
+    if (!postId) return null;
+    if (row.channel === "facebook") {
+      return deriveFacebookPermalink(
+        postId,
+        videoVariantIds.has(String(row.variant_id)) ? "video" : "image",
+      );
+    }
+    if (row.channel === "instagram") {
+      return sanitizePlatformPermalink(igPermalinkByPostId.get(postId) ?? null);
+    }
+    if (row.channel === "tiktok") {
+      const privacy = (row.privacy_level ?? "").trim().toUpperCase();
+      if (privacy === "SELF_ONLY" || !/^\d+$/.test(postId)) return null;
+      return sanitizePlatformPermalink(`https://www.tiktok.com/@/video/${postId}`);
+    }
+    return null;
+  }
+
   return {
     id: String(item.id),
     title: String(item.title || "Bài viết chưa đặt tiêu đề"),
     status: String(item.status),
+    isPublished,
     createdBy: item.created_by ? String(item.created_by) : null,
     author: item.created_by ? (names.get(item.created_by) ?? "Thành viên") : "Thành viên",
     canceledAt: item.canceled_at ? String(item.canceled_at) : null,
     cancelReason: item.cancel_reason ? String(item.cancel_reason) : null,
     canEdit: canEdit(membership.role),
-    canEditItem: canEditItem(membership.role, String(item.status), isOwner),
-    canCancelItem: canCancelItem(membership.role, String(item.status), isOwner),
+    canEditItem: isPublished ? false : canEditItem(membership.role, String(item.status), isOwner),
+    canCancelItem: isPublished ? false : canCancelItem(membership.role, String(item.status), isOwner),
     canRestoreItem: canRestoreItem(membership.role, String(item.status)),
     canDeleteItem: canPermanentlyDeleteItem(membership.role, String(item.status)),
+    canDeletePublishedItem: isPublished && canDeletePublishedItem(membership.role, String(item.status)),
     items: items.map((row) => ({
       id: String(row.id),
       title: String(row.title || "Bài viết chưa đặt tiêu đề"),
@@ -390,17 +501,18 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     dismissedChecks,
     openReviewChecks,
     schedule: scheduleSummary,
-    publishResults: publications.data.map((row) => ({
+    publishResults: pubRows.map((row) => ({
       channel: String(row.channel),
       status: String(row.status),
       postId: row.platform_post_id ? String(row.platform_post_id) : null,
-      publishId: (row as { publish_id?: string | null }).publish_id
-        ? String((row as { publish_id?: string | null }).publish_id)
-        : null,
-      privacyLevel: (row as { privacy_level?: string | null }).privacy_level
-        ? String((row as { privacy_level?: string | null }).privacy_level)
-        : null,
+      publishId: row.publish_id ? String(row.publish_id) : null,
+      privacyLevel: row.privacy_level ? String(row.privacy_level) : null,
       error: row.error ? String(row.error) : null,
+      publishedAt: row.published_at ? String(row.published_at) : null,
+      permalink: resolvePermalink(row),
+      deleteStatus: normalizeDeleteStatus(row.delete_status),
+      deletedAt: row.deleted_at ? String(row.deleted_at) : null,
+      deleteError: row.delete_error ? String(row.delete_error) : null,
     })),
     history: history.data.map((row) => ({
       id: String(row.id),

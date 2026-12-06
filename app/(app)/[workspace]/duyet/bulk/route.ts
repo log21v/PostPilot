@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import {
   BULK_ACTION_MAX_ITEMS,
+  BULK_DELETE_PUBLISHED_MAX_ITEMS,
   BulkActionError,
   runBulkDraftAction,
 } from "@/lib/approval/bulk";
@@ -11,17 +12,30 @@ import { createAdminClient } from "@/lib/supabase/server";
 
 type Context = { params: Promise<{ workspace: string }> };
 
-const BulkRequestSchema = z.object({
-  action: z.enum(["cancel", "delete"]),
-  itemIds: z
-    .array(z.uuid())
-    .min(1, "Chưa chọn bài viết nào.")
-    .max(
-      BULK_ACTION_MAX_ITEMS,
-      `Chỉ thao tác tối đa ${BULK_ACTION_MAX_ITEMS} bài viết mỗi lần.`,
-    ),
-  reason: z.string().trim().max(300, "Lý do hủy quá dài (tối đa 300 ký tự).").optional(),
-});
+const BulkRequestSchema = z
+  .object({
+    action: z.enum(["cancel", "delete", "delete_published"]),
+    itemIds: z
+      .array(z.uuid())
+      .min(1, "Chưa chọn bài viết nào.")
+      .max(
+        BULK_ACTION_MAX_ITEMS,
+        `Chỉ thao tác tối đa ${BULK_ACTION_MAX_ITEMS} bài viết mỗi lần.`,
+      ),
+    reason: z.string().trim().max(300, "Lý do hủy quá dài (tối đa 300 ký tự).").optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.action === "delete_published" && val.itemIds.length > BULK_DELETE_PUBLISHED_MAX_ITEMS) {
+      ctx.addIssue({
+        code: "too_big",
+        maximum: BULK_DELETE_PUBLISHED_MAX_ITEMS,
+        origin: "array",
+        inclusive: true,
+        message: `Chỉ thao tác tối đa ${BULK_DELETE_PUBLISHED_MAX_ITEMS} bài viết mỗi lần.`,
+        path: ["itemIds"],
+      });
+    }
+  });
 
 function failure(message: string, status: number) {
   return Response.json({ message }, { status });
@@ -37,7 +51,7 @@ export async function POST(request: Request, context: Context) {
   }
 
   const allowedRoles =
-    parsed.data.action === "delete"
+    parsed.data.action === "delete" || parsed.data.action === "delete_published"
       ? (["reviewer", "admin"] as const)
       : (["editor", "reviewer", "admin"] as const);
 
@@ -47,9 +61,11 @@ export async function POST(request: Request, context: Context) {
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return failure(
-        parsed.data.action === "delete"
-          ? "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài."
-          : "Bạn không có quyền hủy bài viết này.",
+        parsed.data.action === "delete_published"
+          ? "Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng."
+          : parsed.data.action === "delete"
+            ? "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài."
+            : "Bạn không có quyền hủy bài viết này.",
         403,
       );
     }
@@ -58,10 +74,8 @@ export async function POST(request: Request, context: Context) {
 
   try {
     const summary = await runBulkDraftAction(createAdminClient(), member, parsed.data);
-    if (summary.succeeded > 0) {
-      revalidatePath(`/${workspace}/duyet`);
-      revalidatePath(`/${workspace}/lich`);
-    }
+    revalidatePath(`/${workspace}/duyet`);
+    revalidatePath(`/${workspace}/lich`);
     return Response.json(summary);
   } catch (error) {
     if (error instanceof BulkActionError) {
