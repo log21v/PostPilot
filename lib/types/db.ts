@@ -53,7 +53,8 @@ export type ApprovalAction =
   | "reopen"
   | "edited"
   | "cancel"
-  | "restore";
+  | "restore"
+  | "deleted_remote";
 
 export type ScheduleJobStatus =
   | "pending"
@@ -64,6 +65,8 @@ export type ScheduleJobStatus =
   | "needs_review";
 
 export type PublishRecordStatus = "publishing" | "success" | "failed";
+
+export type PublishDeleteStatus = "pending" | "deleted" | "manual_required" | "failed";
 
 export type KnowledgeDocType = "brand_guide" | "brief" | "sample_post" | "faq";
 
@@ -298,6 +301,10 @@ export interface PublishRecord {
   error: string | null;
   idempotency_key: string;
   published_at: string | null;
+  delete_status?: PublishDeleteStatus | null;
+  deleted_at?: string | null;
+  delete_error?: string | null;
+  deleted_by?: string | null;
   created_at: string;
 }
 

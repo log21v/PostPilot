@@ -1,15 +1,19 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { deletePublishedContentItem, type ChannelDeleteOutcome } from "@/lib/publish/deletePublished";
 import type { Membership } from "@/lib/types/db";
 import { DeleteItemError, permanentlyDeleteContentItem } from "./cleanup";
 
 export const BULK_ACTION_MAX_ITEMS = 50;
+export const BULK_DELETE_PUBLISHED_MAX_ITEMS = 20;
 
-export type BulkDraftAction = "cancel" | "delete";
+export type BulkDraftAction = "cancel" | "delete" | "delete_published";
 
 export interface BulkItemOutcome {
   id: string;
   ok: boolean;
+  fullyDeleted?: boolean;
+  channels?: ChannelDeleteOutcome[];
   message?: string;
   warning?: string;
 }
@@ -91,9 +95,57 @@ async function deleteSingleItem(
   }
 }
 
+function summarizePartialDelete(channels: readonly ChannelDeleteOutcome[]): string {
+  const manual = channels
+    .filter((c) => c.status === "manual_required")
+    .map((c) => (c.channel === "instagram" ? "Instagram" : "TikTok"));
+  const failed = channels
+    .filter((c) => c.status === "failed")
+    .map((c) => `${c.channel === "facebook" ? "Facebook" : c.channel}: ${c.message ?? "lỗi"}`);
+  const parts: string[] = [];
+  if (manual.length > 0) parts.push(`Cần xóa thủ công trên ${manual.join(", ")}`);
+  if (failed.length > 0) parts.push(failed.join("; "));
+  return parts.join(" · ") || "Còn kênh chưa xóa xong.";
+}
+
+async function deletePublishedSingleItem(
+  db: SupabaseClient,
+  membership: Membership,
+  itemId: string,
+): Promise<BulkItemOutcome> {
+  try {
+    const res = await deletePublishedContentItem(db, membership, itemId);
+    if (res.fullyDeleted) {
+      return {
+        id: itemId,
+        ok: true,
+        fullyDeleted: true,
+        channels: res.channels,
+        ...(res.warning ? { warning: res.warning } : {}),
+      };
+    }
+    return {
+      id: itemId,
+      ok: false,
+      fullyDeleted: false,
+      channels: res.channels,
+      message: summarizePartialDelete(res.channels),
+    };
+  } catch (error) {
+    if (error instanceof DeleteItemError) {
+      return { id: itemId, ok: false, message: error.message };
+    }
+    return {
+      id: itemId,
+      ok: false,
+      message: "Chưa xóa được bài viết. Vui lòng thử lại sau.",
+    };
+  }
+}
+
 /**
- * Thực hiện thao tác hàng loạt (hủy bài hoặc xóa vĩnh viễn) trên tối đa 50 bài mỗi lần,
- * dùng lại logic kiểm quyền và RPC an toàn của từng bài, trả kết quả chi tiết từng bài.
+ * Thực hiện thao tác hàng loạt (hủy bài / xóa vĩnh viễn tối đa 50 bài; xóa bài đã đăng tối đa 20 bài),
+ * dùng lại logic kiểm quyền và xóa an toàn của từng bài, trả kết quả chi tiết từng bài.
  */
 export async function runBulkDraftAction(
   db: SupabaseClient,
@@ -108,17 +160,18 @@ export async function runBulkDraftAction(
   if (uniqueIds.length === 0) {
     throw new BulkActionError("Chưa chọn bài viết nào.", 400);
   }
-  if (uniqueIds.length > BULK_ACTION_MAX_ITEMS) {
-    throw new BulkActionError(
-      `Chỉ thao tác tối đa ${BULK_ACTION_MAX_ITEMS} bài viết mỗi lần.`,
-      400,
-    );
+  const maxItems =
+    input.action === "delete_published" ? BULK_DELETE_PUBLISHED_MAX_ITEMS : BULK_ACTION_MAX_ITEMS;
+  if (uniqueIds.length > maxItems) {
+    throw new BulkActionError(`Chỉ thao tác tối đa ${maxItems} bài viết mỗi lần.`, 400);
   }
 
-  if (input.action === "delete") {
+  if (input.action === "delete" || input.action === "delete_published") {
     if (membership.role !== "reviewer" && membership.role !== "admin") {
       throw new BulkActionError(
-        "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài.",
+        input.action === "delete_published"
+          ? "Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng."
+          : "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài.",
         403,
       );
     }
@@ -133,9 +186,11 @@ export async function runBulkDraftAction(
   const results: BulkItemOutcome[] = [];
   for (const itemId of uniqueIds) {
     const outcome =
-      input.action === "delete"
-        ? await deleteSingleItem(db, membership, itemId)
-        : await cancelSingleItem(db, membership, itemId, input.reason);
+      input.action === "delete_published"
+        ? await deletePublishedSingleItem(db, membership, itemId)
+        : input.action === "delete"
+          ? await deleteSingleItem(db, membership, itemId)
+          : await cancelSingleItem(db, membership, itemId, input.reason);
     results.push(outcome);
   }
 

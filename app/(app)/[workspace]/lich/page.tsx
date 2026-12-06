@@ -95,7 +95,7 @@ async function PlanBody({
           href={`/${encodeURIComponent(workspace)}/duyet`}
           className="inline-flex min-h-touch shrink-0 items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          Mở Bản nháp để hẹn giờ bài mới
+          Mở Quản lý nội dung để hẹn giờ bài mới
         </Link>
       </header>
 

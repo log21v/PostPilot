@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
+
+export const metadata: Metadata = {
+  title: "Quản lý nội dung · PostPilot",
+};
 import { Notice } from "@/components/ui";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
@@ -65,7 +70,7 @@ async function ApprovalBody({ params, searchParams }: PageProps<"/[workspace]/du
 
 export default function ApprovalPage(props: PageProps<"/[workspace]/duyet">) {
   return (
-    <Suspense fallback={<p className="p-4 text-body text-muted-foreground">Đang tải Bản nháp…</p>}>
+    <Suspense fallback={<p className="p-4 text-body text-muted-foreground">Đang tải Quản lý nội dung…</p>}>
       <ApprovalBody {...props} />
     </Suspense>
   );

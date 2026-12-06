@@ -83,9 +83,15 @@ export function canRestoreItem(role: MembershipRole, status: string): boolean {
   return status === "cancelled" && (role === "reviewer" || role === "admin");
 }
 
-/** Quyền xóa vĩnh viễn bài (chỉ reviewer/admin, không cho xóa bài đã đăng/đang đăng). */
+/** Quyền xóa vĩnh viễn bài chưa đăng (chỉ reviewer/admin, không cho xóa bài đã đăng/đang đăng). */
 export function canPermanentlyDeleteItem(role: MembershipRole, status: string): boolean {
   if (status === "published" || status === "publishing") return false;
+  return role === "reviewer" || role === "admin";
+}
+
+/** Quyền xóa bài đã đăng (trên nền tảng và DB): chỉ reviewer/admin, chặn khi đang đăng. */
+export function canDeletePublishedItem(role: MembershipRole, status: string): boolean {
+  if (status === "publishing") return false;
   return role === "reviewer" || role === "admin";
 }
 

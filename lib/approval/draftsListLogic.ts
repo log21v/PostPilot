@@ -1,12 +1,21 @@
 import type { StatusIcon, StatusTone } from "@/components/ui/status";
+import type { PublishDeleteStatus } from "@/lib/types/db";
 
-export type DraftTabKey = "pending" | "approved" | "cancelled";
+export type DraftTabKey = "pending" | "approved" | "published" | "cancelled";
 
 export type DraftDateRange = "7" | "28" | "90" | "all";
 
 export type DraftSortDir = "desc" | "asc";
 
 export type DraftContentKind = "video" | "image" | "text";
+
+export interface DraftChannelPublishStatus {
+  channel: string;
+  status: "success" | "failed" | "publishing";
+  postId: string | null;
+  deleteStatus: PublishDeleteStatus | null;
+  deleteError: string | null;
+}
 
 export interface DraftListItem {
   id: string;
@@ -20,6 +29,8 @@ export interface DraftListItem {
   authorId: string | null;
   authorName: string;
   submittedAt: string;
+  publishedAt: string | null;
+  channelStatuses: DraftChannelPublishStatus[];
   scheduledAt: string | null;
   scheduledAtLabel: string | null;
   canceledAt: string | null;
@@ -37,21 +48,31 @@ const PENDING_STATUSES = new Set(["pending_review", "changes_requested"]);
 const APPROVED_STATUSES = new Set(["approved", "scheduled", "publishing", "error"]);
 
 /**
- * Phân loại trạng thái DB vào 3 tab con của màn Bản nháp:
- * - Chờ duyệt: pending_review, changes_requested
- * - Đã duyệt: approved, scheduled, publishing, error
+ * Phân loại bài vào 4 mục con của màn Quản lý nội dung:
+ * - Chờ duyệt: pending_review, changes_requested (khi chưa có kênh nào đăng thành công)
+ * - Đã duyệt: approved, scheduled, publishing, error (chỉ khi chưa có kênh nào đăng thành công)
+ * - Đã đăng: status === 'published' HOẶC đã có ít nhất 1 kênh đăng thành công (hasPublishedChannel)
  * - Đã hủy: cancelled
- * - Bài đã đăng (published) hoặc nháp chưa gửi (draft) trả về null (không hiện ở Bản nháp).
+ * - Nháp chưa gửi (draft) trả về null (không hiện ở Quản lý nội dung).
  */
-export function classifyDraftTab(status: string): DraftTabKey | null {
+export function classifyDraftTab(
+  status: string,
+  hasPublishedChannel: boolean = false,
+): DraftTabKey | null {
+  if (status === "cancelled") return "cancelled";
+  if (status === "published" || hasPublishedChannel) return "published";
   if (PENDING_STATUSES.has(status)) return "pending";
   if (APPROVED_STATUSES.has(status)) return "approved";
-  if (status === "cancelled") return "cancelled";
   return null;
 }
 
 export function countDraftsByTab(items: readonly DraftListItem[]): Record<DraftTabKey, number> {
-  const counts: Record<DraftTabKey, number> = { pending: 0, approved: 0, cancelled: 0 };
+  const counts: Record<DraftTabKey, number> = {
+    pending: 0,
+    approved: 0,
+    published: 0,
+    cancelled: 0,
+  };
   for (const item of items) {
     counts[item.tab] += 1;
   }
@@ -87,7 +108,29 @@ function getEffectiveDateIso(item: DraftListItem): string {
   if (item.tab === "cancelled" && item.canceledAt) {
     return item.canceledAt;
   }
+  if (item.tab === "published" && item.publishedAt) {
+    return item.publishedAt;
+  }
   return item.submittedAt;
+}
+
+function matchesStatusFilter(item: DraftListItem, statusFilter: string): boolean {
+  if (statusFilter === "all") return true;
+  if (item.tab === "published") {
+    if (statusFilter === "published_all") {
+      return (
+        item.channelStatuses.length > 0 &&
+        item.channelStatuses.every((ch) => ch.status === "success")
+      );
+    }
+    if (statusFilter === "published_partial") {
+      return item.channelStatuses.some((ch) => ch.status === "failed");
+    }
+    if (statusFilter === "manual_delete_pending") {
+      return item.channelStatuses.some((ch) => ch.deleteStatus === "manual_required");
+    }
+  }
+  return item.status === statusFilter;
 }
 
 export function filterAndSortDrafts(
@@ -118,7 +161,7 @@ export function filterAndSortDrafts(
     if (channel !== "all" && !item.channels.includes(channel)) {
       return false;
     }
-    if (statusFilter !== "all" && item.status !== statusFilter) {
+    if (!matchesStatusFilter(item, statusFilter)) {
       return false;
     }
     if (cutoffMs !== null) {
@@ -164,7 +207,7 @@ export function paginateDrafts(
   };
 }
 
-/** MỘT nhãn trạng thái duy nhất cho bảng Bản nháp (gọn, không lặp nhiều huy hiệu). */
+/** MỘT nhãn trạng thái duy nhất cho bảng Quản lý nội dung (gọn, không lặp nhiều huy hiệu). */
 export function singleDraftStatusBadge(item: {
   status: string;
   scheduledAtLabel?: string | null;

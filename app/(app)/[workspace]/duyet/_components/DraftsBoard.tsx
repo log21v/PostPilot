@@ -26,8 +26,23 @@ import { DraftPreviewDrawer } from "./DraftPreviewDrawer";
 const TAB_DEFS: readonly { key: DraftTabKey; label: string }[] = [
   { key: "pending", label: "Chờ duyệt" },
   { key: "approved", label: "Đã duyệt" },
+  { key: "published", label: "Đã đăng" },
   { key: "cancelled", label: "Đã hủy" },
 ];
+
+const CHANNEL_LABELS: Record<string, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  email: "Email",
+  message: "Tin nhắn",
+};
+
+const CHANNEL_SHORT: Record<string, string> = {
+  facebook: "FB",
+  instagram: "IG",
+  tiktok: "TT",
+};
 
 const CHANNEL_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "all", label: "Tất cả kênh" },
@@ -57,6 +72,12 @@ const STATUS_OPTIONS_BY_TAB: Record<DraftTabKey, readonly { value: string; label
     { value: "scheduled", label: "Đã hẹn giờ" },
     { value: "publishing", label: "Đang đăng" },
     { value: "error", label: "Lỗi đăng" },
+  ],
+  published: [
+    { value: "all", label: "Tất cả trạng thái" },
+    { value: "published_all", label: "Đăng đủ kênh" },
+    { value: "published_partial", label: "Có kênh lỗi" },
+    { value: "manual_delete_pending", label: "Cần xóa thủ công" },
   ],
   cancelled: [{ value: "all", label: "Đã hủy" }],
 };
@@ -108,7 +129,7 @@ export function DraftsBoard({
 }: DraftsBoardProps) {
   const router = useRouter();
   const initialTab: DraftTabKey = initialReview
-    ? (classifyDraftTab(initialReview.status) ?? "pending")
+    ? (classifyDraftTab(initialReview.status, initialReview.isPublished) ?? "pending")
     : "pending";
 
   const [activeTab, setActiveTab] = useState<DraftTabKey>(initialTab);
@@ -131,9 +152,14 @@ export function DraftsBoard({
   // Confirmation modals
   const [cancelTarget, setCancelTarget] = useState<{ id: string; title: string } | null>(null);
   const [cancelReason, setCancelReason] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    id: string;
+    title: string;
+    isPublished?: boolean;
+    publishedChannels?: string[];
+  } | null>(null);
   const [bulkConfirm, setBulkConfirm] = useState<{
-    action: "cancel" | "delete";
+    action: "cancel" | "delete" | "delete_published";
     ids: string[];
   } | null>(null);
   const [bulkCancelReason, setBulkCancelReason] = useState("");
@@ -359,14 +385,39 @@ export function DraftsBoard({
       const data = (await res.json().catch(() => null)) as {
         message?: string;
         warning?: string;
+        fullyDeleted?: boolean;
+        channels?: Array<{ channel: string; status: string; message?: string }>;
       } | null;
       if (!res.ok) {
         setToastMessage(data?.message ?? "Chưa xóa được bài viết.");
         return;
       }
       const deletedId = deleteTarget.id;
+      const wasPublished = Boolean(deleteTarget.isPublished);
       setDeleteTarget(null);
-      setToastMessage(data?.warning ?? "Đã xóa vĩnh viễn bài viết.");
+
+      if (data?.fullyDeleted === false) {
+        const channels = Array.isArray(data.channels) ? data.channels : [];
+        const hasManual = channels.some((c) => c.status === "manual_required");
+        const failedCh = channels.find((c) => c.status === "failed");
+        setToastMessage(
+          failedCh?.message
+            ? `Chưa xóa hết các kênh: ${failedCh.message}`
+            : hasManual
+              ? "Đã xử lý các kênh hỗ trợ tự động. Hãy xóa thủ công các kênh còn lại rồi bấm \"Tôi đã xóa tay\"."
+              : "Còn kênh chưa xóa xong. Mở chi tiết bài để xem trạng thái.",
+        );
+        openDrawer(deletedId);
+        router.refresh();
+        return;
+      }
+
+      setToastMessage(
+        data?.warning ??
+          (wasPublished
+            ? "Đã xóa bài viết khỏi nền tảng và hệ thống."
+            : "Đã xóa vĩnh viễn bài viết."),
+      );
       if (drawerItemId === deletedId) {
         closeDrawer();
       }
@@ -375,6 +426,49 @@ export function DraftsBoard({
       setToastMessage("Không kết nối được để xóa bài.");
     } finally {
       setActionBusy(false);
+    }
+  }
+
+  async function handleConfirmManualDelete(
+    itemId: string,
+    channel: "instagram" | "tiktok",
+  ): Promise<void> {
+    setToastMessage(null);
+    try {
+      const res = await fetch(
+        `/${encodeURIComponent(workspace)}/duyet/${encodeURIComponent(itemId)}/delete`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ action: "confirm_manual", channel }),
+        },
+      );
+      const data = (await res.json().catch(() => null)) as {
+        message?: string;
+        warning?: string;
+        fullyDeleted?: boolean;
+      } | null;
+      if (!res.ok) {
+        setToastMessage(data?.message ?? "Chưa cập nhật được trạng thái xóa.");
+        return;
+      }
+      if (data?.fullyDeleted) {
+        setToastMessage(data.warning ?? "Đã xóa xong toàn bộ các kênh và gỡ bài khỏi hệ thống.");
+        if (drawerItemId === itemId) {
+          closeDrawer();
+        }
+      } else {
+        setToastMessage(
+          `Đã xác nhận xóa thủ công trên ${CHANNEL_LABELS[channel] ?? channel}.`,
+        );
+        if (drawerItemId === itemId) {
+          void fetchDetail(itemId);
+        }
+      }
+      router.refresh();
+    } catch {
+      setToastMessage("Không kết nối được để cập nhật trạng thái xóa.");
     }
   }
 
@@ -408,7 +502,7 @@ export function DraftsBoard({
       if (!res.ok || !data || !Array.isArray(data.results)) {
         setToastMessage(
           data?.message ??
-            (action === "delete"
+            (action === "delete" || action === "delete_published"
               ? "Chưa xóa được các bài đã chọn."
               : "Chưa hủy được các bài đã chọn."),
         );
@@ -427,7 +521,7 @@ export function DraftsBoard({
 
       const total = data.total ?? ids.length;
       const succeeded = data.succeeded ?? succeededIds.size;
-      const verb = action === "delete" ? "Đã xóa" : "Đã hủy";
+      const verb = action === "cancel" ? "Đã hủy" : "Đã xóa";
 
       setBulkConfirm(null);
       setBulkCancelReason("");
@@ -437,10 +531,10 @@ export function DraftsBoard({
 
       if (drawerItemId && succeededIds.has(drawerItemId)) {
         closeDrawer();
+      } else if (drawerItemId && action === "delete_published") {
+        void fetchDetail(drawerItemId);
       }
-      if (succeeded > 0) {
-        router.refresh();
-      }
+      router.refresh();
     } catch {
       setToastMessage("Không kết nối được để thực hiện thao tác hàng loạt.");
     } finally {
@@ -457,9 +551,15 @@ export function DraftsBoard({
     [items, activeTab, selectedIds],
   );
   const selectedCount = selectedItems.length;
-  const bulkExceedsLimit = selectedCount > 50;
-  const canBulkCancel = activeTab !== "cancelled" && selectedItems.some((item) => item.canCancel);
+  const bulkMaxLimit = activeTab === "published" ? 20 : 50;
+  const bulkExceedsLimit = selectedCount > bulkMaxLimit;
+  const canBulkCancel =
+    activeTab !== "cancelled" &&
+    activeTab !== "published" &&
+    selectedItems.some((item) => item.canCancel);
   const canBulkDelete = activeTab === "cancelled" && selectedItems.some((item) => item.canDelete);
+  const canBulkDeletePublished =
+    activeTab === "published" && selectedItems.some((item) => item.canDelete);
 
   const allOnPageSelected =
     paginated.items.length > 0 && paginated.items.every((item) => selectedIds.has(item.id));
@@ -470,7 +570,7 @@ export function DraftsBoard({
       {/* Tiêu đề màn hình + nút Tạo bài mới */}
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2.5">
-          <h1 className="text-page font-semibold text-foreground">Bản nháp</h1>
+          <h1 className="text-page font-semibold text-foreground">Quản lý nội dung</h1>
           <span className="text-caption text-muted-foreground">{workspaceName}</span>
         </div>
         <Link
@@ -481,10 +581,10 @@ export function DraftsBoard({
         </Link>
       </header>
 
-      {/* Thanh tab con: Chờ duyệt | Đã duyệt | Đã hủy */}
+      {/* Thanh tab con: Chờ duyệt | Đã duyệt | Đã đăng | Đã hủy */}
       <div
         role="tablist"
-        aria-label="Phân mục Bản nháp"
+        aria-label="Phân mục Quản lý nội dung"
         className="flex flex-wrap items-center gap-1 border-b border-border"
       >
         {TAB_DEFS.map((tab) => {
@@ -649,12 +749,12 @@ export function DraftsBoard({
             </span>
             {bulkExceedsLimit && (
               <span className="text-caption font-medium text-state-action">
-                (Chỉ thao tác tối đa 50 bài mỗi lần)
+                (Chỉ thao tác tối đa {bulkMaxLimit} bài mỗi lần)
               </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {activeTab !== "cancelled" && (
+            {activeTab !== "cancelled" && activeTab !== "published" && (
               <button
                 type="button"
                 disabled={!canBulkCancel || bulkExceedsLimit || actionBusy}
@@ -666,6 +766,19 @@ export function DraftsBoard({
                 className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-state-action-bg px-3.5 text-caption font-semibold text-state-action transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Hủy bài
+              </button>
+            )}
+            {activeTab === "published" && (
+              <button
+                type="button"
+                disabled={!canBulkDeletePublished || bulkExceedsLimit || actionBusy}
+                onClick={() => {
+                  const ids = selectedItems.filter((i) => tabItemIds.has(i.id)).map((i) => i.id);
+                  setBulkConfirm({ action: "delete_published", ids });
+                }}
+                className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-3.5 text-caption font-semibold text-white transition-colors hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Xóa bài
               </button>
             )}
             {activeTab === "cancelled" && (
@@ -718,11 +831,19 @@ export function DraftsBoard({
                   onClick={() => setSortDir((prev) => (prev === "desc" ? "asc" : "desc"))}
                   className="inline-flex cursor-pointer items-center gap-1 font-semibold text-muted-foreground hover:text-foreground"
                 >
-                  <span>{activeTab === "cancelled" ? "Ngày hủy" : "Ngày gửi duyệt"}</span>
+                  <span>
+                    {activeTab === "cancelled"
+                      ? "Ngày hủy"
+                      : activeTab === "published"
+                        ? "Ngày đăng"
+                        : "Ngày gửi duyệt"}
+                  </span>
                   <span aria-hidden="true">{sortDir === "desc" ? "↓" : "↑"}</span>
                 </button>
               </th>
-              <th className="w-44 px-3 py-2.5">Trạng thái</th>
+              <th className="w-52 px-3 py-2.5">
+                {activeTab === "published" ? "Trạng thái theo kênh" : "Trạng thái"}
+              </th>
               <th className="w-16 px-3 py-2.5 text-right">Thao tác</th>
             </tr>
           </thead>
@@ -732,7 +853,7 @@ export function DraftsBoard({
               <tr>
                 <td colSpan={6} className="px-4 py-10 text-center text-body text-muted-foreground">
                   {items.length === 0
-                    ? "Thương hiệu này chưa có bài nào trong Bản nháp."
+                    ? "Thương hiệu này chưa có bài nào trong Quản lý nội dung."
                     : "Không có bài viết nào phù hợp với bộ lọc hiện tại."}
                 </td>
               </tr>
@@ -744,7 +865,11 @@ export function DraftsBoard({
                 const daysLeft =
                   item.tab === "cancelled" ? computeDaysUntilAutoDelete(item.canceledAt) : null;
                 const dateIso =
-                  item.tab === "cancelled" && item.canceledAt ? item.canceledAt : item.submittedAt;
+                  item.tab === "cancelled" && item.canceledAt
+                    ? item.canceledAt
+                    : item.tab === "published" && item.publishedAt
+                      ? item.publishedAt
+                      : item.submittedAt;
 
                 return (
                   <tr
@@ -834,9 +959,75 @@ export function DraftsBoard({
                       )}
                     </td>
 
-                    {/* Trạng thái: MỘT nhãn duy nhất */}
+                    {/* Trạng thái: theo kênh ở mục Đã đăng, hoặc MỘT nhãn duy nhất ở các mục khác */}
                     <td className="px-3 py-2.5 align-middle">
-                      <Badge tone={badge.tone} icon={badge.icon} label={badge.label} />
+                      {item.tab === "published" && item.channelStatuses.length > 0 ? (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {item.channelStatuses.map((ch) => {
+                            const short = CHANNEL_SHORT[ch.channel] ?? ch.channel;
+                            if (ch.deleteStatus === "deleted") {
+                              return (
+                                <Badge
+                                  key={ch.channel}
+                                  tone="draft"
+                                  icon="✓"
+                                  label={`${short}: Đã xóa`}
+                                />
+                              );
+                            }
+                            if (ch.deleteStatus === "manual_required") {
+                              return (
+                                <Badge
+                                  key={ch.channel}
+                                  tone="waiting"
+                                  icon="!"
+                                  label={`${short}: Xóa tay`}
+                                />
+                              );
+                            }
+                            if (ch.deleteStatus === "failed") {
+                              return (
+                                <Badge
+                                  key={ch.channel}
+                                  tone="action"
+                                  icon="!"
+                                  label={`${short}: Lỗi xóa`}
+                                />
+                              );
+                            }
+                            if (ch.status === "success") {
+                              return (
+                                <Badge
+                                  key={ch.channel}
+                                  tone="ok"
+                                  icon="✓"
+                                  label={`${short}: Đã đăng`}
+                                />
+                              );
+                            }
+                            if (ch.status === "publishing") {
+                              return (
+                                <Badge
+                                  key={ch.channel}
+                                  tone="waiting"
+                                  icon="⏳"
+                                  label={`${short}: Đang đăng`}
+                                />
+                              );
+                            }
+                            return (
+                              <Badge
+                                key={ch.channel}
+                                tone="action"
+                                icon="!"
+                                label={`${short}: Lỗi`}
+                              />
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <Badge tone={badge.tone} icon={badge.icon} label={badge.label} />
+                      )}
                     </td>
 
                     {/* Cột thao tác: nút ... */}
@@ -866,7 +1057,7 @@ export function DraftsBoard({
                             onClick={() => openDrawer(item.id)}
                             className="flex min-h-[2.5rem] w-full cursor-pointer items-center rounded-control px-3 text-left text-caption font-medium text-foreground hover:bg-primary-soft"
                           >
-                            Xem trước &amp; duyệt
+                            {item.tab === "published" ? "Xem chi tiết" : "Xem trước & duyệt"}
                           </button>
 
                           {item.canEdit && (
@@ -912,6 +1103,27 @@ export function DraftsBoard({
                               className="flex min-h-[2.5rem] w-full cursor-pointer items-center rounded-control px-3 text-left text-caption font-medium text-brand-dark hover:bg-primary-soft"
                             >
                               Khôi phục về Chờ duyệt
+                            </button>
+                          )}
+
+                          {item.tab === "published" && item.canDelete && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setDeleteTarget({
+                                  id: item.id,
+                                  title: item.title,
+                                  isPublished: true,
+                                  publishedChannels: item.channelStatuses
+                                    .filter((c) => c.status === "success" && c.deleteStatus !== "deleted")
+                                    .map((c) => c.channel),
+                                });
+                              }}
+                              className="flex min-h-[2.5rem] w-full cursor-pointer items-center rounded-control px-3 text-left text-caption font-semibold text-state-action hover:bg-state-action-bg"
+                            >
+                              Xóa bài
                             </button>
                           )}
 
@@ -996,6 +1208,7 @@ export function DraftsBoard({
         }}
         onRequestRestore={(target) => void handleRestoreItem(target)}
         onRequestDelete={(target) => setDeleteTarget(target)}
+        onConfirmManualDelete={handleConfirmManualDelete}
       />
 
       {/* Hộp thoại Hủy bài (nhập lý do ngắn tùy chọn) */}
@@ -1049,23 +1262,62 @@ export function DraftsBoard({
         </div>
       )}
 
-      {/* Hộp thoại Xóa vĩnh viễn */}
+      {/* Hộp thoại Xóa vĩnh viễn / Xóa bài đã đăng */}
       {deleteTarget && (
         <div
           role="alertdialog"
           aria-modal="true"
-          aria-label="Xác nhận xóa vĩnh viễn"
+          aria-label={deleteTarget.isPublished ? "Xác nhận xóa bài đã đăng" : "Xác nhận xóa vĩnh viễn"}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         >
           <div className="w-full max-w-md rounded-card border border-state-action-border bg-surface p-5 shadow-xl">
-            <h2 className="text-section font-semibold text-state-action">Xóa vĩnh viễn bài viết?</h2>
-            <p className="mt-2 text-body text-foreground">
-              Bạn sắp xóa vĩnh viễn bài &ldquo;{deleteTarget.title}&rdquo; cùng lịch sử duyệt và tệp
-              media chỉ dùng riêng cho bài này.
-            </p>
-            <p className="mt-1.5 text-caption font-semibold text-state-action">
-              Thao tác này không thể hoàn tác.
-            </p>
+            <h2 className="text-section font-semibold text-state-action">
+              {deleteTarget.isPublished ? "Xóa bài đã đăng?" : "Xóa vĩnh viễn bài viết?"}
+            </h2>
+            {deleteTarget.isPublished ? (
+              <>
+                <p className="mt-2 text-body text-foreground">
+                  Bạn sắp xóa bài &ldquo;{deleteTarget.title}&rdquo;:
+                </p>
+                {(() => {
+                  const chans = deleteTarget.publishedChannels ?? [];
+                  const autoChans = chans.filter((c) => c === "facebook");
+                  const manualChans = chans.filter((c) => c === "instagram" || c === "tiktok");
+                  return (
+                    <ul className="mt-2 space-y-1.5 rounded-control border border-border bg-background p-3 text-caption text-foreground">
+                      {autoChans.length > 0 && (
+                        <li>
+                          <span className="font-semibold text-state-action">Xóa tự động:</span>{" "}
+                          {autoChans.map((c) => CHANNEL_LABELS[c] ?? c).join(", ")} (gỡ bài trực tiếp trên nền tảng).
+                        </li>
+                      )}
+                      {manualChans.length > 0 && (
+                        <li>
+                          <span className="font-semibold text-state-waiting">Cần xóa thủ công:</span>{" "}
+                          {manualChans.map((c) => CHANNEL_LABELS[c] ?? c).join(", ")} (nền tảng không hỗ trợ xóa qua API; bạn sẽ tự xóa trong ứng dụng rồi xác nhận).
+                        </li>
+                      )}
+                      {autoChans.length === 0 && manualChans.length === 0 && (
+                        <li>Gỡ bài viết khỏi hệ thống và dọn tệp media liên quan.</li>
+                      )}
+                    </ul>
+                  );
+                })()}
+                <p className="mt-2 text-caption font-semibold text-state-action">
+                  Thao tác này không thể hoàn tác.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-body text-foreground">
+                  Bạn sắp xóa vĩnh viễn bài &ldquo;{deleteTarget.title}&rdquo; cùng lịch sử duyệt và tệp
+                  media chỉ dùng riêng cho bài này.
+                </p>
+                <p className="mt-1.5 text-caption font-semibold text-state-action">
+                  Thao tác này không thể hoàn tác.
+                </p>
+              </>
+            )}
             <div className="mt-4 flex justify-end gap-2">
               <Button
                 variant="secondary"
@@ -1081,7 +1333,11 @@ export function DraftsBoard({
                 onClick={() => void confirmPermanentDelete()}
                 className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-4 text-body font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50"
               >
-                {actionBusy ? "Đang xóa…" : "Xóa vĩnh viễn"}
+                {actionBusy
+                  ? "Đang xóa…"
+                  : deleteTarget.isPublished
+                    ? "Xác nhận xóa bài"
+                    : "Xóa vĩnh viễn"}
               </button>
             </div>
           </div>
@@ -1091,33 +1347,75 @@ export function DraftsBoard({
       {/* Hộp thoại xác nhận thao tác hàng loạt */}
       {bulkConfirm && (
         <div
-          role={bulkConfirm.action === "delete" ? "alertdialog" : "dialog"}
+          role={bulkConfirm.action !== "cancel" ? "alertdialog" : "dialog"}
           aria-modal="true"
           aria-label={
-            bulkConfirm.action === "delete"
-              ? "Xác nhận xóa vĩnh viễn hàng loạt"
-              : "Xác nhận hủy bài hàng loạt"
+            bulkConfirm.action === "delete_published"
+              ? "Xác nhận xóa hàng loạt bài đã đăng"
+              : bulkConfirm.action === "delete"
+                ? "Xác nhận xóa vĩnh viễn hàng loạt"
+                : "Xác nhận hủy bài hàng loạt"
           }
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
         >
           <div
             className={[
               "w-full max-w-md rounded-card border bg-surface p-5 shadow-xl",
-              bulkConfirm.action === "delete" ? "border-state-action-border" : "border-border",
+              bulkConfirm.action !== "cancel" ? "border-state-action-border" : "border-border",
             ].join(" ")}
           >
             <h2
               className={[
                 "text-section font-semibold",
-                bulkConfirm.action === "delete" ? "text-state-action" : "text-foreground",
+                bulkConfirm.action !== "cancel" ? "text-state-action" : "text-foreground",
               ].join(" ")}
             >
-              {bulkConfirm.action === "delete"
-                ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài viết?`
-                : `Hủy ${bulkConfirm.ids.length} bài viết?`}
+              {bulkConfirm.action === "delete_published"
+                ? `Xóa ${bulkConfirm.ids.length} bài đã đăng?`
+                : bulkConfirm.action === "delete"
+                  ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài viết?`
+                  : `Hủy ${bulkConfirm.ids.length} bài viết?`}
             </h2>
 
-            {bulkConfirm.action === "delete" ? (
+            {bulkConfirm.action === "delete_published" ? (
+              <>
+                <p className="mt-2 text-body text-foreground">
+                  Hệ thống sẽ xóa thật {bulkConfirm.ids.length} bài đã chọn trên các kênh hỗ trợ:
+                </p>
+                {(() => {
+                  const chosen = items.filter((it) => bulkConfirm.ids.includes(it.id));
+                  const allChans = new Set<string>();
+                  for (const it of chosen) {
+                    for (const cs of it.channelStatuses) {
+                      if (cs.status === "success" && cs.deleteStatus !== "deleted") {
+                        allChans.add(cs.channel);
+                      }
+                    }
+                  }
+                  const hasFb = allChans.has("facebook");
+                  const manual = ["instagram", "tiktok"].filter((c) => allChans.has(c));
+                  return (
+                    <ul className="mt-2 space-y-1.5 rounded-control border border-border bg-background p-3 text-caption text-foreground">
+                      {hasFb && (
+                        <li>
+                          <span className="font-semibold text-state-action">Xóa tự động:</span>{" "}
+                          Facebook (gỡ bài trực tiếp trên Page).
+                        </li>
+                      )}
+                      {manual.length > 0 && (
+                        <li>
+                          <span className="font-semibold text-state-waiting">Cần xóa thủ công:</span>{" "}
+                          {manual.map((c) => CHANNEL_LABELS[c] ?? c).join(", ")} (các bài có kênh này sẽ được giữ lại để bạn tự xóa trong ứng dụng và xác nhận).
+                        </li>
+                      )}
+                    </ul>
+                  );
+                })()}
+                <p className="mt-2 text-caption font-semibold text-state-action">
+                  Thao tác này không thể hoàn tác.
+                </p>
+              </>
+            ) : bulkConfirm.action === "delete" ? (
               <>
                 <p className="mt-2 text-body text-foreground">
                   Bạn sắp xóa vĩnh viễn {bulkConfirm.ids.length} bài viết đã chọn cùng lịch sử duyệt
@@ -1158,25 +1456,27 @@ export function DraftsBoard({
                 disabled={actionBusy}
                 onClick={() => setBulkConfirm(null)}
               >
-                {bulkConfirm.action === "delete" ? "Giữ lại" : "Đóng"}
+                {bulkConfirm.action !== "cancel" ? "Giữ lại" : "Đóng"}
               </Button>
               <button
                 type="button"
                 disabled={actionBusy}
                 onClick={() => void confirmBulkAction()}
                 className={
-                  bulkConfirm.action === "delete"
+                  bulkConfirm.action !== "cancel"
                     ? "inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control bg-state-action px-4 text-body font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50"
                     : "inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-state-action-border bg-state-action-bg px-4 text-body font-semibold text-state-action transition-colors hover:opacity-90 disabled:opacity-50"
                 }
               >
                 {actionBusy
-                  ? bulkConfirm.action === "delete"
+                  ? bulkConfirm.action !== "cancel"
                     ? "Đang xóa…"
                     : "Đang hủy…"
-                  : bulkConfirm.action === "delete"
-                    ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài`
-                    : `Xác nhận hủy ${bulkConfirm.ids.length} bài`}
+                  : bulkConfirm.action === "delete_published"
+                    ? `Xác nhận xóa ${bulkConfirm.ids.length} bài`
+                    : bulkConfirm.action === "delete"
+                      ? `Xóa vĩnh viễn ${bulkConfirm.ids.length} bài`
+                      : `Xác nhận hủy ${bulkConfirm.ids.length} bài`}
               </button>
             </div>
           </div>

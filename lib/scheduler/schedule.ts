@@ -159,6 +159,19 @@ export async function scheduleItem(
   if (variantsError) {
     throw new ScheduleError(500, "Không kiểm tra được nội dung phiên bản trước khi hẹn giờ.");
   }
+  const variantIds = ((variantRows ?? []) as { id: string }[]).map((v) => v.id);
+  if (variantIds.length > 0) {
+    const { data: publishedRows } = await db
+      .from("publish_records")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .in("variant_id", variantIds)
+      .eq("status", "success")
+      .limit(1);
+    if (Array.isArray(publishedRows) && publishedRows.length > 0) {
+      throw new ScheduleError(409, "Bài đã được đăng, không thể hẹn giờ.");
+    }
+  }
   for (const variant of (variantRows ?? []) as {
     id: string;
     channel: string;

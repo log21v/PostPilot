@@ -510,3 +510,161 @@ export async function publishFacebookVideo(
 
   return { platformPostId: video.postId ?? video.id, videoId: video.id };
 }
+
+/** ID bài viết Facebook có thể là `{page_id}_{post_id}` hoặc số thuần `{video_id}` / `{photo_id}`. */
+const FACEBOOK_POST_ID_PATTERN = /^\d{1,32}(?:_\d{1,32})?$/;
+
+export interface FacebookDeletePostInput {
+  postId: string;
+  accessToken: string;
+  /** Mặc định lấy từ serverEnv().META_GRAPH_VERSION; truyền vào để test. */
+  version?: string;
+}
+
+export type FacebookDeletePostResult =
+  | { outcome: "deleted" }
+  | { outcome: "already_deleted" }
+  | { outcome: "failed"; message: string };
+
+function isFacebookNotFoundError(
+  status: number,
+  errCode?: number,
+  errSubcode?: number,
+  errMessage?: string,
+): boolean {
+  if (status === 404) return true;
+  if (errCode === 100 && errSubcode === 33) return true;
+  if (errCode === 803) return true;
+  const msg = (errMessage ?? "").toLowerCase();
+  return (
+    msg.includes("does not exist") ||
+    msg.includes("cannot be loaded") ||
+    msg.includes("unknown path components") ||
+    msg.includes("has been deleted")
+  );
+}
+
+/**
+ * Xóa thật bài đăng (ảnh/feed hoặc video) trên Facebook Page qua Graph API:
+ * `DELETE https://graph.facebook.com/{version}/{post-id}` với `Authorization: Bearer {pageToken}`.
+ * - Trả `{ outcome: "deleted" }` khi Meta xác nhận `success: true`.
+ * - Coi lỗi "không tồn tại / đã bị xóa trước đó" là `{ outcome: "already_deleted" }`.
+ * - Lỗi token, quyền, mạng hoặc phản hồi không hợp lệ trả `{ outcome: "failed", message }` ngắn gọn (không lộ token).
+ */
+export async function deleteFacebookPost(
+  input: FacebookDeletePostInput,
+  deps: MetaFetchDeps = {},
+): Promise<FacebookDeletePostResult> {
+  const channel: ChannelType = "facebook";
+  let version: string;
+  try {
+    version = resolveGraphVersion(channel, input.version);
+  } catch (err) {
+    return {
+      outcome: "failed",
+      message: err instanceof Error ? err.message : "Phiên bản Graph API không hợp lệ.",
+    };
+  }
+
+  const postId = typeof input.postId === "string" ? input.postId.trim() : "";
+  if (!FACEBOOK_POST_ID_PATTERN.test(postId)) {
+    return {
+      outcome: "failed",
+      message: "Mã bài viết Facebook không hợp lệ nên không thể xóa.",
+    };
+  }
+
+  const accessToken = typeof input.accessToken === "string" ? input.accessToken.trim() : "";
+  if (!accessToken) {
+    return {
+      outcome: "failed",
+      message: "Thiếu token Facebook của kênh. Hãy kết nối lại kênh rồi thử lại.",
+    };
+  }
+
+  const url = `${GRAPH_ORIGIN}/${version}/${postId}`;
+  const doFetch = deps.fetch ?? globalThis.fetch.bind(globalThis);
+
+  let response: Response;
+  try {
+    response = await doFetch(url, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch {
+    return {
+      outcome: "failed",
+      message: "Mất kết nối tới Facebook khi xóa bài. Vui lòng thử lại sau.",
+    };
+  }
+
+  let payload: unknown = null;
+  try {
+    const text = await response.text();
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = null;
+  }
+
+  if (response.ok) {
+    if (
+      typeof payload === "object" &&
+      payload !== null &&
+      (payload as { success?: unknown }).success === true
+    ) {
+      return { outcome: "deleted" };
+    }
+    return {
+      outcome: "failed",
+      message: "Facebook chưa xác nhận đã xóa bài. Hãy kiểm tra trên Page rồi thử lại.",
+    };
+  }
+
+  const errObj =
+    typeof payload === "object" &&
+    payload !== null &&
+    typeof (payload as { error?: unknown }).error === "object" &&
+    (payload as { error?: unknown }).error !== null
+      ? ((payload as { error: Record<string, unknown> }).error)
+      : null;
+  const errCode = typeof errObj?.code === "number" ? errObj.code : undefined;
+  const errSubcode = typeof errObj?.error_subcode === "number" ? errObj.error_subcode : undefined;
+  const errMessage = typeof errObj?.message === "string" ? errObj.message : undefined;
+
+  if (isFacebookNotFoundError(response.status, errCode, errSubcode, errMessage)) {
+    return { outcome: "already_deleted" };
+  }
+
+  if (
+    response.status === 401 ||
+    response.status === 403 ||
+    errCode === 190 ||
+    errCode === 200 ||
+    errCode === 10
+  ) {
+    return {
+      outcome: "failed",
+      message: "Token Facebook đã hết hạn hoặc thiếu quyền xóa bài. Kết nối lại kênh rồi thử lại.",
+    };
+  }
+
+  if (response.status === 429) {
+    return {
+      outcome: "failed",
+      message: "Facebook đang giới hạn tần suất gọi. Chờ vài phút rồi thử lại.",
+    };
+  }
+
+  if (response.status >= 500) {
+    return {
+      outcome: "failed",
+      message: "Facebook đang gặp lỗi máy chủ khi xóa bài. Thử lại sau.",
+    };
+  }
+
+  return {
+    outcome: "failed",
+    message: "Facebook từ chối xóa bài. Kiểm tra quyền Page rồi thử lại.",
+  };
+}

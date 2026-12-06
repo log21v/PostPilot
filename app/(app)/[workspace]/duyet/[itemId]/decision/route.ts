@@ -31,6 +31,43 @@ async function decide(request: Request, context: Context, approving: boolean) {
   }
   const payload: unknown = await request.json().catch(() => null);
   const db = createAdminClient();
+  const { data: itemState } = await db
+    .from("content_items")
+    .select("status")
+    .eq("id", itemId)
+    .eq("workspace_id", member.workspace_id)
+    .maybeSingle();
+  if (itemState?.status === "published") {
+    return failure(
+      approving
+        ? "Bài đã được đăng, không thể duyệt lại."
+        : "Bài đã được đăng, không thể chỉnh sửa.",
+      409,
+    );
+  }
+  const { data: itemVariantsForGuard } = await db
+    .from("variants")
+    .select("id")
+    .eq("workspace_id", member.workspace_id)
+    .eq("content_item_id", itemId);
+  const guardVariantIds = ((itemVariantsForGuard ?? []) as { id: string }[]).map((v) => v.id);
+  if (guardVariantIds.length > 0) {
+    const { data: publishedGuardRows } = await db
+      .from("publish_records")
+      .select("id")
+      .eq("workspace_id", member.workspace_id)
+      .in("variant_id", guardVariantIds)
+      .eq("status", "success")
+      .limit(1);
+    if (Array.isArray(publishedGuardRows) && publishedGuardRows.length > 0) {
+      return failure(
+        approving
+          ? "Bài đã được đăng, không thể duyệt lại."
+          : "Bài đã được đăng, không thể chỉnh sửa.",
+        409,
+      );
+    }
+  }
   const scope = { p_actor_id: member.user_id, p_workspace_id: member.workspace_id, p_item_id: itemId };
   let result;
   if (approving) {
