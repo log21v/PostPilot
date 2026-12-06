@@ -106,6 +106,8 @@ export interface BrandProfileDraft {
   hashtags: BrandHashtagConfig;
   /** Giới hạn số chữ theo giọng văn (không phải luật Meta). */
   word_limits?: Partial<Record<"facebook" | "instagram", { min?: number; max?: number }>>;
+  /** Chân bài (Hồ sơ doanh nghiệp): tự gắn vào cuối bài Facebook/Instagram/TikTok, không đưa vào bước kiểm. */
+  post_footer?: string;
 }
 
 /** GIC_02 mục 4.1 (Ecomdy demo). */

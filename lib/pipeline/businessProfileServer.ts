@@ -102,15 +102,16 @@ export async function collectProfileMaterials(
   workspaceId: string,
   input: BusinessInput,
 ): Promise<ProfileMaterials> {
-  const imageIds = [...(input.logoAssetId ? [input.logoAssetId] : []), ...input.referenceAssetIds];
+  // Chỉ logo (Thùy 06/12: bỏ ảnh tham chiếu).
+  const imageIds = input.logoAssetId ? [input.logoAssetId] : [];
   const [imgs, samples] = await Promise.all([
     loadProfileImages(db, workspaceId, imageIds),
     loadSampleTexts(input.sampleUrls),
   ]);
   const notes: string[] = [];
   if (samples.failedUrls.length) notes.push(`Chưa đọc được ${samples.failedUrls.length} link bài mẫu; AI lập hồ sơ không có các bài này.`);
-  if (imgs.skippedPeople) notes.push(`${imgs.skippedPeople} ảnh có người chưa gửi cho AI (cần key trả phí).`);
-  if (imgs.failed) notes.push(`Chưa đọc được ${imgs.failed} ảnh trong kho.`);
+  if (imgs.skippedPeople) notes.push("Logo có người nên chưa gửi cho AI (cần key trả phí).");
+  if (imgs.failed) notes.push("Chưa đọc được logo trong kho.");
   return {
     sampleTexts: samples.texts,
     images: imgs.images,
@@ -179,6 +180,7 @@ export async function confirmBusinessProfile(
     tone_of_voice: profile.voice.style.join(" "),
     personality: profile.personality.join(", "),
     dont_words: profile.bannedTerms,
+    footer_text: parsedInput.postFooter,
   });
   return { input: parsedInput, profile };
 }

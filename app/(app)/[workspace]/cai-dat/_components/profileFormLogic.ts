@@ -12,11 +12,12 @@ export function emptyBusinessInput(brandName = ""): BusinessInput {
     goals: [],
     goalsNote: "",
     voiceTraits: [],
+    voiceCustom: "",
     selfName: "",
     readerName: "",
     voiceNotes: "",
     sampleUrls: [],
-    referenceAssetIds: [],
+    postFooter: "",
   };
 }
 

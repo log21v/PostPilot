@@ -17,6 +17,7 @@ async function SettingsBody({
   const member = await requireWorkspace(workspace);
 
   // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0011) → hồ sơ rỗng.
+  // Link xem logo (ký tạm).
   let stored: StoredBusinessProfile = {
     input: null,
     ai: null,
@@ -28,10 +29,7 @@ async function SettingsBody({
   let imageUrls: Record<string, string> = {};
   try {
     stored = await loadStoredBusinessProfile(createAdminClient(), member.workspace_id);
-    const ids = [
-      ...(stored.input?.logoAssetId ? [stored.input.logoAssetId] : []),
-      ...(stored.input?.referenceAssetIds ?? []),
-    ];
+    const ids = stored.input?.logoAssetId ? [stored.input.logoAssetId] : [];
     if (ids.length > 0) {
       imageUrls = Object.fromEntries(await getSignedMediaUrls(member.user_id, member.workspace_id, ids));
     }

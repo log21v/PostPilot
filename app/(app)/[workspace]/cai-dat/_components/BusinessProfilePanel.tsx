@@ -6,7 +6,7 @@ import { Button, Card, Field, Notice } from "@/components/ui";
 import {
   BUSINESS_GOALS,
   INDUSTRIES,
-  VOICE_TRAITS,
+  VOICE_TRAIT_OPTIONS,
   type AiProfile,
   type BusinessInput,
 } from "@/lib/pipeline/businessProfileSchema";
@@ -32,7 +32,7 @@ export interface BusinessProfilePanelProps {
   initialProfile: AiProfile | null;
   initialStatus: Status;
   confirmedAt: string | null;
-  /** Link xem ảnh (ký tạm) theo mã ảnh: logo, ảnh tham chiếu đã lưu. */
+  /** Link xem logo (ký tạm) theo mã ảnh. */
   imageUrls: Record<string, string>;
 }
 
@@ -105,7 +105,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
   const [confirmedAt, setConfirmedAt] = useState<string | null>(props.confirmedAt);
   const [imageUrls, setImageUrls] = useState<Record<string, string>>(props.imageUrls);
   const [rightsConfirmed, setRightsConfirmed] = useState<boolean>(false);
-  const [refHasPeople, setRefHasPeople] = useState<boolean>(false);
+  const [logoFileName, setLogoFileName] = useState<string>("");
   const [busy, setBusy] = useState<"" | "upload" | "generate" | "confirm">("");
   const [error, setError] = useState<string | null>(null);
   // Lời nhắc lỗi hiện ngay cạnh nút người dùng vừa bấm (trang dài, đầu trang dễ bị khuất).
@@ -121,22 +121,20 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
     setProfile((prev) => (prev ? { ...prev, ...p } : prev));
   }
 
-  async function handleUpload(files: FileList | null, kind: "logo" | "reference") {
-    if (!files || files.length === 0) return;
+  async function handleLogoUpload(file: File | undefined) {
+    if (!file) return;
     setErrorAt("input");
     if (!rightsConfirmed) {
-      setError("Hãy tích xác nhận bạn có quyền dùng ảnh cho thương hiệu trước khi tải lên.");
+      setError("Hãy tích xác nhận bạn có quyền dùng logo này cho thương hiệu trước khi tải lên.");
       return;
     }
     setError(null);
     setBusy("upload");
     try {
-      const list = kind === "logo" ? [files[0]] : Array.from(files).slice(0, 6 - input.referenceAssetIds.length);
-      const uploaded: UploadedImage[] = [];
-      for (const f of list) uploaded.push(await uploadImage(props.workspace, f, kind === "logo" ? false : refHasPeople));
-      setImageUrls((prev) => ({ ...prev, ...Object.fromEntries(uploaded.map((u) => [u.assetId, u.previewUrl])) }));
-      if (kind === "logo") patch({ logoAssetId: uploaded[0].assetId });
-      else patch({ referenceAssetIds: [...input.referenceAssetIds, ...uploaded.map((u) => u.assetId)].slice(0, 6) });
+      const uploaded: UploadedImage = await uploadImage(props.workspace, file, false);
+      setImageUrls((prev) => ({ ...prev, [uploaded.assetId]: uploaded.previewUrl }));
+      setLogoFileName(file.name);
+      patch({ logoAssetId: uploaded.assetId });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Không tải được ảnh lên. Hãy thử lại.");
     } finally {
@@ -220,20 +218,52 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
             inputProps={{ value: input.brandName, maxLength: 120, disabled, onChange: (e) => patch({ brandName: e.target.value }) }}
           />
 
-          <Field id={`${id}-logo`} label="Logo" hint="Ảnh JPEG, PNG hoặc WebP.">
-            <div className="flex flex-wrap items-center gap-3">
-              {input.logoAssetId && imageUrls[input.logoAssetId] && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={imageUrls[input.logoAssetId]} alt="Logo thương hiệu" className="h-16 w-16 rounded-control border border-border object-contain" />
-              )}
-              <input
-                id={`${id}-logo`}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={disabled}
-                onChange={(e) => void handleUpload(e.target.files, "logo")}
-                className="text-caption"
-              />
+          <Field id={`${id}-logo`} label="Logo" hint="Ảnh JPEG, PNG hoặc WebP, nên là logo trên nền trơn.">
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-control border border-dashed border-input bg-background">
+                  {input.logoAssetId && imageUrls[input.logoAssetId] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={imageUrls[input.logoAssetId]} alt="Logo thương hiệu" className="h-full w-full object-contain" />
+                  ) : (
+                    <span className="text-caption text-muted-foreground">Logo</span>
+                  )}
+                </div>
+                {/* Ẩn ô chọn tệp mặc định của trình duyệt ("Choose File / No file chosen"), dùng nút tiếng Việt. */}
+                <input
+                  id={`${id}-logo`}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={disabled}
+                  onChange={(e) => {
+                    void handleLogoUpload(e.target.files?.[0]);
+                    e.target.value = "";
+                  }}
+                  className="sr-only"
+                />
+                <label
+                  htmlFor={`${id}-logo`}
+                  aria-disabled={disabled}
+                  className={[
+                    "inline-flex min-h-[2.625rem] items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors",
+                    disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-primary hover:bg-primary-soft",
+                  ].join(" ")}
+                >
+                  {busy === "upload" ? "Đang tải logo…" : input.logoAssetId ? "Đổi logo" : "Chọn ảnh logo"}
+                </label>
+                <span className="text-caption text-muted-foreground">
+                  {input.logoAssetId ? logoFileName || "Đã có logo" : "Chưa chọn ảnh"}
+                </span>
+                {input.logoAssetId && props.canEdit && (
+                  <Button disabled={disabled} onClick={() => patch({ logoAssetId: null })}>
+                    Bỏ logo
+                  </Button>
+                )}
+              </div>
+              <label className="flex items-center gap-2 text-caption text-foreground">
+                <input type="checkbox" checked={rightsConfirmed} disabled={disabled} onChange={(e) => setRightsConfirmed(e.target.checked)} />
+                Tôi có quyền dùng logo này cho thương hiệu
+              </label>
             </div>
           </Field>
 
@@ -300,27 +330,43 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
         </div>
       </Card>
 
-      <Card title="2. Bộ nhận diện" description="Giọng văn, bài viết mẫu và hình ảnh tham chiếu của thương hiệu.">
+      <Card title="2. Bộ nhận diện" description="Giọng văn, bài viết mẫu và chân bài của thương hiệu.">
         <div className="flex flex-col gap-4">
-          <Field id={`${id}-traits`} label="Giọng văn thương hiệu" hint="Chọn tối đa 5 tính chất.">
-            <div className="flex flex-wrap gap-2">
-              {VOICE_TRAITS.map((t) => (
-                <Chip
-                  key={t}
-                  label={t}
-                  active={input.voiceTraits.includes(t)}
-                  disabled={disabled || (!input.voiceTraits.includes(t) && input.voiceTraits.length >= 5)}
-                  onClick={() =>
-                    patch({
-                      voiceTraits: input.voiceTraits.includes(t)
-                        ? input.voiceTraits.filter((x) => x !== t)
-                        : [...input.voiceTraits, t],
-                    })
-                  }
-                />
-              ))}
+          <Field id={`${id}-traits`} label="Giọng văn thương hiệu" hint="Chọn một hoặc nhiều tính chất (tối đa 7). Mỗi tính chất một hướng khác nhau.">
+            <div className="grid gap-2 sm:grid-cols-2">
+              {VOICE_TRAIT_OPTIONS.map((t) => {
+                const active = input.voiceTraits.includes(t.label);
+                return (
+                  <button
+                    key={t.label}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={disabled}
+                    onClick={() =>
+                      patch({
+                        voiceTraits: active
+                          ? input.voiceTraits.filter((x) => x !== t.label)
+                          : [...input.voiceTraits, t.label].slice(0, 7),
+                      })
+                    }
+                    className={[
+                      "flex flex-col items-start rounded-control border px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                      active ? "border-primary bg-primary-soft" : "border-input bg-surface hover:border-primary",
+                    ].join(" ")}
+                  >
+                    <span className="text-body font-semibold text-foreground">{t.label}</span>
+                    <span className="text-caption text-muted-foreground">{t.hint}</span>
+                  </button>
+                );
+              })}
             </div>
           </Field>
+          <Field
+            id={`${id}-voice-custom`}
+            label="Giọng văn khác (tự nhập)"
+            hint="Nếu 7 lựa chọn trên chưa đúng ý, mô tả giọng văn bạn muốn. Ví dụ: “mộc mạc, chân thành như người miền Trung”."
+            inputProps={{ value: input.voiceCustom, maxLength: 200, disabled, onChange: (e) => patch({ voiceCustom: e.target.value }) }}
+          />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               id={`${id}-self`}
@@ -349,55 +395,19 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
             textareaProps={{ value: sampleText, rows: 3, disabled, onChange: (e) => setSampleText(e.target.value) }}
           />
           <Field
-            id={`${id}-refs`}
-            label="Hình ảnh tham chiếu (key visual)"
-            hint="Tối đa 6 ảnh: màu sắc, phong cách ảnh, không khí thương hiệu."
-          >
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap gap-2">
-                {input.referenceAssetIds.map((assetId) => (
-                  <div key={assetId} className="relative">
-                    {imageUrls[assetId] ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={imageUrls[assetId]} alt="Ảnh tham chiếu" className="h-20 w-20 rounded-control border border-border object-cover" />
-                    ) : (
-                      <div className="flex h-20 w-20 items-center justify-center rounded-control border border-border text-caption text-muted-foreground">
-                        Ảnh
-                      </div>
-                    )}
-                    {props.canEdit && (
-                      <button
-                        type="button"
-                        aria-label="Bỏ ảnh tham chiếu"
-                        disabled={disabled}
-                        onClick={() => patch({ referenceAssetIds: input.referenceAssetIds.filter((x) => x !== assetId) })}
-                        className="absolute -right-2 -top-2 h-6 w-6 rounded-full border border-border bg-surface text-caption"
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-              <input
-                id={`${id}-refs`}
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp"
-                disabled={disabled || input.referenceAssetIds.length >= 6}
-                onChange={(e) => void handleUpload(e.target.files, "reference")}
-                className="text-caption"
-              />
-              <label className="flex items-center gap-2 text-caption text-foreground">
-                <input type="checkbox" checked={refHasPeople} disabled={disabled} onChange={(e) => setRefHasPeople(e.target.checked)} />
-                Ảnh tham chiếu có người nhận ra được mặt
-              </label>
-            </div>
-          </Field>
-          <label className="flex items-center gap-2 text-caption text-foreground">
-            <input type="checkbox" checked={rightsConfirmed} disabled={disabled} onChange={(e) => setRightsConfirmed(e.target.checked)} />
-            Tôi có quyền dùng logo và các ảnh này cho thương hiệu
-          </label>
+            id={`${id}-footer`}
+            as="textarea"
+            label="Chân bài"
+            hint="Đoạn cố định tự gắn vào cuối mọi bài Facebook, Instagram, TikTok. Ví dụ: địa chỉ, hotline, website. Tối đa 6 dòng."
+            textareaProps={{
+              value: input.postFooter,
+              rows: 3,
+              maxLength: 500,
+              disabled,
+              placeholder: "Địa chỉ: số nhà, đường, quận, tỉnh/thành\nHotline: số điện thoại liên hệ\nWebsite hoặc Fanpage: đường dẫn",
+              onChange: (e) => patch({ postFooter: e.target.value }),
+            }}
+          />
         </div>
       </Card>
 

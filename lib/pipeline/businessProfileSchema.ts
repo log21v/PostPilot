@@ -44,18 +44,22 @@ export const BUSINESS_GOALS = [
   { id: "launch", label: "Ra mắt sản phẩm / dịch vụ mới" },
 ] as const;
 
-export const VOICE_TRAITS = [
-  "Trang trọng",
-  "Thân thiện",
-  "Trẻ trung",
-  "Chuyên nghiệp",
-  "Ấm áp",
-  "Truyền cảm hứng",
-  "Hài hước nhẹ",
-  "Tươi sáng",
-  "Điềm đạm",
-  "Sang trọng",
+/**
+ * 7 tính chất giọng văn, mỗi cái một hướng rõ ràng, không trùng nghĩa (Thùy 06/12/2026).
+ * `hint` hiện dưới mỗi lựa chọn để người dùng phân biệt, và đưa vào prompt lập hồ sơ.
+ */
+export const VOICE_TRAIT_OPTIONS = [
+  { label: "Trang trọng", hint: "Lịch sự, chuẩn mực, câu đầy đủ, không dùng từ lóng." },
+  { label: "Gần gũi", hint: "Như trò chuyện với người quen, câu ngắn, thân mật." },
+  { label: "Tươi sáng", hint: "Lạc quan, hướng về điều tốt đẹp phía trước." },
+  { label: "Ấm áp", hint: "Thấu hiểu, quan tâm đến cảm xúc người đọc." },
+  { label: "Chuyên gia", hint: "Am hiểu, giải thích rõ ràng, có căn cứ." },
+  { label: "Hài hước", hint: "Dí dỏm nhẹ nhàng, chơi chữ vừa phải." },
+  { label: "Sang trọng", hint: "Tinh tế, chọn lọc từ ngữ, cảm giác cao cấp." },
 ] as const;
+
+export const VOICE_TRAITS = VOICE_TRAIT_OPTIONS.map((t) => t.label);
+const VOICE_TRAIT_SET = new Set<string>(VOICE_TRAITS);
 
 const short = (max: number) => z.string().trim().max(max);
 
@@ -69,12 +73,19 @@ export const BusinessInputSchema = z.object({
   region: short(200).optional().default(""),
   goals: z.array(z.enum(BUSINESS_GOALS.map((g) => g.id) as [string, ...string[]])).max(6).default([]),
   goalsNote: short(500).optional().default(""),
-  voiceTraits: z.array(z.enum(VOICE_TRAITS)).max(5).default([]),
+  // Chỉ giữ lựa chọn có trong danh sách 7 tính chất (dữ liệu cũ có tính chất khác thì bỏ qua, không làm hỏng hồ sơ).
+  voiceTraits: z
+    .array(z.string())
+    .default([])
+    .transform((arr) => [...new Set(arr.filter((t) => VOICE_TRAIT_SET.has(t)))].slice(0, 7)),
+  /** Giọng văn doanh nghiệp tự nhập thêm (ngoài 7 lựa chọn). */
+  voiceCustom: short(200).optional().default(""),
   selfName: short(60).optional().default(""),
   readerName: short(60).optional().default(""),
   voiceNotes: short(1000).optional().default(""),
   sampleUrls: z.array(z.url().max(2048)).max(5).default([]),
-  referenceAssetIds: z.array(z.uuid()).max(6).default([]),
+  /** Chân bài: đoạn cố định tự gắn vào cuối mọi bài đăng công khai (địa chỉ, hotline, website…). */
+  postFooter: short(500).optional().default(""),
 });
 export type BusinessInput = z.infer<typeof BusinessInputSchema>;
 
@@ -184,6 +195,9 @@ export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput,
     rules: [
       `Ngành: ${ind.id === "other" ? input.industryOther || "Khác" : ind.label}. ${ai.summary}`,
       ...ai.industryCautions,
+      ...(input.postFooter.trim()
+        ? ["Hệ thống tự gắn chân bài (địa chỉ, hotline, website) vào cuối bài: KHÔNG tự viết lại các thông tin liên hệ này trong bài."]
+        : []),
     ],
     hashtags: {
       instagram: { min: 5, max: 5 },
@@ -191,6 +205,7 @@ export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput,
       suggested: ai.suggestedHashtags,
     },
     word_limits: { facebook: ai.wordLimits.facebook, instagram: { max: ai.wordLimits.instagram.max } },
+    ...(input.postFooter.trim() ? { post_footer: input.postFooter } : {}),
   };
 }
 

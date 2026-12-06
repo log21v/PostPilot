@@ -68,6 +68,7 @@ import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
 import { demoWorkspaceBrand, loadWorkspaceBrand, type WorkspaceBrand } from "@/lib/pipeline/workspaceBrand";
+import { appendPostFooter, channelHasPostFooter, stripPostFooter, withPostFooter } from "@/lib/pipeline/postFooter";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
@@ -631,6 +632,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step3", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
+    // Hồ sơ doanh nghiệp: tự gắn chân bài vào cuối bài đăng công khai (sau khi đã kiểm cấu trúc bước 3).
+    const variantsWithFooter = withPostFooter(result.variants, brand.post_footer);
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
       const cleanSocialAssetIds =
@@ -654,7 +657,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
               ? { fbAssetId }
               : {}),
         },
-        result.variants,
+        variantsWithFooter,
       );
       saved = r;
     } catch (err) {
@@ -672,6 +675,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       ok: true,
       matrix,
       ...result,
+      variants: variantsWithFooter,
       ...saved,
       model: configuredGeminiModel(),
       knowledgeUsed,
@@ -731,7 +735,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           channel: v.channel,
           segment_id: v.segment_id,
           subject: v.subject,
-          text: v.text,
+          // Chân bài do doanh nghiệp tự nhập: gỡ ra trước khi kiểm (số điện thoại, địa chỉ không phải lỗi nội dung).
+          text: channelHasPostFooter(v.channel) ? stripPostFooter(v.text, brand.post_footer) : v.text,
           hashtags: v.hashtags,
         })),
         brand,
@@ -828,6 +833,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
   const ws = await brandFor(member, workspace);
   if (!ws) return NO_BRAND;
   const brand = ws.brand;
+  const footerChannel = channelHasPostFooter(channel);
 
   const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {
@@ -838,7 +844,8 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
         channel,
         segmentId: segmentId ?? null,
         contentMode,
-        currentText,
+        // Chân bài: AI không sửa phần này; gỡ ra trước, gắn lại sau khi viết lại cả bài.
+        currentText: footerChannel ? stripPostFooter(currentText, brand.post_footer) : currentText,
         currentHashtags,
         selection,
         instruction: sanitizeEditInstruction(instruction) || undefined,
@@ -863,7 +870,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     return {
       ok: true,
       mode: "full",
-      text: result.text,
+      text: footerChannel ? appendPostFooter(result.text, brand.post_footer) : result.text,
       hashtags: result.hashtags,
       model: configuredGeminiModel(),
       timings: timer.timings,
