@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { signOut } from "@/app/dang-nhap/actions";
+import type { MembershipRole } from "@/lib/types/db";
 
 interface WorkspaceNavProps {
   workspace: string;
@@ -10,7 +11,16 @@ interface WorkspaceNavProps {
   pendingApprovalCount?: number;
   /** Long 07/12: Biên tập viên chỉ viết bài và xem kế hoạch; Cài đặt, Kết quả chỉ Admin thấy. */
   isAdmin?: boolean;
+  userName?: string;
+  userRole?: MembershipRole;
 }
+
+const HEADER_ROLE_LABELS: Record<MembershipRole, string> = {
+  admin: "Admin",
+  editor: "Biên tập viên",
+  reviewer: "Người duyệt",
+  specialist: "Chuyên gia",
+};
 
 interface NavItem {
   label: string;
@@ -23,9 +33,12 @@ export function WorkspaceNav({
   workspaces,
   pendingApprovalCount = 0,
   isAdmin = false,
+  userName,
+  userRole,
 }: WorkspaceNavProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const roleLabel = userRole ? HEADER_ROLE_LABELS[userRole] : null;
 
   const navItems: NavItem[] = [
     { label: "Tạo bài mới", href: `/${workspace}/tao-noi-dung` },
@@ -97,8 +110,8 @@ export function WorkspaceNav({
           })}
         </nav>
 
-        {/* Bên phải: chọn thương hiệu và đăng xuất */}
-        <div className="flex shrink-0 items-center gap-2">
+        {/* Bên phải: chọn thương hiệu, người đăng nhập và đăng xuất */}
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
           <label htmlFor="workspace-select" className="sr-only">
             Thương hiệu
           </label>
@@ -107,7 +120,7 @@ export function WorkspaceNav({
             aria-label="Thương hiệu"
             value={workspace}
             onChange={(event) => handleWorkspaceChange(event.target.value)}
-            className="min-h-touch max-w-[12rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="min-h-touch max-w-[10rem] rounded-control border border-input bg-surface px-2 text-caption font-medium text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:max-w-[12rem]"
           >
             {workspaces.map((item) => (
               <option key={item.slug} value={item.slug}>
@@ -115,6 +128,28 @@ export function WorkspaceNav({
               </option>
             ))}
           </select>
+          {userName && (
+            <div
+              className="flex min-w-0 max-w-[9rem] items-center gap-1.5 sm:max-w-[15rem]"
+              title={roleLabel ? `${userName} (${roleLabel})` : userName}
+            >
+              <span className="truncate text-caption font-medium text-foreground">
+                {userName}
+              </span>
+              {roleLabel && (
+                <span
+                  className={[
+                    "hidden shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-caption font-medium leading-none sm:inline-flex",
+                    isAdmin
+                      ? "bg-primary-soft text-brand-dark"
+                      : "bg-state-draft-bg text-state-draft",
+                  ].join(" ")}
+                >
+                  {roleLabel}
+                </span>
+              )}
+            </div>
+          )}
           <form action={signOut}>
             <button
               type="submit"

@@ -4,10 +4,12 @@ import { getSignedMediaUrls } from "@/lib/media/signed";
 import { formatVnDateTime } from "@/lib/scheduler/time";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
+  buildDraftScheduleStatus,
   classifyDraftTab,
   type DraftChannelPublishStatus,
   type DraftContentKind,
   type DraftListItem,
+  type DraftScheduleJobInput,
 } from "./draftsListLogic";
 import {
   canCancelItem,
@@ -68,6 +70,7 @@ interface AssetThumbRow {
 
 interface ScheduleJobRow {
   content_item_id: string;
+  variant_id: string;
   scheduled_at: string;
   status: string;
 }
@@ -133,6 +136,9 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
   if (itemsData.length === 0) return [];
 
   const itemIds = itemsData.map((row) => row.id);
+  const approvedCandidateIds = itemsData
+    .filter((row) => classifyDraftTab(row.status, false) === "approved")
+    .map((row) => row.id);
 
   const [variantsRes, schedulesRes, submitEventsRes] = await Promise.all([
     db
@@ -140,13 +146,15 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
       .select("id,content_item_id,channel,asset_ids")
       .eq("workspace_id", workspace_id)
       .in("content_item_id", itemIds),
-    db
-      .from("schedule_jobs")
-      .select("content_item_id,scheduled_at,status")
-      .eq("workspace_id", workspace_id)
-      .in("content_item_id", itemIds)
-      .in("status", ["pending", "running"])
-      .order("scheduled_at", { ascending: true }),
+    approvedCandidateIds.length > 0
+      ? db
+          .from("schedule_jobs")
+          .select("content_item_id,variant_id,scheduled_at,status")
+          .eq("workspace_id", workspace_id)
+          .in("content_item_id", approvedCandidateIds)
+          .neq("status", "cancelled")
+          .order("scheduled_at", { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
     db
       .from("approval_events")
       .select("content_item_id,created_at")
@@ -200,9 +208,22 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
     publishByItem.set(itemId, list);
   }
 
+  const variantChannelById = new Map(variants.map((v) => [v.id, v.channel]));
   const scheduleByItem = new Map<string, string>();
+  const scheduleJobsByItem = new Map<string, DraftScheduleJobInput[]>();
   for (const sj of schedules) {
-    if (!scheduleByItem.has(sj.content_item_id)) {
+    const list = scheduleJobsByItem.get(sj.content_item_id) ?? [];
+    list.push({
+      scheduledAt: sj.scheduled_at,
+      status: sj.status,
+      channel: variantChannelById.get(sj.variant_id) ?? null,
+    });
+    scheduleJobsByItem.set(sj.content_item_id, list);
+
+    if (
+      (sj.status === "pending" || sj.status === "running") &&
+      !scheduleByItem.has(sj.content_item_id)
+    ) {
       scheduleByItem.set(sj.content_item_id, sj.scheduled_at);
     }
   }
@@ -269,6 +290,7 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
     }),
   );
 
+  const now = new Date();
   const result: DraftListItem[] = [];
   for (const row of itemsData) {
     const itemPubs = publishByItem.get(row.id) ?? [];
@@ -346,6 +368,10 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
     const scheduledAt =
       tab !== "published" && row.status === "scheduled" ? (scheduleByItem.get(row.id) ?? null) : null;
     const scheduledAtLabel = scheduledAt ? formatVnDateTime(new Date(scheduledAt)) : null;
+    const scheduleStatus =
+      tab === "approved"
+        ? buildDraftScheduleStatus(scheduleJobsByItem.get(row.id) ?? [], now)
+        : null;
     const isOwner = Boolean(row.created_by && row.created_by === user_id);
     const isPublished = tab === "published";
 
@@ -365,6 +391,7 @@ export async function readDraftsList(membership: Membership): Promise<DraftListI
       channelStatuses,
       scheduledAt,
       scheduledAtLabel,
+      scheduleStatus,
       canceledAt: row.canceled_at ?? null,
       cancelReason: row.cancel_reason ?? null,
       canEdit: isPublished ? false : canEditItem(role, row.status, isOwner),

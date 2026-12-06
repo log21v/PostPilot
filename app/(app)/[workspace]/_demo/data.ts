@@ -137,9 +137,8 @@ const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
   "ecomdy-demo": {
     workspaceName: "Ecomdy",
     defaultMode: "news",
-    sourcePlaceholder: "Dán link bài gốc hoặc nhập nội dung muốn thông báo",
-    defaultSourceValue:
-      "https://newsroom.tiktok.com/tiktok-is-building-for-the-future-with-smart-plus?lang=en",
+    sourcePlaceholder: "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.",
+    defaultSourceValue: "",
     keyPoints: [
       "Smart+ tự động hóa quảng cáo hiệu suất ở khâu nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo.",
       "Nhà quảng cáo đưa vào tài sản, ngân sách, mục tiêu; Smart+ tự tạo hoặc chọn mẫu phù hợp và tìm đúng đối tượng.",
@@ -199,9 +198,8 @@ const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
   "nang-san-truong-studio": {
     workspaceName: "Nắng Sân Trường Studio",
     defaultMode: "promo",
-    sourcePlaceholder: "Nhập nội dung ưu đãi, thời gian và điều kiện áp dụng",
-    defaultSourceValue:
-      "Mở lịch chụp kỷ yếu mùa 2027. Lớp đặt cọc từ 08/12/2026 đến 21/12/2026 được giảm 10% gói chụp concept lớp và tặng 1 video highlight 60 giây. Áp dụng cho lịch chụp từ 05/01/2027 đến 31/05/2027, lớp từ 25 bạn, không cộng dồn ưu đãi khác. Đăng ký bằng cách nhắn tin Page.",
+    sourcePlaceholder: "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.",
+    defaultSourceValue: "",
     keyPoints: [
       "Mở lịch đặt cọc sớm cho mùa chụp kỷ yếu 2027 với chủ đề Giữ nắng sớm.",
       "Ưu đãi giảm 10% gói chụp concept lớp khi đặt cọc đúng thời gian quy định.",

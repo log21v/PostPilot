@@ -1,6 +1,6 @@
 "use server";
 // Người giữ: Thùy (C16, tab Kết quả). Nút "Cập nhật số liệu": lấy số mới từ Meta/TikTok rồi lưu.
-// Kiểm đăng nhập + Membership theo slug; không nhận workspace_id từ trình duyệt. Mọi vai trò đều được cập nhật số.
+// Kiểm đăng nhập + Membership Admin theo slug; không nhận workspace_id từ trình duyệt.
 import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
@@ -14,15 +14,17 @@ function names(channels: readonly SyncChannel[]): string {
   return channels.map((c) => CHANNEL_LABELS[c]).join(", ");
 }
 
+const FORBIDDEN = "Chỉ quản trị viên mới có quyền cập nhật số liệu của thương hiệu này.";
+
 export async function refreshMetricsAction(workspace: string): Promise<RefreshMetricsResult> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) {
-    return { ok: false, error: "Bạn không có quyền xem số liệu của thương hiệu này." };
+    return { ok: false, error: FORBIDDEN };
   }
   let workspaceId: string;
   try {
-    workspaceId = (await requireWorkspace(workspace)).workspace_id;
+    workspaceId = (await requireWorkspace(workspace, ["admin"])).workspace_id;
   } catch (err) {
-    if (err instanceof ForbiddenError) return { ok: false, error: "Bạn không có quyền xem số liệu của thương hiệu này." };
+    if (err instanceof ForbiddenError) return { ok: false, error: FORBIDDEN };
     throw err;
   }
 

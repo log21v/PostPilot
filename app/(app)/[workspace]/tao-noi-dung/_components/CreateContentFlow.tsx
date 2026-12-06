@@ -380,7 +380,7 @@ export function CreateContentFlow({
   const [sourceText, setSourceText] = useState<string>(
     initialEditDraft
       ? initialEditDraft.sourceText || initialEditDraft.title
-      : data.defaultSourceValue,
+      : "",
   );
   const [channels, setChannels] = useState<ChannelSelection>(initialChannels);
   const channelsRef = useRef<ChannelSelection>(initialChannels);
@@ -2304,7 +2304,6 @@ export function CreateContentFlow({
                     id="source-input"
                     as="textarea"
                     label="Link bài gốc hoặc nội dung"
-                    hint="Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng."
                     textareaProps={{
                       rows: 3,
                       value: sourceText,
@@ -2639,7 +2638,6 @@ export function CreateContentFlow({
               id="source-input"
               as="textarea"
               label="Link bài gốc hoặc nội dung"
-              hint="Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng."
               textareaProps={{
                 rows: 3,
                 value: sourceText,

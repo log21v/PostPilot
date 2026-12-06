@@ -22,6 +22,33 @@ const currentUser = cache(async () => {
   return user;
 });
 
+/** Tên hiển thị gọn trên header: ưu tiên metadata (full_name/name/display_name), không có thì lấy phần trước @ của email. */
+export function resolveUserDisplayName(user: {
+  email?: string | null;
+  user_metadata?: Record<string, unknown> | null;
+}): string {
+  const meta = user.user_metadata;
+  if (meta && typeof meta === "object") {
+    for (const key of ["full_name", "name", "display_name"] as const) {
+      const value = meta[key];
+      if (typeof value === "string" && value.trim()) {
+        return value.trim();
+      }
+    }
+  }
+  const email = typeof user.email === "string" ? user.email.trim() : "";
+  if (email) {
+    const localPart = email.split("@")[0]?.trim();
+    if (localPart) return localPart;
+  }
+  return "Tài khoản";
+}
+
+export const myUserDisplayName = cache(async (): Promise<string> => {
+  const user = await currentUser();
+  return resolveUserDisplayName(user);
+});
+
 const myWorkspaceMemberships = cache(async () => {
   const user = await currentUser();
   const { data, error } = await createAdminClient().from("workspaces")

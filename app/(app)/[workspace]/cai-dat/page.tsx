@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { Notice } from "@/components/ui";
+import { ForbiddenError } from "@/lib/auth/membership";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { loadStoredBusinessProfile, type StoredBusinessProfile } from "@/lib/pipeline/workspaceBrand";
@@ -18,21 +20,33 @@ async function SettingsBody({
 }) {
   const { workspace } = await params;
   const data = getSettings(workspace);
-  const member = await requireWorkspace(workspace);
-
   // Long 07/12: chỉ Admin vào Cài đặt (Biên tập viên chỉ viết bài và xem kế hoạch).
+  let member;
+  try {
+    member = await requireWorkspace(workspace, ["admin"]);
+  } catch (err) {
+    if (err instanceof ForbiddenError) {
+      return (
+        <Notice
+          tone="action"
+          title="Bạn không có quyền xem trang này"
+          description="Chỉ quản trị viên mới vào được mục Cài đặt. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
+          action={
+            <Link
+              href={`/${workspace}/duyet`}
+              className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            >
+              Về Quản lý nội dung
+            </Link>
+          }
+        />
+      );
+    }
+    throw err;
+  }
+
   // Tên thật của thương hiệu (thương hiệu mới tạo không có trong dữ liệu mẫu).
   const workspaceName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name ?? data.workspaceName;
-
-  if (member.role !== "admin") {
-    return (
-      <Notice
-        tone="action"
-        title="Chỉ quản trị viên mới vào được Cài đặt"
-        description="Tài khoản của bạn là Biên tập viên: bạn viết bài và xem kế hoạch. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
-      />
-    );
-  }
 
   // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0014) → hồ sơ rỗng.
   // Link xem logo (ký tạm).

@@ -22,6 +22,8 @@ import {
 } from "@/components/preview/PreviewViewportFrame";
 import { Badge, Button, PlatformIcon } from "@/components/ui";
 import {
+  buildDraftScheduleStatus,
+  classifyDraftTab,
   computeDaysUntilAutoDelete,
   singleDraftStatusBadge,
 } from "@/lib/approval/draftsListLogic";
@@ -39,6 +41,7 @@ import {
   needsTikTokReconnect,
   outcomeMessage,
 } from "./ApprovalView";
+import { ScheduleClockIcon } from "./ScheduleStatusChip";
 
 const FacebookPostPreview = dynamic(
   () => import("@/components/preview/FacebookPostPreview").then((m) => m.FacebookPostPreview),
@@ -360,6 +363,24 @@ export function DraftPreviewDrawer({
         review.status === "published" ||
         storedResults.some((r) => r.status === "success")),
   );
+  const isApprovedTabItem = Boolean(
+    review && classifyDraftTab(review.status, isPublishedItem) === "approved",
+  );
+  const drawerScheduleStatus = isApprovedTabItem
+    ? buildDraftScheduleStatus(
+        review?.schedule?.jobs && review.schedule.jobs.length > 0
+          ? review.schedule.jobs
+          : review?.schedule
+            ? [
+                {
+                  scheduledAt: review.schedule.scheduledAt,
+                  status: review.schedule.status,
+                  channel: review.schedule.channels[0] ?? null,
+                },
+              ]
+            : [],
+      )
+    : null;
   const publishedChannels = storedResults
     .filter((r) => r.status === "success")
     .map((r) => r.channel);
@@ -1115,25 +1136,39 @@ export function DraftPreviewDrawer({
         {/* Thanh thao tác dính đáy drawer */}
         {review && (
           <footer className="shrink-0 border-t border-border bg-surface px-4 py-3">
-            {activeSchedule && (
+            {drawerScheduleStatus && (
               <div
                 role="status"
-                className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-state-ok-bg px-3 py-2 text-caption text-state-ok"
+                className={[
+                  "mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-control border px-3 py-2 text-caption",
+                  drawerScheduleStatus.tone === "waiting"
+                    ? "border-state-waiting-border bg-state-waiting-bg text-state-waiting"
+                    : drawerScheduleStatus.tone === "action"
+                      ? "border-state-action-border bg-state-action-bg text-state-action"
+                      : "border-border bg-state-draft-bg text-state-draft",
+                ].join(" ")}
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">
-                    {activeSchedule.status === "running"
-                      ? `⏳ Đang tự động đăng (${activeSchedule.scheduledAtLabel})`
-                      : `✓ Đã hẹn đăng lúc ${activeSchedule.scheduledAtLabel}`}
+                  <span className="inline-flex items-center gap-1.5 font-semibold">
+                    {(drawerScheduleStatus.kind === "scheduled" ||
+                      drawerScheduleStatus.kind === "due") && <ScheduleClockIcon />}
+                    {drawerScheduleStatus.kind === "failed" && (
+                      <span aria-hidden="true" className="font-bold leading-none">
+                        !
+                      </span>
+                    )}
+                    <span>{drawerScheduleStatus.label}</span>
                   </span>
-                  <Link
-                    href={`/${encodeURIComponent(workspace)}/lich`}
-                    className="font-semibold underline underline-offset-2 hover:opacity-80"
-                  >
-                    Xem Kế hoạch
-                  </Link>
+                  {drawerScheduleStatus.kind !== "unscheduled" && (
+                    <Link
+                      href={`/${encodeURIComponent(workspace)}/lich`}
+                      className="font-semibold underline underline-offset-2 hover:opacity-80"
+                    >
+                      Xem Kế hoạch
+                    </Link>
+                  )}
                 </div>
-                {canApprove && activeSchedule.canCancelOrReschedule && (
+                {canApprove && activeSchedule?.canCancelOrReschedule && (
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"

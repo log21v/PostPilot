@@ -22,6 +22,7 @@ import {
 import type { Review } from "@/lib/approval/read";
 import { editRequiresReapprovalWarning } from "@/lib/approval/status";
 import { DraftPreviewDrawer } from "./DraftPreviewDrawer";
+import { ScheduleStatusChip } from "./ScheduleStatusChip";
 
 const TAB_DEFS: readonly { key: DraftTabKey; label: string }[] = [
   { key: "pending", label: "Chờ duyệt" },
@@ -923,6 +924,11 @@ export function DraftsBoard({
                           >
                             {item.title}
                           </p>
+                          {item.tab === "approved" && item.scheduleStatus && (
+                            <div className="mt-1">
+                              <ScheduleStatusChip status={item.scheduleStatus} />
+                            </div>
+                          )}
                           <p className="mt-0.5 truncate text-caption text-muted-foreground">
                             {contentKindLabel(item.contentKind, item.mediaCount)} · {item.authorName}
                             {item.tab === "cancelled" && item.cancelReason
