@@ -1,24 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Badge, Button, Card, Notice } from "@/components/ui";
 import type { DemoSettings } from "../../_demo/data";
 
 interface SettingsTabsProps {
   data: DemoSettings;
+  /** Hồ sơ doanh nghiệp (thay 2 tab Giọng văn và Nhóm khách, Long đồng ý 06/12/2026). */
+  profileContent: ReactNode;
 }
 
-type SettingsTabKey = "tone" | "groups" | "channels" | "members";
+type SettingsTabKey = "profile" | "channels" | "members";
 
 const TABS: readonly { key: SettingsTabKey; label: string }[] = [
-  { key: "tone", label: "Giọng văn" },
-  { key: "groups", label: "Nhóm khách" },
+  { key: "profile", label: "Hồ sơ doanh nghiệp" },
   { key: "channels", label: "Facebook & Instagram" },
   { key: "members", label: "Người trong nhóm" },
 ];
 
-export function SettingsTabs({ data }: SettingsTabsProps) {
-  const [activeTab, setActiveTab] = useState<SettingsTabKey>("tone");
+export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
+  const [activeTab, setActiveTab] = useState<SettingsTabKey>("profile");
   const [reconnectedIds, setReconnectedIds] = useState<Record<string, boolean>>(
     {},
   );
@@ -66,74 +67,7 @@ export function SettingsTabs({ data }: SettingsTabsProps) {
         })}
       </div>
 
-      {activeTab === "tone" && (
-        <Card title="Giọng văn thương hiệu">
-          <div className="flex flex-col gap-5">
-            <div>
-              <p className="text-body font-semibold text-foreground">Xưng hô</p>
-              <p className="mt-1 text-body text-muted-foreground">
-                {data.addressing}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Quy tắc viết
-              </p>
-              <ul className="mt-2 flex flex-col gap-2">
-                {data.writingRules.map((rule) => (
-                  <li
-                    key={rule}
-                    className="rounded-control border border-border bg-background px-4 py-3 text-body text-foreground"
-                  >
-                    {rule}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Từ không bao giờ được dùng
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {data.forbiddenWords.map((word) => (
-                  <Badge key={word} tone="action" icon="!" label={word} />
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-body font-semibold text-foreground">
-                Lời kêu gọi mặc định cuối bài
-              </p>
-              <p className="mt-1 text-body text-muted-foreground">
-                {data.defaultCta}
-              </p>
-            </div>
-          </div>
-        </Card>
-      )}
-
-      {activeTab === "groups" && (
-        <Card title="Danh sách nhóm khách">
-          <div className="flex flex-col gap-3">
-            {data.customerGroups.map((group) => (
-              <div
-                key={group.id}
-                className="rounded-control border border-border bg-background p-4"
-              >
-                <p className="text-body font-semibold text-foreground">
-                  {group.name}
-                </p>
-                <p className="mt-1 text-caption text-muted-foreground">
-                  {group.criteria}
-                </p>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      {activeTab === "profile" && profileContent}
 
       {activeTab === "channels" && (
         <Card title="Kết nối Facebook & Instagram">

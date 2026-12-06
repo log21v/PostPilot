@@ -976,3 +976,37 @@ feat/mt-p3a-analyze-image
   3. `NULL` = chưa kiểm được (ảnh có người mà không có key trả phí, AI lỗi, ảnh tải lên trước migration). Thùy đổi thành cờ `IMG-UNCHECKED`.
   4. Ngân ghi cột lúc lưu ảnh đã cắt trong `processOriginalImage` (`lib/image/process.ts`, của Ngân), và thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts`.
   5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.
+
+## Hồ sơ doanh nghiệp + humanizer tiếng Việt + bỏ emoji, bỏ từ cấm cứng — 06/12/2026 (giờ VN)
+- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0011** trên Supabase.
+- **Thay đổi chính:**
+  1. **Cài đặt:** 2 tab "Giọng văn" và "Nhóm khách" (dữ liệu mẫu) thay bằng tab **"Hồ sơ doanh nghiệp"**:
+     - **Phần A, doanh nghiệp nhập 1 lần:** tên thương hiệu; logo; ngành nghề (danh sách 15 ngành, có "Khác"); sản phẩm/dịch vụ chính; khu vực hoạt động; mục tiêu kinh doanh; giọng văn (chọn tính chất + cách xưng hô + mô tả); bài viết mẫu (link); hình ảnh tham chiếu (key visual).
+     - **Phần B, `gemini-4-hydrogen` suy ra:** tóm tắt; tính cách; **người quyết định mua và người dùng**; nhóm khách; quy tắc giọng văn; từ không dùng; chủ đề tránh; lưu ý theo ngành; lời kêu gọi; hashtag; số chữ.
+     - Người dùng sửa được rồi bấm **"Xác nhận hồ sơ"**. Pipeline viết bài chỉ dùng hồ sơ đã xác nhận.
+  2. **Pipeline đọc hồ sơ:**
+     - Viết bài, kiểm bài, AI sửa bài và bước nhóm khách lấy giọng văn, từ không dùng, lời kêu gọi, hashtag, số chữ và **nhóm khách** từ hồ sơ đã xác nhận của workspace.
+     - Chưa có hồ sơ (hoặc chưa chạy migration) thì dùng hồ sơ mẫu như cũ.
+     - Hồ sơ không có nhóm khách thì server bỏ bước nhóm khách (không gọi Gemini). Luật riêng cho Nắng Sân Trường Studio nay chuyển thành luật chung.
+  3. **Bỏ từ cấm viết cứng** (Long): `banned_terms` của 2 hồ sơ mẫu để trống. Từ không dùng lấy từ hồ sơ doanh nghiệp (AI đề ra theo ngành + chính sách chung); luật chính sách chung (`lib/policy`) giữ nguyên.
+  4. **Bỏ emoji** (Long): luật viết bài không còn gạch đầu dòng bằng emoji (liệt kê dùng •); bài còn emoji thì có cờ "Cần người duyệt" (`VOICE_EMOJI`, bỏ qua được). Bỏ danh sách "emoji cấm" cũ.
+  5. **Humanizer tiếng Việt** (`lib/pipeline/humanizerVi.ts`, viết lại từ blader/humanizer, giấy phép MIT):
+     - Quy tắc trong prompt viết bài và AI sửa bài: giữ nguyên mọi dữ kiện, số, ngày; tránh "không chỉ… mà còn…", rào đón, câu khẩu hiệu, từ thổi phồng, mượn uy tín mơ hồ, câu kiểu chatbot, emoji, in đậm.
+     - Kiểm bằng code: cờ `VOICE_AI_TONE` mức Thông tin. Không tốn thêm lần gọi AI.
+- **File:**
+  - mới: `supabase/migrations/0011_business_profile.sql`, `lib/pipeline/businessProfileSchema.ts`, `businessProfile.ts`, `businessProfileServer.ts`, `workspaceBrand.ts`, `humanizerVi.ts`, `cai-dat/actions.ts`, `cai-dat/_components/BusinessProfilePanel.tsx`, `profileFormLogic.ts`, `scripts/thu-ho-so-dn.ts`;
+  - sửa: `lib/types/db.ts` (thêm trường tùy chọn của bảng `brand_profiles`), `brand.ts`, `generateVariants.ts`, `aiEditDraft.ts`, `draftChecks.ts`, `reviewDrafts.ts`, `tao-noi-dung/actions.ts`, `CreateContentFlow.tsx`, `SegmentsReview.tsx`, `DraftsReview.tsx`, `cai-dat/page.tsx`, `SettingsTabs.tsx`.
+- **Migration 0011:** thêm cột vào `brand_profiles`: `business_input`, `ai_profile` (jsonb), `profile_status` (none/draft/confirmed), `profile_model`, `generated_at`, `confirmed_at`, `confirmed_by`. Chạy lại nhiều lần được, không xóa cột hay dữ liệu cũ. **Thùy không chạy trên Supabase** (quyền chỉ đọc): cần Long chạy trên SQL Editor sau khi gộp.
+- **Test:**
+  - Thêm 5 file test: `businessProfile`, `humanizerVi`, `workspaceBrand`, `businessProfileServer`, `profileFormLogic`.
+  - Sửa test cũ: hồ sơ thử có từ cấm cho các test luật từ cấm; test prompt không còn emoji; nâng giới hạn thời gian nhóm A5 lên 20 giây vì test đầu file hay quá 5 giây khi chạy song song.
+  - `npm run check` xanh (1004+ test), `npm run build` xanh.
+- **Chạy thật Hydrogen** (`scripts/thu-ho-so-dn.ts`, ví dụ trung tâm học thêm THCS ở Đà Nẵng, không ghi DB):
+  - Lần 1 lỗi: hashtag AI trả không đúng định dạng nên lược đồ từ chối. Đã sửa: tự chuẩn hóa hashtag, mảng, độ dài, số chữ thay vì từ chối.
+  - Lần 2 đạt, 10,7 giây: người mua "Phụ huynh có con đang học THCS", người dùng "Học sinh THCS", bài nhắm phụ huynh; 2 nhóm khách (lớp 6–8, lớp 9); giọng ấm áp, không áp lực điểm số, không emoji; từ không dùng gồm "cam kết đỗ", "100%", "mất gốc", "con nhà người ta".
+  - Gọi Gemini thật: **2 lần** (Hydrogen), ~0,026 USD.
+- **Chưa làm / cần Long:**
+  - (1) Chạy migration 0011.
+  - (2) Bài đã viết trước đây không đổi; workspace cần vào Cài đặt tạo và xác nhận hồ sơ.
+  - (3) Chưa thử trên Vercel.
+  - (4) Bảng `audience_segments` cũ không dùng nữa (nhóm khách nằm trong `ai_profile`).

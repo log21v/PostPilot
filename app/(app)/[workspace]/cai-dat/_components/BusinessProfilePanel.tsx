@@ -1,0 +1,652 @@
+"use client";
+// Hồ sơ doanh nghiệp (Long đồng ý 06/12/2026). Phần A: doanh nghiệp nhập 1 lần. Phần B: AI (Hydrogen) suy ra,
+// người dùng xem/sửa rồi xác nhận. Pipeline viết bài chỉ dùng hồ sơ đã xác nhận.
+import { useId, useState } from "react";
+import { Button, Card, Field, Notice } from "@/components/ui";
+import {
+  BUSINESS_GOALS,
+  INDUSTRIES,
+  VOICE_TRAITS,
+  type AiProfile,
+  type BusinessInput,
+} from "@/lib/pipeline/businessProfileSchema";
+import { confirmBusinessProfileAction, generateBusinessProfileAction } from "../actions";
+import {
+  emptyBusinessInput,
+  linesToList,
+  listToLines,
+  parseHashtags,
+  parseSampleUrls,
+  profileStatusLabel,
+  renumberSegments,
+  validateBusinessInput,
+} from "./profileFormLogic";
+
+type Status = "none" | "draft" | "confirmed";
+
+export interface BusinessProfilePanelProps {
+  workspace: string;
+  workspaceName: string;
+  canEdit: boolean;
+  initialInput: BusinessInput | null;
+  initialProfile: AiProfile | null;
+  initialStatus: Status;
+  confirmedAt: string | null;
+  /** Link xem ảnh (ký tạm) theo mã ảnh: logo, ảnh tham chiếu đã lưu. */
+  imageUrls: Record<string, string>;
+}
+
+interface UploadedImage {
+  assetId: string;
+  previewUrl: string;
+}
+
+async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { message?: string };
+  if (!res.ok) throw new Error(data.message || "Không tải được ảnh lên. Hãy thử lại.");
+  return data;
+}
+
+/** Tải 1 ảnh vào kho riêng của workspace (cùng luồng Kho media: xin link ký → PUT → xác nhận). */
+async function uploadImage(workspace: string, file: File, hasPeople: boolean): Promise<UploadedImage> {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    throw new Error("Chỉ nhận ảnh JPEG, PNG hoặc WebP.");
+  }
+  const base = `/${workspace}/kho-media`;
+  const ticket = await postJson<{ assetId: string; signedUrl: string }>(`${base}/upload`, {
+    fileName: file.name,
+    mime: file.type,
+    size: file.size,
+    rightsConfirmed: true,
+  });
+  const put = await fetch(ticket.signedUrl, {
+    method: "PUT",
+    headers: { "content-type": file.type, "x-upsert": "false" },
+    body: file,
+  });
+  if (!put.ok) throw new Error("Không tải được ảnh lên kho riêng. Hãy thử lại.");
+  await postJson(`${base}/complete`, {
+    assetId: ticket.assetId,
+    mime: file.type,
+    hasIdentifiablePeople: hasPeople,
+    rightsConfirmed: true,
+  });
+  return { assetId: ticket.assetId, previewUrl: URL.createObjectURL(file) };
+}
+
+function Chip({ active, label, onClick, disabled }: { active: boolean; label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={[
+        "rounded-full border px-3 py-1 text-caption transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        active ? "border-primary bg-primary-soft font-semibold text-foreground" : "border-input bg-surface text-muted-foreground hover:border-primary",
+      ].join(" ")}
+    >
+      {label}
+    </button>
+  );
+}
+
+export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
+  const id = useId();
+  const [input, setInput] = useState<BusinessInput>(props.initialInput ?? emptyBusinessInput(props.workspaceName));
+  const [sampleText, setSampleText] = useState<string>(listToLines(props.initialInput?.sampleUrls ?? []));
+  const [profile, setProfile] = useState<AiProfile | null>(props.initialProfile);
+  const [status, setStatus] = useState<Status>(props.initialStatus);
+  const [confirmedAt, setConfirmedAt] = useState<string | null>(props.confirmedAt);
+  const [imageUrls, setImageUrls] = useState<Record<string, string>>(props.imageUrls);
+  const [rightsConfirmed, setRightsConfirmed] = useState<boolean>(false);
+  const [refHasPeople, setRefHasPeople] = useState<boolean>(false);
+  const [busy, setBusy] = useState<"" | "upload" | "generate" | "confirm">("");
+  const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<string[]>([]);
+  const disabled = !props.canEdit || busy !== "";
+
+  function patch(p: Partial<BusinessInput>) {
+    setInput((prev) => ({ ...prev, ...p }));
+  }
+
+  function patchProfile(p: Partial<AiProfile>) {
+    setProfile((prev) => (prev ? { ...prev, ...p } : prev));
+  }
+
+  async function handleUpload(files: FileList | null, kind: "logo" | "reference") {
+    if (!files || files.length === 0) return;
+    if (!rightsConfirmed) {
+      setError("Hãy tích xác nhận bạn có quyền dùng ảnh cho thương hiệu trước khi tải lên.");
+      return;
+    }
+    setError(null);
+    setBusy("upload");
+    try {
+      const list = kind === "logo" ? [files[0]] : Array.from(files).slice(0, 6 - input.referenceAssetIds.length);
+      const uploaded: UploadedImage[] = [];
+      for (const f of list) uploaded.push(await uploadImage(props.workspace, f, kind === "logo" ? false : refHasPeople));
+      setImageUrls((prev) => ({ ...prev, ...Object.fromEntries(uploaded.map((u) => [u.assetId, u.previewUrl])) }));
+      if (kind === "logo") patch({ logoAssetId: uploaded[0].assetId });
+      else patch({ referenceAssetIds: [...input.referenceAssetIds, ...uploaded.map((u) => u.assetId)].slice(0, 6) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không tải được ảnh lên. Hãy thử lại.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleGenerate() {
+    const { urls, invalid } = parseSampleUrls(sampleText);
+    if (invalid.length) {
+      setError(`Link bài mẫu chưa đúng: ${invalid[0]}`);
+      return;
+    }
+    const next = { ...input, sampleUrls: urls };
+    const msg = validateBusinessInput(next);
+    if (msg) {
+      setError(msg);
+      return;
+    }
+    setError(null);
+    setNotes([]);
+    setBusy("generate");
+    try {
+      const res = await generateBusinessProfileAction(props.workspace, next);
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setInput(res.input);
+      setProfile(res.profile);
+      setStatus("draft");
+      setConfirmedAt(null);
+      setNotes(res.notes);
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleConfirm() {
+    if (!profile) return;
+    const { urls } = parseSampleUrls(sampleText);
+    setError(null);
+    setBusy("confirm");
+    try {
+      const res = await confirmBusinessProfileAction(props.workspace, { ...input, sampleUrls: urls }, {
+        ...profile,
+        segments: renumberSegments(profile.segments),
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      setInput(res.input);
+      setProfile(res.profile);
+      setStatus("confirmed");
+      setConfirmedAt(new Date().toISOString());
+    } finally {
+      setBusy("");
+    }
+  }
+
+  const statusTone = status === "confirmed" ? "ok" : status === "draft" ? "waiting" : "draft";
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Notice tone={statusTone} title="Trạng thái hồ sơ" description={profileStatusLabel(status, confirmedAt)} />
+      {!props.canEdit && (
+        <Notice tone="draft" title="Chỉ xem" description="Chỉ quản trị viên hoặc biên tập viên được sửa hồ sơ doanh nghiệp." />
+      )}
+      {error && <Notice tone="action" title="Chưa làm được" description={error} />}
+
+      <Card
+        title="1. Thông tin doanh nghiệp"
+        description="Nhập một lần. AI dùng các thông tin này để hiểu ngành nghề, khách hàng và giọng văn của bạn."
+      >
+        <div className="flex flex-col gap-4">
+          <Field
+            id={`${id}-name`}
+            label="Tên thương hiệu"
+            required
+            inputProps={{ value: input.brandName, maxLength: 120, disabled, onChange: (e) => patch({ brandName: e.target.value }) }}
+          />
+
+          <Field id={`${id}-logo`} label="Logo" hint="Ảnh JPEG, PNG hoặc WebP.">
+            <div className="flex flex-wrap items-center gap-3">
+              {input.logoAssetId && imageUrls[input.logoAssetId] && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={imageUrls[input.logoAssetId]} alt="Logo thương hiệu" className="h-16 w-16 rounded-control border border-border object-contain" />
+              )}
+              <input
+                id={`${id}-logo`}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                disabled={disabled}
+                onChange={(e) => void handleUpload(e.target.files, "logo")}
+                className="text-caption"
+              />
+            </div>
+          </Field>
+
+          <Field id={`${id}-industry`} label="Ngành nghề kinh doanh" required>
+            <select
+              id={`${id}-industry`}
+              value={input.industry}
+              disabled={disabled}
+              onChange={(e) => patch({ industry: e.target.value })}
+              className="w-full min-h-[2.625rem] rounded-control border border-input bg-surface px-2.5 py-2 text-body text-foreground"
+            >
+              {INDUSTRIES.map((ind) => (
+                <option key={ind.id} value={ind.id}>
+                  {ind.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {input.industry === "other" && (
+            <Field
+              id={`${id}-industry-other`}
+              label="Ngành nghề của bạn"
+              required
+              inputProps={{ value: input.industryOther, maxLength: 120, disabled, onChange: (e) => patch({ industryOther: e.target.value }) }}
+            />
+          )}
+
+          <Field
+            id={`${id}-products`}
+            as="textarea"
+            label="Sản phẩm / dịch vụ chính"
+            required
+            hint="Ví dụ: luyện thi vào lớp 10 cho học sinh THCS; chụp ảnh kỷ yếu cho lớp 12."
+            textareaProps={{ value: input.products, rows: 3, maxLength: 1000, disabled, onChange: (e) => patch({ products: e.target.value }) }}
+          />
+
+          <Field
+            id={`${id}-region`}
+            label="Khu vực hoạt động"
+            hint="Tỉnh/thành, hoặc “Online toàn quốc”."
+            inputProps={{ value: input.region, maxLength: 200, disabled, onChange: (e) => patch({ region: e.target.value }) }}
+          />
+
+          <Field id={`${id}-goals`} label="Mục tiêu kinh doanh" hint="Chọn một hoặc nhiều.">
+            <div className="flex flex-wrap gap-2">
+              {BUSINESS_GOALS.map((g) => (
+                <Chip
+                  key={g.id}
+                  label={g.label}
+                  active={input.goals.includes(g.id)}
+                  disabled={disabled}
+                  onClick={() =>
+                    patch({ goals: input.goals.includes(g.id) ? input.goals.filter((x) => x !== g.id) : [...input.goals, g.id] })
+                  }
+                />
+              ))}
+            </div>
+          </Field>
+          <Field
+            id={`${id}-goals-note`}
+            label="Mục tiêu khác (nếu có)"
+            inputProps={{ value: input.goalsNote, maxLength: 500, disabled, onChange: (e) => patch({ goalsNote: e.target.value }) }}
+          />
+        </div>
+      </Card>
+
+      <Card title="2. Bộ nhận diện" description="Giọng văn, bài viết mẫu và hình ảnh tham chiếu của thương hiệu.">
+        <div className="flex flex-col gap-4">
+          <Field id={`${id}-traits`} label="Giọng văn thương hiệu" hint="Chọn tối đa 5 tính chất.">
+            <div className="flex flex-wrap gap-2">
+              {VOICE_TRAITS.map((t) => (
+                <Chip
+                  key={t}
+                  label={t}
+                  active={input.voiceTraits.includes(t)}
+                  disabled={disabled || (!input.voiceTraits.includes(t) && input.voiceTraits.length >= 5)}
+                  onClick={() =>
+                    patch({
+                      voiceTraits: input.voiceTraits.includes(t)
+                        ? input.voiceTraits.filter((x) => x !== t)
+                        : [...input.voiceTraits, t],
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              id={`${id}-self`}
+              label="Thương hiệu tự xưng là"
+              hint="Ví dụ: “Trung tâm”, “tụi mình”, tên thương hiệu."
+              inputProps={{ value: input.selfName, maxLength: 60, disabled, onChange: (e) => patch({ selfName: e.target.value }) }}
+            />
+            <Field
+              id={`${id}-reader`}
+              label="Gọi người đọc là"
+              hint="Ví dụ: “quý phụ huynh”, “bạn”, “các bạn”."
+              inputProps={{ value: input.readerName, maxLength: 60, disabled, onChange: (e) => patch({ readerName: e.target.value }) }}
+            />
+          </div>
+          <Field
+            id={`${id}-voice-notes`}
+            as="textarea"
+            label="Mô tả thêm về cách hành văn"
+            textareaProps={{ value: input.voiceNotes, rows: 3, maxLength: 1000, disabled, onChange: (e) => patch({ voiceNotes: e.target.value }) }}
+          />
+          <Field
+            id={`${id}-samples`}
+            as="textarea"
+            label="Bài viết mẫu"
+            hint="Mỗi dòng một link bài đã đăng (tối đa 5). AI học nhịp câu và cách dùng từ từ các bài này."
+            textareaProps={{ value: sampleText, rows: 3, disabled, onChange: (e) => setSampleText(e.target.value) }}
+          />
+          <Field
+            id={`${id}-refs`}
+            label="Hình ảnh tham chiếu (key visual)"
+            hint="Tối đa 6 ảnh: màu sắc, phong cách ảnh, không khí thương hiệu."
+          >
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                {input.referenceAssetIds.map((assetId) => (
+                  <div key={assetId} className="relative">
+                    {imageUrls[assetId] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={imageUrls[assetId]} alt="Ảnh tham chiếu" className="h-20 w-20 rounded-control border border-border object-cover" />
+                    ) : (
+                      <div className="flex h-20 w-20 items-center justify-center rounded-control border border-border text-caption text-muted-foreground">
+                        Ảnh
+                      </div>
+                    )}
+                    {props.canEdit && (
+                      <button
+                        type="button"
+                        aria-label="Bỏ ảnh tham chiếu"
+                        disabled={disabled}
+                        onClick={() => patch({ referenceAssetIds: input.referenceAssetIds.filter((x) => x !== assetId) })}
+                        className="absolute -right-2 -top-2 h-6 w-6 rounded-full border border-border bg-surface text-caption"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <input
+                id={`${id}-refs`}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp"
+                disabled={disabled || input.referenceAssetIds.length >= 6}
+                onChange={(e) => void handleUpload(e.target.files, "reference")}
+                className="text-caption"
+              />
+              <label className="flex items-center gap-2 text-caption text-foreground">
+                <input type="checkbox" checked={refHasPeople} disabled={disabled} onChange={(e) => setRefHasPeople(e.target.checked)} />
+                Ảnh tham chiếu có người nhận ra được mặt
+              </label>
+            </div>
+          </Field>
+          <label className="flex items-center gap-2 text-caption text-foreground">
+            <input type="checkbox" checked={rightsConfirmed} disabled={disabled} onChange={(e) => setRightsConfirmed(e.target.checked)} />
+            Tôi có quyền dùng logo và các ảnh này cho thương hiệu
+          </label>
+        </div>
+      </Card>
+
+      {props.canEdit && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" disabled={disabled} onClick={() => void handleGenerate()}>
+            {busy === "generate" ? "AI đang lập hồ sơ…" : profile ? "Tạo lại hồ sơ bằng AI" : "Tạo hồ sơ bằng AI"}
+          </Button>
+          {busy === "upload" && <span className="text-caption text-muted-foreground">Đang tải ảnh lên…</span>}
+        </div>
+      )}
+      {notes.length > 0 && <Notice tone="waiting" title="Lưu ý khi tạo hồ sơ" description={notes.join(" ")} />}
+
+      {profile && (
+        <Card
+          title="3. Hồ sơ thương hiệu do AI đề xuất"
+          description="Xem và sửa lại cho đúng, rồi bấm “Xác nhận hồ sơ”. AI viết bài chỉ dùng hồ sơ đã xác nhận."
+        >
+          <div className="flex flex-col gap-4">
+            <Field
+              id={`${id}-summary`}
+              as="textarea"
+              label="Tóm tắt doanh nghiệp"
+              textareaProps={{ value: profile.summary, rows: 3, maxLength: 600, disabled, onChange: (e) => patchProfile({ summary: e.target.value }) }}
+            />
+            <Field
+              id={`${id}-personality`}
+              label="Tính cách thương hiệu"
+              hint="Cách nhau bởi dấu phẩy."
+              inputProps={{
+                value: profile.personality.join(", "),
+                disabled,
+                onChange: (e) => patchProfile({ personality: e.target.value.split(",").map((x) => x.trim()).filter(Boolean).slice(0, 6) }),
+              }}
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                id={`${id}-buyer`}
+                as="textarea"
+                label="Người quyết định mua"
+                textareaProps={{
+                  value: profile.audience.buyer,
+                  rows: 2,
+                  maxLength: 300,
+                  disabled,
+                  onChange: (e) => patchProfile({ audience: { ...profile.audience, buyer: e.target.value } }),
+                }}
+              />
+              <Field
+                id={`${id}-user`}
+                as="textarea"
+                label="Người dùng sản phẩm / dịch vụ"
+                textareaProps={{
+                  value: profile.audience.user,
+                  rows: 2,
+                  maxLength: 300,
+                  disabled,
+                  onChange: (e) => patchProfile({ audience: { ...profile.audience, user: e.target.value } }),
+                }}
+              />
+            </div>
+            <Field
+              id={`${id}-audience-note`}
+              as="textarea"
+              label="Bài viết nhắm ai"
+              textareaProps={{
+                value: profile.audience.note,
+                rows: 2,
+                maxLength: 400,
+                disabled,
+                onChange: (e) => patchProfile({ audience: { ...profile.audience, note: e.target.value } }),
+              }}
+            />
+
+            <Field id={`${id}-segments`} label="Nhóm khách" hint="Để trống nếu doanh nghiệp chỉ có một loại khách. Tối đa 5 nhóm.">
+              <div className="flex flex-col gap-2">
+                {profile.segments.map((seg, i) => (
+                  <div key={i} className="grid gap-2 rounded-control border border-border bg-background p-3 sm:grid-cols-[1fr_2fr_auto]">
+                    <input
+                      aria-label={`Tên nhóm ${i + 1}`}
+                      value={seg.name}
+                      maxLength={80}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        patchProfile({ segments: profile.segments.map((s, j) => (j === i ? { ...s, name: e.target.value } : s)) })
+                      }
+                      className="rounded-control border border-input bg-surface px-2 py-1.5 text-body"
+                    />
+                    <input
+                      aria-label={`Tiêu chí nhóm ${i + 1}`}
+                      value={seg.criteria}
+                      maxLength={300}
+                      disabled={disabled}
+                      onChange={(e) =>
+                        patchProfile({ segments: profile.segments.map((s, j) => (j === i ? { ...s, criteria: e.target.value } : s)) })
+                      }
+                      className="rounded-control border border-input bg-surface px-2 py-1.5 text-body"
+                    />
+                    <Button
+                      disabled={disabled}
+                      onClick={() => patchProfile({ segments: renumberSegments(profile.segments.filter((_, j) => j !== i)) })}
+                    >
+                      Bỏ
+                    </Button>
+                  </div>
+                ))}
+                {profile.segments.length < 5 && (
+                  <div>
+                    <Button
+                      disabled={disabled}
+                      onClick={() =>
+                        patchProfile({
+                          segments: renumberSegments([...profile.segments, { code: "S1", name: "Nhóm mới", criteria: "Mô tả nhóm khách" }]),
+                        })
+                      }
+                    >
+                      Thêm nhóm khách
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                id={`${id}-vself`}
+                label="Thương hiệu tự xưng"
+                inputProps={{
+                  value: profile.voice.selfName,
+                  maxLength: 60,
+                  disabled,
+                  onChange: (e) => patchProfile({ voice: { ...profile.voice, selfName: e.target.value } }),
+                }}
+              />
+              <Field
+                id={`${id}-vreader`}
+                label="Gọi người đọc"
+                inputProps={{
+                  value: profile.voice.readerName,
+                  maxLength: 60,
+                  disabled,
+                  onChange: (e) => patchProfile({ voice: { ...profile.voice, readerName: e.target.value } }),
+                }}
+              />
+            </div>
+            <Field
+              id={`${id}-vstyle`}
+              as="textarea"
+              label="Quy tắc giọng văn"
+              hint="Mỗi dòng một quy tắc."
+              textareaProps={{
+                value: listToLines(profile.voice.style),
+                rows: 4,
+                disabled,
+                onChange: (e) => patchProfile({ voice: { ...profile.voice, style: linesToList(e.target.value, 6) } }),
+              }}
+            />
+            <Field
+              id={`${id}-banned`}
+              as="textarea"
+              label="Từ không dùng"
+              hint="Mỗi dòng một từ/cụm. AI đề xuất theo ngành và chính sách chung của nền tảng."
+              textareaProps={{
+                value: listToLines(profile.bannedTerms),
+                rows: 4,
+                disabled,
+                onChange: (e) => patchProfile({ bannedTerms: linesToList(e.target.value, 30) }),
+              }}
+            />
+            <Field
+              id={`${id}-topics`}
+              as="textarea"
+              label="Chủ đề tránh"
+              hint="Mỗi dòng một chủ đề."
+              textareaProps={{
+                value: listToLines(profile.bannedTopics),
+                rows: 3,
+                disabled,
+                onChange: (e) => patchProfile({ bannedTopics: linesToList(e.target.value, 15) }),
+              }}
+            />
+            <Field
+              id={`${id}-cautions`}
+              as="textarea"
+              label="Lưu ý theo ngành"
+              hint="Mỗi dòng một điều không được hứa hoặc phải có điều kiện."
+              textareaProps={{
+                value: listToLines(profile.industryCautions),
+                rows: 3,
+                disabled,
+                onChange: (e) => patchProfile({ industryCautions: linesToList(e.target.value, 8) }),
+              }}
+            />
+            <Field
+              id={`${id}-cta`}
+              label="Lời kêu gọi cuối bài mặc định"
+              inputProps={{ value: profile.defaultCta, maxLength: 200, disabled, onChange: (e) => patchProfile({ defaultCta: e.target.value }) }}
+            />
+            <Field
+              id={`${id}-tags`}
+              label="Hashtag gợi ý"
+              hint="Tối đa 5, cách nhau bởi dấu cách."
+              inputProps={{
+                value: profile.suggestedHashtags.join(" "),
+                disabled,
+                onChange: (e) => patchProfile({ suggestedHashtags: parseHashtags(e.target.value) }),
+              }}
+            />
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                id={`${id}-fbmin`}
+                label="Facebook: ít nhất (chữ)"
+                inputProps={{
+                  type: "number",
+                  value: profile.wordLimits.facebook.min,
+                  disabled,
+                  onChange: (e) =>
+                    patchProfile({ wordLimits: { ...profile.wordLimits, facebook: { ...profile.wordLimits.facebook, min: Number(e.target.value) || 20 } } }),
+                }}
+              />
+              <Field
+                id={`${id}-fbmax`}
+                label="Facebook: nhiều nhất (chữ)"
+                inputProps={{
+                  type: "number",
+                  value: profile.wordLimits.facebook.max,
+                  disabled,
+                  onChange: (e) =>
+                    patchProfile({ wordLimits: { ...profile.wordLimits, facebook: { ...profile.wordLimits.facebook, max: Number(e.target.value) || 30 } } }),
+                }}
+              />
+              <Field
+                id={`${id}-igmax`}
+                label="Instagram: nhiều nhất (chữ)"
+                inputProps={{
+                  type: "number",
+                  value: profile.wordLimits.instagram.max,
+                  disabled,
+                  onChange: (e) => patchProfile({ wordLimits: { ...profile.wordLimits, instagram: { max: Number(e.target.value) || 20 } } }),
+                }}
+              />
+            </div>
+            {props.canEdit && (
+              <div>
+                <Button variant="primary" disabled={disabled} onClick={() => void handleConfirm()}>
+                  {busy === "confirm" ? "Đang lưu…" : status === "confirmed" ? "Lưu thay đổi hồ sơ" : "Xác nhận hồ sơ"}
+                </Button>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

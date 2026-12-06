@@ -1,6 +1,6 @@
 "use client";
 // MT-P1 (D45, D46, D48): Bố cục làm việc 2 khung (trái đầu vào, phải kết quả) + gộp chế độ vào chủ đề.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
@@ -15,7 +15,7 @@ import { formatTimings, type StepName, type StepTiming } from "@/lib/pipeline/ti
 import type { VariantDraft, VariantFlag } from "@/lib/pipeline/generateVariants";
 import type { VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import type { SegmentFlag, SegmentStatus } from "@/lib/pipeline/assessSegments";
-import { DEMO_SEGMENTS, skipsSegmentStep } from "@/lib/pipeline/segments";
+import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, ImageRelevance, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
@@ -269,6 +269,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [segmentFlags, setSegmentFlags] = useState<SegmentFlag[]>([]);
   // D58: workspace + chế độ không có bước nhóm khách (chỉ viết bài công khai chung).
   const [segmentStepSkipped, setSegmentStepSkipped] = useState<boolean>(false);
+  // Hồ sơ doanh nghiệp: tên nhóm khách của workspace (server trả cùng bước nhóm khách).
+  const [segmentNameList, setSegmentNameList] = useState<{ id: string; name: string }[] | null>(null);
   const [assessError, setAssessError] = useState<StepError | null>(null);
   const [expertDraft, setExpertDraft] = useState<string>("");
   const [expertNote, setExpertNote] = useState<ExpertNote | null>(null);
@@ -928,21 +930,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setPausePoint("none");
     setQuickCheckNote("");
     setShowSummaryDrawer(false);
-    const skipSegments = skipsSegmentStep(workspace);
-    setSegmentStepSkipped(skipSegments);
+    setSegmentStepSkipped(false);
     try {
       setAssessError(null);
-      if (skipSegments) {
-        // D58, D59: thương hiệu này viết bài chung, không chia nhóm khách → không gọi bước nhóm khách.
-        setSegmentRows([]);
-        setSegmentFlags([]);
-        setStage("assess_segments", {
-          status: "done",
-          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
-        });
-        await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
-        return;
-      }
       setIsAssessing(true);
       setStage("retrieve_rag", {
         status: "pending",
@@ -972,6 +962,20 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         return;
       }
 
+      if (assessRes.segmentNames) setSegmentNameList(assessRes.segmentNames);
+      if (assessRes.segments.length === 0) {
+        // Hồ sơ doanh nghiệp không có nhóm khách (D58, D59 cho Nắng Sân Trường Studio): server không gọi Gemini,
+        // màn hình bỏ bước này và viết bài chung.
+        setSegmentStepSkipped(true);
+        setSegmentRows([]);
+        setSegmentFlags([]);
+        setStage("assess_segments", {
+          status: "done",
+          summary: "Bỏ qua: thương hiệu này viết bài chung, không chia nhóm khách.",
+        });
+        await runWriteAndReview(run, source, chosen, [], sourceId, chosenMode, expertNote?.text, chosenTopic);
+        return;
+      }
       setSegmentRows(assessRes.segments);
       setSegmentFlags(assessRes.flags);
       setUsedModel(assessRes.model);
@@ -1053,6 +1057,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         setStage("assess_segments", { status: "error", summary: res.error });
         return;
       }
+      if (res.segmentNames) setSegmentNameList(res.segmentNames);
       setSegmentRows(res.segments);
       setSegmentFlags(res.flags);
       setUsedModel(res.model);
@@ -1536,7 +1541,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     !extractError &&
     !writeError &&
     (isPipelineBusy || !hasSummarySection || quickCheckState === "passed");
-  const segmentNames = new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name]));
+  const segmentNames = useMemo(
+    () => new Map((segmentNameList ?? DEMO_SEGMENTS).map((s) => [s.id, s.name])),
+    [segmentNameList],
+  );
   const segmentSummary =
     segmentRows && segmentRows.length > 0 ? buildSegmentSummary(segmentRows, segmentNames) : null;
   const submittedEditedCount = submittedDrafts
@@ -1665,6 +1673,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {facts && (facts.length > 0 || isIdeaMode) && !segmentStepSkipped && (
             <SegmentsReview
+              segmentNames={segmentNames}
               rows={segmentRows}
               flags={segmentFlags}
               isLoading={isAssessing}
@@ -1838,6 +1847,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             )}
 
             <DraftsReview
+              segmentNames={segmentNames}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}
@@ -2249,6 +2259,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               </h2>
 
               <SegmentsReview
+              segmentNames={segmentNames}
                 compact
                 rows={segmentRows}
                 flags={segmentFlags}
@@ -2306,6 +2317,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {(effectiveDrafts || writeError) && (
             <DraftsReview
+              segmentNames={segmentNames}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}

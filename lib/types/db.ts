@@ -84,6 +84,14 @@ export interface BrandProfile {
   dont_words: string[];
   footer_text: string;
   updated_at: string;
+  /** Migration 0011: hồ sơ doanh nghiệp (thông tin nhập, hồ sơ AI suy ra, trạng thái xác nhận). */
+  business_input?: unknown | null;
+  ai_profile?: unknown | null;
+  profile_status?: "none" | "draft" | "confirmed";
+  profile_model?: string | null;
+  generated_at?: string | null;
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
 }
 
 export interface AudienceSegment {

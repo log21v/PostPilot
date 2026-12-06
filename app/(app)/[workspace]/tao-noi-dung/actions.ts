@@ -45,7 +45,6 @@ import {
   MAX_SELECTION_LENGTH,
   sanitizeEditInstruction,
 } from "@/lib/pipeline/aiEditDraft";
-import { DEMO_BRANDS } from "@/lib/pipeline/brand";
 import { generateVariants, sanitizeTopic, type GenerateVariantsResult } from "@/lib/pipeline/generateVariants";
 import { CHANNELS, buildVariantMatrix, slotRef, type VariantMatrix } from "@/lib/pipeline/variantMatrix";
 import {
@@ -67,7 +66,7 @@ import {
 import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
-import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
+import { demoWorkspaceBrand, loadWorkspaceBrand, type WorkspaceBrand } from "@/lib/pipeline/workspaceBrand";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
@@ -280,13 +279,31 @@ async function saveStep1(
 }
 
 export type AssessSegmentsActionResult =
-  | ({ ok: true; model: string; timings: StepTiming[] } & AssessSegmentsResult)
+  | ({ ok: true; model: string; timings: StepTiming[]; segmentNames?: { id: string; name: string }[] } & AssessSegmentsResult)
   | StepError;
 
 /**
  * Bước 2 (C10): đánh giá từng tệp khách theo các dữ kiện người dùng đã chọn.
  * Danh sách tệp lấy ở server (tạm từ GIC_02 cho tới khi có C06), không nhận từ trình duyệt.
  */
+/**
+ * Hồ sơ doanh nghiệp (Long 06/12/2026): hồ sơ đã xác nhận của workspace (đọc theo workspace_id của Membership);
+ * chưa có thì hồ sơ mẫu. Lỗi đọc DB (vd chưa chạy migration 0011) cũng rơi về hồ sơ mẫu.
+ */
+async function brandFor(member: Membership, workspace: string): Promise<WorkspaceBrand | null> {
+  try {
+    return await loadWorkspaceBrand(createAdminClient(), member.workspace_id, workspace);
+  } catch {
+    return demoWorkspaceBrand(workspace);
+  }
+}
+
+const NO_BRAND = {
+  ok: false as const,
+  retryable: false,
+  error: "Chưa có hồ sơ doanh nghiệp. Vào Cài đặt → Hồ sơ doanh nghiệp để tạo và xác nhận hồ sơ trước khi viết bài.",
+};
+
 export async function assessSegmentsAction(input: {
   workspace: string;
   facts: unknown;
@@ -304,10 +321,16 @@ export async function assessSegmentsAction(input: {
   if (parsed.data.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi đánh giá nhóm khách." };
   }
+  const ws = await brandFor(member, input.workspace);
+  if (!ws) return { ...NO_BRAND, timings: timer.timings };
+  // Hồ sơ không có nhóm khách → bỏ bước này (không gọi Gemini); màn hình viết bài chung.
+  if (ws.segments.length === 0) {
+    return { ok: true, segments: [], flags: [], model: "", segmentNames: [], timings: timer.timings };
+  }
   try {
     const result = await assessSegments(
       parsed.data,
-      DEMO_SEGMENTS,
+      ws.segments,
       {
         thinkingLevel: STEP2_THINKING_LEVEL,
         // T11: tiêu đề + URL để bước 2 biết sản phẩm chính (applies vs other_product).
@@ -320,7 +343,13 @@ export async function assessSegmentsAction(input: {
       },
       { onUsage: (u) => logUsage("step2", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
-    return { ok: true, ...result, model: configuredGeminiModel(), timings: timer.timings };
+    return {
+      ok: true,
+      ...result,
+      model: configuredGeminiModel(),
+      segmentNames: ws.segments.map((s) => ({ id: s.id, name: s.name })),
+      timings: timer.timings,
+    };
   } catch (err) {
     console.error("[gemini] step2 lỗi", err instanceof Error ? err.message : err);
     return { ...toStepError(err), timings: timer.timings };
@@ -550,8 +579,9 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     imageContext,
     imageUnrelated,
   } = parsed.data;
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
   if (facts.length === 0 && inputMode !== "idea") {
     return { ok: false, retryable: false, error: "Hãy chọn ít nhất một ý chính trước khi viết bài." };
   }
@@ -676,8 +706,9 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
     userBrief,
     imageDescription,
   } = parsed.data;
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
   const cleanImageDescription = sanitizeImageDescription(imageDescription) || undefined;
   try {
     const detailed = await reviewDraftsDetailed(
@@ -781,8 +812,9 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     topic,
   } = parsed.data;
 
-  const brand = DEMO_BRANDS[workspace];
-  if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
+  const ws = await brandFor(member, workspace);
+  if (!ws) return NO_BRAND;
+  const brand = ws.brand;
 
   const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {

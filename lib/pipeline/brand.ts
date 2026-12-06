@@ -103,8 +103,6 @@ export interface BrandProfileDraft {
   hashtags: BrandHashtagConfig;
   /** Giới hạn số chữ theo giọng văn (không phải luật Meta). */
   word_limits?: Partial<Record<"facebook" | "instagram", { min?: number; max?: number }>>;
-  /** Emoji thương hiệu không dùng. */
-  banned_emojis?: string[];
 }
 
 /** GIC_02 mục 4.1 (Ecomdy demo). */
@@ -113,9 +111,10 @@ export const ECOMDY_DEMO_BRAND: BrandProfileDraft = {
   name: "Ecomdy",
   voice: [
     "Chuyên nghiệp, rõ ràng, thân thiện; xưng \"Ecomdy\", gọi người đọc là \"bạn\".",
-    "Câu ngắn; emoji vừa phải (tối đa 3 mỗi bài), dùng làm điểm nhấn đầu dòng; bài Facebook/Instagram chia đoạn ngắn 1–3 câu, cách nhau dòng trống.",
+    "Câu ngắn; bài Facebook/Instagram chia đoạn ngắn 1–3 câu, cách nhau dòng trống; không dùng emoji.",
   ],
-  banned_terms: ["đảm bảo", "cam kết hiệu quả", "100%", "tốt nhất thị trường", "chắc chắn tăng"],
+  // Long 06/12/2026: bỏ từ cấm viết cứng; từ không dùng lấy từ hồ sơ doanh nghiệp (businessProfile.ts) + luật chính sách chung (lib/policy).
+  banned_terms: [],
   banned_topics: ["chính trị", "tôn giáo", "giới tính", "so sánh hạ thấp đối thủ"],
   default_cta: "Liên hệ đội ngũ Ecomdy để được tư vấn giải pháp phù hợp.",
   rules: [
@@ -139,9 +138,9 @@ export const NST_DEMO_BRAND: BrandProfileDraft = {
     "Câu ngắn 8–15 chữ; mở bài bằng 1 câu gợi cảm xúc rồi mới tới thông tin.",
     "Facebook: câu mở cảm xúc → ưu đãi (ngày, mức) → cách đăng ký → CTA, 60–120 chữ.",
     "Instagram: 1–2 câu cảm xúc + 1 dòng ưu đãi + CTA inbox, dưới 60 chữ.",
-    "Emoji 2–5 mỗi bài; không dùng emoji tiền. Không viết hoa cả câu.",
+    "Không dùng emoji. Không viết hoa cả câu.",
   ],
-  banned_terms: ["đảm bảo", "cam kết", "100%", "rẻ nhất", "đẹp nhất", "số 1", "duy nhất", "chắc chắn"],
+  banned_terms: [],
   banned_topics: [
     "chính trị",
     "tôn giáo",
@@ -158,8 +157,6 @@ export const NST_DEMO_BRAND: BrandProfileDraft = {
     suggested: ["#NangSanTruongStudio", "#KyYeuDaNang", "#KyYeu2027"],
   },
   word_limits: { facebook: { min: 60, max: 120 }, instagram: { max: 59 } },
-  // GIC_10 mục 3 và GIC_07 F-B2-13: không dùng 🔥💯 hay emoji tiền.
-  banned_emojis: ["🔥", "💯", "💰", "💵", "💸", "🤑"],
 };
 
 export const DEMO_BRANDS: Readonly<Record<string, BrandProfileDraft>> = {

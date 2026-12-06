@@ -202,6 +202,8 @@ export interface LivePreviewSnapshot {
 
 export interface DraftsReviewProps {
   workspace: string;
+  /** Hồ sơ doanh nghiệp: tên nhóm khách theo hồ sơ của workspace (mặc định bộ mẫu). */
+  segmentNames?: ReadonlyMap<string, string>;
   workspaceName?: string;
   drafts: readonly VariantDraft[] | null;
   draftFlags: readonly VariantFlag[];
@@ -1891,6 +1893,7 @@ function DraftCard({
 
 export function DraftsReview({
   workspace,
+  segmentNames,
   workspaceName,
   drafts,
   isWriting,
@@ -1957,7 +1960,10 @@ export function DraftsReview({
     });
   }, []);
 
-  const names = useMemo(() => new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name])), []);
+  const names = useMemo(
+    () => segmentNames ?? new Map(DEMO_SEGMENTS.map((s) => [s.id, s.name])),
+    [segmentNames],
+  );
   const reviewByRef = new Map((reviews ?? []).map((r) => [r.ref, r]));
   const blockingCount = (reviews ?? []).filter((r) => r.blocking).length;
 
