@@ -1,5 +1,6 @@
 // Người giữ: Ngân (C14, C15). Supabase Cron (pg_cron + pg_net) gọi endpoint này mỗi 1 phút (D17).
 import { createHash, timingSafeEqual } from "node:crypto";
+import { runExpiredCancelledCleanup } from "@/lib/approval/cleanup";
 import { serverEnv } from "@/lib/env";
 import { MAX_JOBS_PER_RUN, runDueScheduleJobs } from "@/lib/scheduler/runner";
 
@@ -31,6 +32,13 @@ export async function POST(request: Request) {
 
   try {
     const summary = await runDueScheduleJobs({ limit: MAX_JOBS_PER_RUN });
+    // Dọn tự động bài Đã hủy quá 20 ngày (tối đa 1 lần/giờ qua try_acquire_cleanup_slot; lỗi dọn không ảnh hưởng lịch đăng).
+    let cleanup: { skipped: boolean; deletedItems: number; deletedFiles: number } | undefined;
+    try {
+      cleanup = await runExpiredCancelledCleanup();
+    } catch {
+      // Bỏ qua nếu migration 0016 chưa chạy hoặc lỗi tạm thời để không làm hỏng cron đăng bài.
+    }
     return Response.json(
       {
         ok: true,
@@ -39,6 +47,12 @@ export async function POST(request: Request) {
         retrying: summary.retrying,
         failed: summary.failed,
         needsReview: summary.needsReview,
+        ...(cleanup && !cleanup.skipped
+          ? {
+              cleanupDeletedItems: cleanup.deletedItems,
+              cleanupDeletedFiles: cleanup.deletedFiles,
+            }
+          : {}),
       },
       { headers: { "Cache-Control": "no-store" } },
     );

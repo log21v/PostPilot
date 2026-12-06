@@ -28,6 +28,9 @@ import { analyzeImage } from "@/lib/pipeline/analyzeImage";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { Membership, MembershipRole } from "@/lib/types/db";
 import {
+  updateAndResubmitItem,
+} from "@/lib/approval/editDraft";
+import {
   replaceImageChecks,
   saveChecks,
   saveDraftItem,
@@ -970,6 +973,93 @@ export async function submitForApprovalAction(input: unknown): Promise<SubmitFor
     }
     console.error("[db] gửi duyệt lỗi", err instanceof Error ? err.message : err);
     return { ok: false, error: "Chưa gửi duyệt được. Vui lòng thử lại sau." };
+  }
+}
+
+const UpdateVariantSchema = z.object({
+  variantId: z.string().uuid().optional(),
+  channel: z.enum(["facebook", "instagram", "tiktok", "email", "message"]),
+  body: z.string().trim().min(1).max(MAX_DRAFT_TEXT_LENGTH),
+  hashtags: z.array(z.string().max(100)).max(60),
+  subject: z.string().max(500).optional(),
+  cta: z.string().max(1000).optional(),
+  assetIds: z.array(z.string().uuid()).max(MAX_SOCIAL_IMAGES_HARD).optional(),
+});
+
+const UpdateAndResubmitInputSchema = z.object({
+  workspace: z.string().max(100),
+  contentItemId: z.string().uuid(),
+  title: z.string().trim().max(500).optional(),
+  variants: z.array(UpdateVariantSchema).min(1).max(20),
+  dismissedFlags: z.array(SubmitDismissedFlagSchema).max(200),
+});
+
+export type UpdateAndResubmitActionResult =
+  | {
+      ok: true;
+      contentItemId: string;
+      status: "pending_review";
+      updatedVariants: number;
+      cancelledScheduleCount: number;
+      dismissedCount: number;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Sửa bài từ màn Bản nháp (?edit=itemId) và gửi duyệt lại:
+ * - Cập nhật CHÍNH bài đó (không tạo bài mới), tính lại content_hash, ghi approval_events 'edited'.
+ * - Nếu bài đang approved/scheduled: hủy lịch hẹn pending và đưa về pending_review.
+ * - Cho phép reviewer, admin, hoặc editor (chỉ bài của chính mình khi còn chờ duyệt — kiểm ở server).
+ */
+export async function updateAndResubmitAction(
+  input: unknown,
+): Promise<UpdateAndResubmitActionResult> {
+  const member = await guard(
+    (input as { workspace?: unknown } | null)?.workspace,
+    ["editor", "reviewer", "admin"],
+  );
+  if (typeof member === "string") return { ok: false, error: member };
+
+  const parsed = UpdateAndResubmitInputSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: "Dữ liệu cập nhật bài không hợp lệ. Hãy kiểm tra lại nội dung và thử lại.",
+    };
+  }
+
+  const { workspace, contentItemId, title, variants, dismissedFlags } = parsed.data;
+  try {
+    const result = await updateAndResubmitItem(createAdminClient(), member, {
+      contentItemId,
+      title,
+      variants: variants.map((v) => ({
+        ...(v.variantId ? { variantId: v.variantId } : {}),
+        channel: v.channel,
+        body: v.body,
+        hashtags: v.hashtags,
+        subject: v.subject,
+        cta: v.cta,
+        ...(v.assetIds !== undefined ? { assetIds: dedupePreserveOrder(v.assetIds) } : {}),
+      })),
+      dismissedFlags,
+    });
+    revalidatePath(`/${workspace}/duyet`);
+    revalidatePath(`/${workspace}/lich`);
+    return {
+      ok: true,
+      contentItemId: result.contentItemId,
+      status: result.status,
+      updatedVariants: result.updatedVariants,
+      cancelledScheduleCount: result.cancelledScheduleCount,
+      dismissedCount: result.dismissedCount,
+    };
+  } catch (err) {
+    if (err instanceof SubmitValidationError) {
+      return { ok: false, error: err.message };
+    }
+    console.error("[db] cập nhật và gửi duyệt lại lỗi", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Chưa lưu được bài viết đã sửa. Vui lòng thử lại sau." };
   }
 }
 

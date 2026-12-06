@@ -3,7 +3,13 @@ import type { Membership } from "@/lib/types/db";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { getItemScheduleSummary } from "@/lib/scheduler/schedule";
 import { createAdminClient } from "@/lib/supabase/server";
-import { canEdit } from "./status";
+import {
+  canCancelItem,
+  canEdit,
+  canEditItem,
+  canPermanentlyDeleteItem,
+  canRestoreItem,
+} from "./status";
 
 // N3 seeds one item. Giữ làm fallback tương thích ngược cho C13/C15 khi chưa có bài gửi duyệt mới.
 export const DEMO_ITEM_ID = "05988da8-b6a5-4680-b937-a4fb00d932fa";
@@ -17,6 +23,7 @@ const REVIEWABLE_STATUSES = [
   "publishing",
   "published",
   "error",
+  "cancelled",
 ] as const;
 
 interface ContentItemRow {
@@ -24,6 +31,8 @@ interface ContentItemRow {
   title: string;
   status: string;
   created_by: string | null;
+  canceled_at?: string | null;
+  cancel_reason?: string | null;
 }
 
 interface CheckRow {
@@ -97,7 +106,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       .order("id"),
     db
       .from("approval_events")
-      .select("id,actor_id,variant_id,created_at,action")
+      .select("id,actor_id,variant_id,created_at,action,comment")
       .eq("workspace_id", workspace_id)
       .eq("content_item_id", item.id)
       .order("created_at", { ascending: false }),
@@ -210,12 +219,21 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     };
   });
 
+  const isOwner = Boolean(item.created_by && item.created_by === user_id);
+
   return {
     id: String(item.id),
     title: String(item.title || "Bài viết chưa đặt tiêu đề"),
     status: String(item.status),
+    createdBy: item.created_by ? String(item.created_by) : null,
     author: item.created_by ? (names.get(item.created_by) ?? "Thành viên") : "Thành viên",
+    canceledAt: item.canceled_at ? String(item.canceled_at) : null,
+    cancelReason: item.cancel_reason ? String(item.cancel_reason) : null,
     canEdit: canEdit(membership.role),
+    canEditItem: canEditItem(membership.role, String(item.status), isOwner),
+    canCancelItem: canCancelItem(membership.role, String(item.status), isOwner),
+    canRestoreItem: canRestoreItem(membership.role, String(item.status)),
+    canDeleteItem: canPermanentlyDeleteItem(membership.role, String(item.status)),
     items: items.map((row) => ({
       id: String(row.id),
       title: String(row.title || "Bài viết chưa đặt tiêu đề"),
@@ -272,6 +290,9 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       id: String(row.id),
       actor: names.get(String(row.actor_id)) ?? "Thành viên",
       action: String(row.action),
+      comment: (row as { comment?: string | null }).comment
+        ? String((row as { comment?: string | null }).comment)
+        : null,
       channel: versions.data.find((v) => v.id === row.variant_id)?.channel as string | undefined,
       time: new Date(row.created_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }),
     })),

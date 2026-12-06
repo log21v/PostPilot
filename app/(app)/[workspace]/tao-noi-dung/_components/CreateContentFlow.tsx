@@ -19,6 +19,8 @@ import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { pastedSourcePublishedDate } from "./textSourceLogic";
 import type { Fact, FactFlag, ImageRelevance, InputMode } from "@/lib/pipeline/extractFacts";
 import type { DemoCreateFlow } from "../../_demo/data";
+import type { EditableDraftPayload } from "@/lib/approval/editDraft";
+import { editRequiresReapprovalWarning } from "@/lib/approval/status";
 import {
   aiEditDraftAction,
   assessSegmentsAction,
@@ -28,6 +30,7 @@ import {
   reviewDraftsAction,
   submitForApprovalAction,
   syncImageChecksAction,
+  updateAndResubmitAction,
   type AiEditDraftActionResult,
   type KnowledgeReference,
 } from "../actions";
@@ -215,6 +218,123 @@ function buildSegmentSummary(
 
 interface CreateContentFlowProps {
   data: DemoCreateFlow;
+  initialEditDraft?: EditableDraftPayload | null;
+  editLoadError?: string | null;
+}
+
+function buildInitialEditAttachedImages(
+  draft: EditableDraftPayload | null | undefined,
+): AttachedImageState[] {
+  if (!draft) return [];
+  return draft.attachedMedia.map((m) => ({
+    id: m.id,
+    status: "ready",
+    mediaType: m.mediaKind,
+    mimeType: m.mimeType,
+    durationSeconds: m.durationSeconds,
+    thumbnailAssetId: m.thumbnailAssetId,
+    thumbnailUrl: m.posterUrl,
+    originalAssetId: m.originalAssetId,
+    editedAssetId: m.igAssetId,
+    fbAssetId: m.fbAssetId,
+    fileName: m.fileName,
+    previewUrl: m.previewUrl,
+    fbPreviewUrl: m.fbPreviewUrl,
+    width: m.width,
+    height: m.height,
+    padded: false,
+    flags: [],
+    description: null,
+    warning: null,
+    hasIdentifiablePeople: m.hasIdentifiablePeople,
+  }));
+}
+
+function buildInitialEditDrafts(
+  draft: EditableDraftPayload | null | undefined,
+): VariantDraft[] | null {
+  if (!draft || draft.variants.length === 0) return null;
+  return draft.variants.map((v) => ({
+    channel: v.channel,
+    segment_id: v.segment_id,
+    subject: v.subject,
+    text: v.text,
+    hashtags: v.hashtags,
+    cta: v.cta,
+    fact_ids_used: v.fact_ids_used,
+    evidence: v.evidence.map((e) => ({
+      claim: e.claim,
+      fact_id: e.fact_id,
+      chunk_id: e.chunk_id,
+    })),
+  }));
+}
+
+function buildInitialEditReviewsAndFlags(
+  draft: EditableDraftPayload | null | undefined,
+): { reviews: DraftReview[] | null; flagStates: Record<string, DraftFlagState> } {
+  if (!draft || draft.variants.length === 0) {
+    return { reviews: null, flagStates: {} };
+  }
+  const refByVariantId = new Map<string, string>();
+  const drafts = buildInitialEditDrafts(draft) ?? [];
+  draft.variants.forEach((v, idx) => {
+    const d = drafts[idx];
+    if (d) refByVariantId.set(v.variantId, draftRefOf(d));
+  });
+
+  const checksByVariantId = new Map<string, EditableDraftPayload["checks"]>();
+  for (const c of draft.checks) {
+    const list = checksByVariantId.get(c.variantId) ?? [];
+    list.push(c);
+    checksByVariantId.set(c.variantId, list);
+  }
+
+  let flagStates: Record<string, DraftFlagState> = {};
+  const reviews: DraftReview[] = draft.variants.map((v, idx) => {
+    const ref = draftRefOf(drafts[idx]);
+    const rawChecks = checksByVariantId.get(v.variantId) ?? [];
+    const flags: CheckFlag[] = rawChecks.map((c) => ({
+      rule_id: c.rule_id,
+      category: (
+        c.category === "platform_spec" ||
+        c.category === "grounding" ||
+        c.category === "structure" ||
+        c.category === "voice" ||
+        c.category === "image"
+          ? c.category
+          : "content"
+      ) as CheckFlag["category"],
+      severity: c.severity,
+      evidence: c.evidence,
+      explanation: c.explanation,
+      suggestion: c.suggestion,
+      overridable: c.overridable,
+    }));
+
+    rawChecks.forEach((c, flagIdx) => {
+      if (c.overridden) {
+        const flag = flags[flagIdx];
+        flagStates = {
+          ...flagStates,
+          [ref]: markFlagDismissed(flagStates[ref], ref, flag, {
+            selfResponsibilityAcknowledged: true,
+          }),
+        };
+      }
+    });
+
+    const blocking = flags.some((f, i) => f.severity === "block" && !rawChecks[i]?.overridden);
+    const needs_review = flags.some((f, i) => f.severity === "review" && !rawChecks[i]?.overridden);
+    return {
+      ref,
+      flags,
+      blocking,
+      needs_review,
+    };
+  });
+
+  return { reviews, flagStates };
 }
 
 /** Mã ảnh Instagram khi bài có đúng 1 ảnh (server đọc cờ ảnh theo mã này); nhiều ảnh hoặc không ảnh thì null. */
@@ -223,15 +343,46 @@ function singleImageAssetId(images: readonly AttachedImageState[]): string | nul
   return ids.length === 1 ? ids[0] : null;
 }
 
-export function CreateContentFlow({ data }: CreateContentFlowProps) {
+export function CreateContentFlow({
+  data,
+  initialEditDraft = null,
+  editLoadError = null,
+}: CreateContentFlowProps) {
   const params = useParams<{ workspace: string }>();
   const workspace = typeof params?.workspace === "string" ? params.workspace : "";
+  const isEditMode = Boolean(initialEditDraft);
+  const editItemId = initialEditDraft?.contentItemId ?? null;
+  const [editTitle, setEditTitle] = useState<string>(initialEditDraft?.title ?? "");
 
-  const [aiSuggestedMode, setAiSuggestedMode] = useState<SuggestedMode>("update");
-  const [activeMode, setActiveMode] = useState<SuggestedMode>("update");
-  const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
-  const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
-  const channelsRef = useRef<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
+  const initialEditState = useMemo(() => {
+    const initialDrafts = buildInitialEditDrafts(initialEditDraft);
+    const { reviews: initialReviews, flagStates: initialFlagStates } =
+      buildInitialEditReviewsAndFlags(initialEditDraft);
+    const initialImages = buildInitialEditAttachedImages(initialEditDraft);
+    return { initialDrafts, initialReviews, initialFlagStates, initialImages };
+  }, [initialEditDraft]);
+
+  const initialChannels: ChannelSelection = initialEditDraft
+    ? {
+        facebook: initialEditDraft.channels.facebook,
+        instagram: initialEditDraft.channels.instagram,
+        tiktok: initialEditDraft.channels.tiktok,
+        email: initialEditDraft.channels.email,
+      }
+    : DEFAULT_CHANNEL_SELECTION;
+
+  const initialSuggestedMode: SuggestedMode =
+    initialEditDraft?.mode === "campaign" ? "campaign" : "update";
+
+  const [aiSuggestedMode, setAiSuggestedMode] = useState<SuggestedMode>(initialSuggestedMode);
+  const [activeMode, setActiveMode] = useState<SuggestedMode>(initialSuggestedMode);
+  const [sourceText, setSourceText] = useState<string>(
+    initialEditDraft
+      ? initialEditDraft.sourceText || initialEditDraft.title
+      : data.defaultSourceValue,
+  );
+  const [channels, setChannels] = useState<ChannelSelection>(initialChannels);
+  const channelsRef = useRef<ChannelSelection>(initialChannels);
   const [tiktokStatus, setTiktokStatus] = useState<{
     loaded: boolean;
     connected: boolean;
@@ -271,8 +422,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   });
   const rememberedInstagramRef = useRef<boolean | null>(null);
   const syncImageChecksTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [attachedImages, setAttachedImages] = useState<AttachedImageState[]>([]);
-  const attachedImagesRef = useRef<AttachedImageState[]>([]);
+  const [attachedImages, setAttachedImages] = useState<AttachedImageState[]>(
+    () => initialEditState.initialImages,
+  );
+  const attachedImagesRef = useRef<AttachedImageState[]>(initialEditState.initialImages);
   const [openImagePickerSignal, setOpenImagePickerSignal] = useState<number>(0);
   const [imageRelevance, setImageRelevance] = useState<ImageRelevance>("not_applicable");
   const [imageRelevanceReason, setImageRelevanceReason] = useState<string>("");
@@ -280,16 +433,38 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [imageUnrelatedAccepted, setImageUnrelatedAccepted] = useState<boolean>(false);
 
   // Trạng thái thanh tiến độ 9 giai đoạn và 2 điểm dừng (sau bước 2: chủ đề + ý chính; sau bước 4: nhóm khách).
-  const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [hasStarted, setHasStarted] = useState<boolean>(isEditMode);
   const [stages, setStages] = useState<PipelineStage[]>(createInitialStages);
-  const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">("idle");
+  const [quickCheckState, setQuickCheckState] = useState<"idle" | "paused" | "passed">(
+    isEditMode ? "passed" : "idle",
+  );
   const [pausePoint, setPausePoint] = useState<PipelinePausePoint>("none");
   const [quickCheckNote, setQuickCheckNote] = useState<string>("");
-  const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">("idle");
+  const [draftReviewState, setDraftReviewState] = useState<"idle" | "ready">(
+    isEditMode ? "ready" : "idle",
+  );
   const [showSummaryDrawer, setShowSummaryDrawer] = useState<boolean>(false);
 
   // Dữ liệu nguồn + fallback khi tải link lỗi + phân tích ô nhập như prompt cho AI agent.
-  const [source, setSource] = useState<SourceDraft | null>(null);
+  const [source, setSource] = useState<SourceDraft | null>(() =>
+    initialEditDraft?.sourceInfo
+      ? {
+          title: initialEditDraft.sourceInfo.title,
+          publisher: initialEditDraft.sourceInfo.publisher,
+          published_date: initialEditDraft.sourceInfo.published_date,
+          url: initialEditDraft.sourceInfo.url,
+          text: initialEditDraft.sourceInfo.text,
+        }
+      : initialEditDraft
+        ? {
+            title: initialEditDraft.title,
+            publisher: "",
+            published_date: "",
+            url: "",
+            text: initialEditDraft.sourceText || initialEditDraft.title,
+          }
+        : null,
+  );
   const [fetchError, setFetchError] = useState<string>("");
   const [pastedText, setPastedText] = useState<string>("");
   const [inputKind, setInputKind] = useState<ParsedInputKind | null>(null);
@@ -327,11 +502,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   // Bước 3 + 4: bản nháp, kiểm tra và metadata báo cáo.
   const [isWriting, setIsWriting] = useState<boolean>(false);
   const [isChecking, setIsChecking] = useState<boolean>(false);
-  const [drafts, setDrafts] = useState<VariantDraft[] | null>(null);
+  const [drafts, setDrafts] = useState<VariantDraft[] | null>(() => initialEditState.initialDrafts);
   const [draftFlags, setDraftFlags] = useState<VariantFlag[]>([]);
   const [matrix, setMatrix] = useState<VariantMatrix | null>(null);
   const [writeError, setWriteError] = useState<StepError | null>(null);
-  const [reviews, setReviews] = useState<DraftReview[] | null>(null);
+  const [reviews, setReviews] = useState<DraftReview[] | null>(() => initialEditState.initialReviews);
   const [reviewError, setReviewError] = useState<StepError | null>(null);
   const [draftSaveWarning, setDraftSaveWarning] = useState<string | null>(null);
   const [knowledgeUsed, setKnowledgeUsed] = useState<KnowledgeReference[]>([]);
@@ -342,7 +517,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
   const [draftEdits, setDraftEdits] = useState<Record<string, string>>({});
-  const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>({});
+  const [flagStatesByRef, setFlagStatesByRef] = useState<Record<string, DraftFlagState>>(
+    () => initialEditState.initialFlagStates,
+  );
   const [recheckState, setRecheckState] = useState<DraftRecheckState>(createEmptyRecheckState);
   const recheckStateRef = useRef<DraftRecheckState>(recheckState);
   const reviewsRef = useRef<DraftReview[] | null>(reviews);
@@ -351,11 +528,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [submittedForApproval, setSubmittedForApproval] = useState<boolean>(false);
   const [submittedDrafts, setSubmittedDrafts] = useState<VariantDraft[] | null>(null);
   const [submittedDismissedCount, setSubmittedDismissedCount] = useState<number>(0);
-  const [savedContentItemId, setSavedContentItemId] = useState<string | null>(null);
-  const [hasSavedVariants, setHasSavedVariants] = useState<boolean>(false);
+  const [savedContentItemId, setSavedContentItemId] = useState<string | null>(editItemId);
+  const [hasSavedVariants, setHasSavedVariants] = useState<boolean>(isEditMode);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedItemId, setSubmittedItemId] = useState<string | null>(null);
+  const [cancelledScheduleOnSave, setCancelledScheduleOnSave] = useState<number>(0);
 
   const [isPipelineBusy, setIsPipelineBusy] = useState<boolean>(false);
   const [previewDevice, setPreviewDevice] = useState<PreviewDevice>("desktop");
@@ -404,7 +582,22 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setTimings((prev) => [...prev.filter((t) => t.step !== step), ...(list ?? [])]);
   }
   /** T7: id Variant đã lưu ở lần viết gần nhất, để "Thử lại" bước 4 vẫn lưu cờ đúng bản. */
-  const savedVariantIds = useRef<string[] | null>(null);
+  const savedVariantIds = useRef<string[] | null>(
+    initialEditDraft ? initialEditDraft.variants.map((v) => v.variantId) : null,
+  );
+  /** Map ref -> variantId gốc khi sửa bài (để cập nhật đúng variant cũ, kênh mới thêm sẽ insert). */
+  const editVariantIdByRef = useRef<Map<string, string>>(
+    (() => {
+      const m = new Map<string, string>();
+      if (initialEditDraft && initialEditState.initialDrafts) {
+        initialEditDraft.variants.forEach((v, idx) => {
+          const d = initialEditState.initialDrafts?.[idx];
+          if (d) m.set(draftRefOf(d), v.variantId);
+        });
+      }
+      return m;
+    })(),
+  );
 
   // Màn hẹp (dưới lg): tự cuộn tới khung phải khi tới điểm dừng, cần xử lý lỗi link hoặc có bản nháp mới.
   useEffect(() => {
@@ -495,6 +688,34 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     channelsRef.current = next;
     setChannels(next);
     setChannelAutoNotice(null);
+
+    if (isEditMode && next[key]) {
+      setDrafts((prev) => {
+        if (!prev || prev.some((d) => d.channel === key)) return prev;
+        const template = prev[0];
+        const newDraft: VariantDraft = {
+          channel: key,
+          segment_id: null,
+          subject: key === "email" ? editTitle || template?.subject || "" : "",
+          text: template?.text || sourceText.trim() || editTitle || "Nội dung bài viết",
+          hashtags: template?.hashtags ?? [],
+          cta: template?.cta ?? "",
+          fact_ids_used: [],
+          evidence: [],
+        };
+        const newRef = draftRefOf(newDraft);
+        setReviews((prevReviews) => [
+          ...(prevReviews ?? []),
+          {
+            ref: newRef,
+            flags: [],
+            blocking: false,
+            needs_review: false,
+          },
+        ]);
+        return [...prev, newDraft];
+      });
+    }
   }
 
   const activeImageCount = countActiveAttachedImages(attachedImages);
@@ -1471,6 +1692,76 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       setSubmitError(MISSING_SOCIAL_IMAGE_ERROR);
       return;
     }
+    if (isEditMode && editItemId) {
+      const selectedChannelSet = new Set(getSelectedChannelKeys(channels));
+      const editDraftsToSubmit = draftsToSubmit.filter((d) =>
+        selectedChannelSet.has(d.channel as ChannelKey),
+      );
+      if (editDraftsToSubmit.length === 0) {
+        setSubmitError("Hãy chọn ít nhất một kênh đăng để gửi duyệt lại.");
+        return;
+      }
+
+      const variantIdByRef = new Map<string, string>();
+      const updateVariantsPayload = editDraftsToSubmit.map((d) => {
+        const ref = draftRefOf(d);
+        const existingId = editVariantIdByRef.current.get(ref);
+        if (existingId) variantIdByRef.set(ref, existingId);
+        return {
+          ...(existingId ? { variantId: existingId } : {}),
+          channel: d.channel,
+          body: d.text,
+          hashtags: d.hashtags,
+          subject: d.subject,
+          cta: d.cta,
+          assetIds: assetIdsForChannel(d.channel, attachedImages),
+        };
+      });
+
+      const dismissed = collectAllDismissedFlags(flagStatesByRef);
+      const dismissedPayload = dismissed
+        .map((rec) => {
+          const variantId = variantIdByRef.get(rec.ref);
+          if (!variantId) return null;
+          return {
+            variantId,
+            rule_id: rec.rule_id,
+            evidence: rec.evidence,
+            explanation: rec.explanation,
+            ...(rec.reason ? { reason: rec.reason } : {}),
+            ...(rec.circumventionAcknowledged ? { circumventionAcknowledged: true } : {}),
+            ...(rec.selfResponsibilityAcknowledged ? { selfResponsibilityAcknowledged: true } : {}),
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+      setIsSubmitting(true);
+      setSubmitError(null);
+      try {
+        const res = await updateAndResubmitAction({
+          workspace,
+          contentItemId: editItemId,
+          title: editTitle.trim() || undefined,
+          variants: updateVariantsPayload,
+          dismissedFlags: dismissedPayload,
+        });
+        if (!res.ok) {
+          setSubmitError(res.error);
+          return;
+        }
+        setCancelledScheduleOnSave(res.cancelledScheduleCount);
+        setSubmittedDrafts(editDraftsToSubmit);
+        setSubmittedDismissedCount(res.dismissedCount);
+        setSubmittedItemId(res.contentItemId);
+        setSubmittedForApproval(true);
+      } catch {
+        setSubmitError("Không kết nối được để lưu bài đã sửa. Vui lòng thử lại.");
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
     const variantIds = savedVariantIds.current;
     if (!savedContentItemId || !variantIds || variantIds.length !== effectiveDrafts.length) {
       setSubmitError("Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.");
@@ -1625,7 +1916,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     attachedImages,
   );
   const draftNotPersisted = Boolean(
-    drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
+    !isEditMode && drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
   );
   const canSubmit =
     !isChecking &&
@@ -1665,7 +1956,17 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const submitFooterContent = (
     <div className="flex flex-col gap-1.5">
       <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
-        {isSubmitting ? "Đang gửi duyệt…" : submittedForApproval ? "Đã gửi duyệt" : "Gửi duyệt"}
+        {isSubmitting
+          ? isEditMode
+            ? "Đang gửi duyệt lại…"
+            : "Đang gửi duyệt…"
+          : submittedForApproval
+            ? isEditMode
+              ? "Đã gửi duyệt lại"
+              : "Đã gửi duyệt"
+            : isEditMode
+              ? "Gửi duyệt lại"
+              : "Gửi duyệt"}
       </Button>
 
       {isEditingAnyDraft && !submittedForApproval && (
@@ -1725,9 +2026,13 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       {submittedForApproval && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-state-ok-bg px-3 py-1.5 text-caption font-semibold text-state-ok">
           <span>
-            {submittedEditedCount > 0
-              ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Chờ duyệt.`
-              : "Đã chuyển bản nháp sang mục Chờ duyệt."}
+            {isEditMode
+              ? cancelledScheduleOnSave > 0
+                ? "Đã cập nhật bài viết, hủy lịch hẹn cũ và đưa về Chờ duyệt."
+                : "Đã cập nhật bài viết và đưa về Chờ duyệt."
+              : submittedEditedCount > 0
+                ? `Đã chuyển bản nháp (gồm ${submittedEditedCount} bản đã sửa) sang mục Bản nháp.`
+                : "Đã chuyển bản nháp sang mục Bản nháp."}
             {submittedDismissedCount > 0
               ? ` Người viết đã bỏ qua ${submittedDismissedCount} cảnh báo.`
               : ""}
@@ -1741,7 +2046,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               }
               className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              Mở mục Chờ duyệt
+              Mở mục Bản nháp
             </Link>
           )}
         </div>
@@ -1857,10 +2162,58 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
           className="flex flex-col border-b border-border bg-background lg:h-full lg:overflow-hidden lg:border-b-0 lg:border-r"
         >
           <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4 lg:overflow-y-auto">
-            <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2">
-              <h1 className="text-page font-semibold text-foreground">Tạo bài mới</h1>
+            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+              <div className="flex items-center gap-2">
+                <h1 className="text-page font-semibold text-foreground">
+                  {isEditMode ? "Sửa bài viết" : "Tạo bài mới"}
+                </h1>
+                {isEditMode && workspace && (
+                  <Link
+                    href={`/${encodeURIComponent(workspace)}/duyet?item=${encodeURIComponent(editItemId ?? "")}`}
+                    className="text-caption font-medium text-brand-dark underline underline-offset-2 hover:opacity-80"
+                  >
+                    Quay lại Bản nháp
+                  </Link>
+                )}
+              </div>
               <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
             </header>
+
+            {isEditMode && initialEditDraft && (
+              <div className="flex flex-col gap-2">
+                {editRequiresReapprovalWarning(initialEditDraft.status) && (
+                  <Notice
+                    tone="waiting"
+                    title={
+                      initialEditDraft.status === "scheduled"
+                        ? "Bài đang hẹn giờ đăng"
+                        : "Bài đã được duyệt"
+                    }
+                    description={
+                      initialEditDraft.status === "scheduled"
+                        ? `Lịch hẹn${initialEditDraft.scheduledAtLabel ? ` (${initialEditDraft.scheduledAtLabel})` : ""} sẽ bị hủy khi bạn bấm Gửi duyệt lại, và bài sẽ quay về Chờ duyệt.`
+                        : "Khi bạn bấm Gửi duyệt lại, lượt duyệt trước đó sẽ bị xóa và bài quay về Chờ duyệt."
+                    }
+                  />
+                )}
+                <div className="rounded-card border border-border bg-surface px-3 py-2">
+                  <label
+                    htmlFor="edit-post-title"
+                    className="block text-caption font-semibold text-foreground"
+                  >
+                    Tiêu đề bài viết
+                  </label>
+                  <input
+                    id="edit-post-title"
+                    type="text"
+                    value={editTitle}
+                    onChange={(event) => setEditTitle(event.target.value)}
+                    placeholder="Nhập tiêu đề bài viết…"
+                    className="mt-1 min-h-touch w-full rounded-control border border-input bg-background px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  />
+                </div>
+              </div>
+            )}
 
             <details className="rounded-card border border-border bg-surface px-3 py-2">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-control text-caption font-semibold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
@@ -2182,6 +2535,24 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             <h1 className="text-page font-semibold text-foreground">Tạo bài mới</h1>
             <span className="text-caption text-muted-foreground">{data.workspaceName}</span>
           </header>
+
+          {editLoadError && (
+            <Notice
+              tone="action"
+              title="Không mở được bài viết để sửa"
+              description={editLoadError}
+              action={
+                workspace ? (
+                  <Link
+                    href={`/${encodeURIComponent(workspace)}/duyet`}
+                    className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft"
+                  >
+                    Quay lại Bản nháp
+                  </Link>
+                ) : undefined
+              }
+            />
+          )}
 
           <ChannelListBox
             selection={channels}
