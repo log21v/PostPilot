@@ -1197,3 +1197,12 @@ feat/mt-p3a-analyze-image
 **Sau khi rebase lên main có #84, #85 (07/12 khoảng 03:40):** xung đột chỉ ở danh sách vai trò; giữ thao tác mới "xóa bài đã đăng" của #84 và áp chỉ Admin (route `delete`, `bulk`, `lib/approval/bulk.ts`, `lib/approval/status.ts`, `lib/publish/deletePublished.ts`). Menu đổi tên "Quản lý nội dung" của #84 giữ nguyên. `npm run check` xanh (**1226 test**), `npm run build` xanh.
 
 **Bổ sung 07/12 khoảng 04:00 (Thùy yêu cầu):** tab Cài đặt "Facebook & Instagram" đổi tên thành **"Kết nối nền tảng"**, thêm **TikTok**, đọc trạng thái thật từ `channel_connections` (thay dữ liệu mẫu, bỏ nút "Lưu thay đổi" giả). TikTok có nút "Kết nối TikTok" / "Kết nối lại" dùng `/api/tiktok/connect` có sẵn (chỉ Admin); Facebook, Instagram chưa có nút tự kết nối (token Meta do quản trị hệ thống nạp) nên chỉ hiện trạng thái. Thử localhost (Hạnh, NST): hiện đủ 3 nền tảng, đều "Chưa kết nối" (đúng DB). Ghi chú về DB: lần này chỉ đổi DỮ LIỆU (vai trò Tuấn, Huy; thương hiệu test tạo qua giao diện), không đổi cấu trúc bảng nên không có file migration.
+
+## QC Hồ sơ DN + văn phong 14 ngành (Long 07/12) — 07/12/2026 khoảng 04:30 (giờ VN)
+
+- **Dữ liệu văn phong 14 ngành** (zip Long gửi) lưu ở `docs/van-phong-nganh/`, chuyển thành `lib/pipeline/industryPlaybookData.ts` (đã gọt link, tag, emoji, gạch đầu dòng, mẫu CTA kéo tương tác, tên nguồn thật). `industryPlaybook.ts` dựng khối văn phong ngành cho: AI lập Hồ sơ DN, viết bài, AI sửa bài; lời kêu gọi theo tầng phễu từ mục tiêu; luật giọng AI bắt câu mở bài sáo.
+- **Sửa lỗi bắt nhầm số:** số trong tên thương hiệu và khu vực của Hồ sơ DN (vd "Quận 3") không còn bị coi là bịa.
+- **2 tài khoản QC** (`qc-duyet@` Admin, `qc-viet@` Biên tập viên, CHƯA có mật khẩu) + 3 thương hiệu trống `thu-qc-1..3`, tạo bằng `scripts/tao-tai-khoan-qc.ts`. Không kết nối kênh (đăng bài vẫn trên 3 trang demo).
+- **QC 3 doanh nghiệp giả định** (`scripts/qc-ho-so-dn.ts`, kết quả `docs/qa-qc/QC_HO_SO_DN_07-12.md`): Mộc Trà Quán (F&B), Lá Sen Spa (làm đẹp), Sổ Kho Xanh (phần mềm). Bản có văn phong ngành đạt 38/38, 38/38, 30/30 tiêu chí, 0 cờ Phải sửa; câu móc theo tình huống người đọc thay vì tên sản phẩm. 12 lượt Gemini lần cuối ≈ 0,144 USD (tổng các lần chạy ≈ 0,7 USD).
+- **Chưa làm:** thử trên giao diện bằng 2 tài khoản QC (cần đặt mật khẩu trước).
+- `npm run check` xanh (1241 test), `npm run build` xanh.

@@ -93,7 +93,7 @@ export function buildIndustryWritingGuidance(input: {
       `VĂN PHONG NGÀNH (dữ liệu từ ${p.source}; chỉ để học cách viết, LUẬT KÊNH và HỒ SƠ THƯƠNG HIỆU luôn được ưu tiên; xưng hô theo hồ sơ thương hiệu, không theo gợi ý ngành):`,
       `- Giọng văn mạng xã hội của ngành: ${list(p.voice.filter((v) => !/^xưng hô/i.test(v)))}`,
       `- Người đọc thường muốn: ${p.motivation}`,
-      `- Người đọc thường ngại: ${p.barriers} → nếu DỮ KIỆN có thông tin trả lời nỗi ngại này thì nêu ra; không có thì không bịa.`,
+      `- Người đọc thường còn băn khoăn: ${p.barriers} → nếu DỮ KIỆN có thông tin giải tỏa điều này thì nêu ra một cách tự nhiên; không có thì không bịa.`,
       `- Từ ngữ ngành nên dùng khi đúng dữ kiện: ${list(p.keywords)}`,
       `- Tránh: ${list(p.banned)}`,
     );
@@ -114,6 +114,11 @@ export function buildIndustryWritingGuidance(input: {
     }
   }
   if (funnel) lines.push(`- Lời kêu gọi hành động theo mục tiêu của doanh nghiệp: ${FUNNEL_CTA[funnel]}`);
+  if (p) {
+    lines.push(
+      "- ÁP DỤNG BẮT BUỘC cho bài mạng xã hội: (1) dòng 1 viết theo kiểu câu móc của ngành: mở bằng một tình huống hoặc nhu cầu cụ thể của người đọc rồi nêu lợi ích, dùng chi tiết có trong DỮ KIỆN, vẫn tối đa 90 ký tự (không mở bằng tên sản phẩm trơn; không viết các chữ \"nỗi ngại\", \"rào cản\", \"động lực\" vào bài); (2) nếu DỮ KIỆN có chi tiết giải tỏa điều người đọc còn băn khoăn thì nêu ít nhất 1 chi tiết đó; (3) dùng từ ngữ ngành ở trên khi khớp dữ kiện; (4) KHÔNG gọi thẳng tình trạng cơ thể, da, bệnh, tài chính hay khuyết điểm của người đọc (không viết kiểu \"Da chị bị…\", \"Bạn đang nợ…\", \"Chị có bị…?\"): mô tả tình huống chung hoặc nói về dịch vụ.",
+    );
+  }
   if (lines.length === 0) return "";
   lines.push("- Chống văn sáo:", ...ANTI_SLOP_RULES.map((r) => `  · ${r}`));
   return lines.join("\n");

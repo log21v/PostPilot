@@ -41,7 +41,7 @@ describe("QC 07/12 — văn phong 14 ngành (bộ dữ liệu Long gửi)", () =
     const g = buildIndustryWritingGuidance({ industryId: "beauty_spa", goals: ["leads"] });
     expect(g).toContain("VĂN PHONG NGÀNH");
     expect(g).toContain("xưng hô theo hồ sơ thương hiệu");
-    expect(g).toContain("Người đọc thường ngại");
+    expect(g).toContain("Người đọc thường còn băn khoăn");
     expect(g).toContain("Tuân thủ ngành");
     expect(g).toContain("KHÔNG chép con số");
     expect(g).toContain("nhắn tin cho trang");
