@@ -184,6 +184,23 @@ export const POLICY_SOURCES = {
     section: "Quy tắc nhắc nền tảng khác và điều hướng ngoài nền tảng",
     note: TEAM_EXPERIENCE_SOURCE_NOTE,
   },
+  // Giấy 2.20 T1 (Long 06/12/2026): nguồn ghi theo giấy là GIC_01 §3 và Instagram §2.3.
+  footerLink: {
+    file: "CHINH_SACH_INSTAGRAM_2026.md",
+    section: "Mục 2, ý 3 (Nguyên tắc Đề xuất) và GIC_01 §3",
+    note: POLICY_SOURCE_NOTE,
+  },
+  // Giấy 2.20 T4: video có logo/watermark của nền tảng khác bị chặn đề xuất.
+  igWatermark: {
+    file: "CHINH_SACH_INSTAGRAM_2026.md",
+    section: "Mục 2, ý 2 (Chất lượng thấp & Watermark)",
+    note: POLICY_SOURCE_NOTE,
+  },
+  // Giấy 2.20 T3: không có mục chính sách riêng, là quy tắc kinh nghiệm của đội.
+  teamShouting: {
+    section: "Quy tắc kinh nghiệm: viết HOA cả câu, lặp dấu chấm than",
+    note: TEAM_EXPERIENCE_SOURCE_NOTE,
+  },
 } as const satisfies Record<string, PolicySource>;
 
 /** Nhóm từ tự tử / tự hại tách từ zero_tolerance (CHU_DE_TU_NGU_NHAY_CAM.md §7): chặn cứng, không cho bỏ qua. */

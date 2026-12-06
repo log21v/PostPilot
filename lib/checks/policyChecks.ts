@@ -12,18 +12,15 @@ import {
 } from "@/lib/policy";
 import { splitSentences } from "./sentence";
 import { findTerms, foldVietnamese } from "./text";
+import { checkEngagementBait } from "./engagementBait";
 import type { CheckFlag } from "./types";
+
+// Giấy 2.20 T2: luật câu kéo tương tác chuyển sang engagementBait.ts; giữ export ở đây cho nơi gọi cũ.
+export { checkEngagementBait };
 
 const PERSONAL_ATTRIBUTE_PATTERNS: readonly RegExp[] = [
   /\b(?:bạn|anh\/chị|quý\s+khách)\s+(?:có\s+)?(?:đang\s+)?(?:bị|mắc|gặp\s+tình\s+trạng|nợ(?:\s+nần)?|thất\s+nghiệp|béo(?:\s+phì)?|thừa\s+cân|hói(?:\s+đầu)?|rụng\s+tóc|mụn|nám|trầm\s+cảm|lo\s+âu|mất\s+gốc|cảm\s+thấy\s+mình\s+thất\s+bại|thất\s+bại|yếu\s+sinh\s+lý|hiếm\s+muộn|vô\s+sinh|thiếu\s+tự\s+tin|đau\s+nhức|mất\s+ngủ)(?=$|[^\p{L}\p{N}])/giu,
   /\b(?:dành\s+cho|gặp\s+gỡ)\s+(?:những\s+)?người\s+(?:thu\s+nhập\s+thấp|khuyết\s+tật|béo\s+phì|độc\s+thân\s+theo\s+đạo|da\s+đen|nợ\s+xấu)(?=$|[^\p{L}\p{N}])/giu,
-];
-
-const ENGAGEMENT_BAIT_PATTERNS: readonly RegExp[] = [
-  /\btag\s+(?:ngay\s+)?(?:\d+\s+)?(?:người\s+bạn|bạn\s+bè|bạn\s+thân|bạn\b)/giu,
-  /\b(?:comment|cmt|bình\s+luận)\s+[^.!?\n]{1,40}?\s+để\s+nhận\b/giu,
-  /\b(?:like|thích|thả\s+tim|chia\s+sẻ|share)\s+(?:ngay\s+)?(?:nếu|để\s+nhận)\b/giu,
-  /\b(?:bấm|nhấn)\s+(?:like|thích|theo\s+dõi|follow)\s+(?:ngay\s+)?để\s+nhận\b/giu,
 ];
 
 // Quy tắc kinh nghiệm của đội 06/12/2026 (không phải quy định Meta): B1, B2, B3.
@@ -218,33 +215,6 @@ export function checkCircumvention(text: string): CheckFlag[] {
       overridable: true,
       detected_by: "code",
       policy_source: formatPolicySource(POLICY_SOURCES.sensitiveCore),
-    });
-  }
-  return flags;
-}
-
-/** POL_ENGAGEMENT_BAIT: câu tương tác lộ liễu — chỉ áp dụng cho Facebook và Instagram (tách theo từng câu). */
-export function checkEngagementBait(channel: Channel, text: string): CheckFlag[] {
-  if (channel !== "facebook" && channel !== "instagram") return [];
-  const flags: CheckFlag[] = [];
-  for (const sentence of sentenceUnitsOf(text)) {
-    const hits = collectRegexMatches(sentence, ENGAGEMENT_BAIT_PATTERNS);
-    if (hits.length === 0) continue;
-    flags.push({
-      rule_id: "POL_ENGAGEMENT_BAIT",
-      category: "platform_spec",
-      severity: "review",
-      evidence: hits.map((h) => `"${h}"`).join(", "),
-      explanation:
-        "Lời kêu gọi câu tương tác lộ liễu (như tag bạn bè, bình luận để nhận quà, thích nếu đồng ý) dễ bị Facebook và Instagram giảm hiển thị.",
-      suggestion:
-        "Đổi sang lời mời tương tác tự nhiên như mời đặt câu hỏi, chia sẻ trải nghiệm hoặc nhắn tin nhận tư vấn.",
-      overridable: true,
-      detected_by: "code",
-      // D60: nguồn ghi là Instagram §2.3 cho cả 2 kênh (file Facebook không có mục này; Meta áp dụng chung).
-      policy_source: formatPolicySource(
-        POLICY_SOURCES.igEngagementBait,
-      ),
     });
   }
   return flags;
@@ -697,6 +667,7 @@ export function checkChannelPolicies(draft: {
   }
 
   if (draft.channel === "tiktok") {
+    flags.push(...checkEngagementBait(draft.channel, full));
     flags.push(...checkOffplatformRedirect(draft.channel, draft.text));
     flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
   }

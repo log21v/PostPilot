@@ -71,7 +71,15 @@ import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
 import { demoWorkspaceBrand, loadWorkspaceBrand, type WorkspaceBrand } from "@/lib/pipeline/workspaceBrand";
-import { appendPostFooter, channelHasPostFooter, stripPostFooter, withPostFooter } from "@/lib/pipeline/postFooter";
+import { addFlagsToReviews, checkCrossPlatformVideo, loadDraftMedia } from "@/lib/checks/crossPlatformVideo";
+import {
+  appendPostFooter,
+  channelHasPostFooter,
+  hasPostFooter,
+  normalizePostFooter,
+  stripPostFooter,
+  withPostFooter,
+} from "@/lib/pipeline/postFooter";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
@@ -745,6 +753,10 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           text: channelHasPostFooter(v.channel) ? stripPostFooter(v.text, brand.post_footer) : v.text,
           // Giữ nguyên toàn bộ chuỗi sẽ đăng (gồm cả chân bài) để các luật quy cách nền tảng cứng đếm đúng độ dài/@tag.
           publishText: v.text,
+          // Giấy 2.20 T1: chân bài còn nguyên ở cuối bài thì kiểm link trong chân bài.
+          ...(channelHasPostFooter(v.channel) && hasPostFooter(v.text, brand.post_footer)
+            ? { postFooter: normalizePostFooter(brand.post_footer) }
+            : {}),
           hashtags: v.hashtags,
         })),
         brand,
@@ -764,7 +776,16 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
       { thinkingLevel: STEP3_THINKING_LEVEL },
       { onUsage: (u) => logUsage("step4", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
-    const { reviews } = detailed;
+    // Giấy 2.20 T4: bản Instagram dùng chung video với bản TikTok → cảnh báo nguy cơ còn logo TikTok.
+    let reviews = detailed.reviews;
+    if (variantIds && variantIds.length === variants.length) {
+      const media = await loadDraftMedia(
+        createAdminClient(),
+        member.workspace_id,
+        variants.map((v, i) => ({ variantId: variantIds[i], ref: slotRef(v), channel: v.channel })),
+      );
+      reviews = addFlagsToReviews(reviews, checkCrossPlatformVideo(media.drafts, media.videoAssetIds));
+    }
     let saveWarning: string | undefined;
     if (variantIds && variantIds.length === variants.length) {
       const byRef = new Map(reviews.map((r) => [r.ref, r.flags]));

@@ -1146,3 +1146,28 @@ feat/mt-p3a-analyze-image
 **Kiểm:** `npm run check` xanh (1092 test, thêm 21 test `lib/metrics`), `npm run build` xanh.
 
 **Còn lại:** Long tạo lại token Meta có `read_insights` + `instagram_manage_insights` rồi kết nối lại kênh; sau đó chạy `scripts/thu-so-lieu.ts` để chốt tên metric lượt xem thật.
+
+## Giấy 2.20 — T1–T4 luật kiểm mới — 07/12/2026 khoảng 01:30 (giờ VN)
+
+**Nhánh:** `feat/t1-t4-luat-kiem` (từ `main` 96cd445) · **PR:** #83 · **Trạng thái:** xong T1–T4, T5 chờ PR prompt của Long · Code luật không gọi Gemini; lần thử localhost gọi 6 lượt (xem dưới).
+
+| Việc | Mã cờ | Mức | File mới | Ghi chú |
+|---|---|---|---|---|
+| T1 Chân bài có link | `FOOTER_LINK` | Nên xem lại (review), bỏ qua được | `lib/checks/linkCaption.ts` | Chân bài bị gỡ trước khi kiểm nội dung nên `IG_LINK_IN_CAPTION` không thấy link trong chân bài; luật mới kiểm riêng chân bài (FB/IG/TikTok), gợi ý đăng link ở bình luận đầu. Nguồn theo giấy: GIC_01 §3 + Instagram §2.3. Màn Hồ sơ DN hiện thêm 1 dòng cảnh báo dưới ô Chân bài khi có link (chỉ phần cảnh báo, theo giấy) |
+| T2 Câu kéo tương tác | `POL_ENGAGEMENT_BAIT` (giữ mã cũ) | Nên xem lại, bỏ qua được | `lib/checks/engagementBait.ts` | **Luật này đã có** trong `policyChecks.ts` (4 mẫu, chỉ FB/IG) — giấy ghi "chưa có luật nào" là chưa đúng. Đã chuyển sang file mới, giữ mã cũ (Gemini bước 4 vẫn xác nhận theo ngữ cảnh), thêm mẫu (gắn thẻ, share/chia sẻ để nhận, thả tim nếu, like và share…), **áp thêm TikTok**. `policyChecks.ts` chỉ còn re-export, không gắn cờ 2 lần. Lời mời tự nhiên ("chia sẻ trải nghiệm", "để lại câu hỏi") không bị bắt |
+| T3 Viết HOA cả câu, dãy "!!!" | `SOCIAL_SHOUTING_CAPS`, `SOCIAL_EXCLAIM_RUN` | Thông tin (info) | `lib/checks/shoutingStyle.ts` | Chỉ FB/IG/TikTok (email đã có `EMAIL_SUBJECT_CAPS`, `EMAIL_PUNCT_ABUSE`). Viết HOA: ≥ 3 từ, ≥ 10 chữ cái, bỏ hashtag/@/link (không bắt "GMV MAX"). Dãy: ≥ 3 dấu có ≥ 2 dấu "!". Kiểm lại ngay khi sửa tay (client) |
+| T4 Dùng chung video TikTok + Instagram | `IG_CROSSPOST_VIDEO` | Nên xem lại, bỏ qua được | `lib/checks/crossPlatformVideo.ts` | Instagram và TikTok dùng chung danh sách ảnh/video (`socialAssetIds`), nên bài có video đăng cả 2 kênh luôn trùng video. Cờ gắn vào bản Instagram. Không đọc khung hình (không gọi AI): so mã video của 2 bản đã lưu (đọc `variants.asset_ids` + `assets.kind`, lọc workspace). Nguồn Instagram §2 ý 2 (Watermark) |
+
+**Có chạm `lib/checks/index` không:** không (repo không có file `lib/checks/index.ts`). Nối vào: `draftChecks.ts` (T1, T3), `policyChecks.ts` (T2), `tao-noi-dung/actions.ts` (truyền chân bài cho T1; T4 sau khi kiểm), `draftEditLogic.ts` (kiểm lại T1, T3 khi sửa tay), `flagHighlightLogic.ts` (tiêu đề lời thường cho 4 mã mới), `lib/policy/data.ts` (3 nguồn mới). Không sửa `text.ts`, prompt, ảnh, phân quyền, tab Kết quả, chữ ký email.
+
+**Kiểm:** `npm run check` xanh (**1169 test**, thêm 4 file test: `linkCaption.test.ts`, `engagementBait.test.ts`, `shoutingStyle.test.ts`, `crossPlatformVideo.test.ts`); `npm run build` xanh.
+
+**Câu hỏi cho Long:** T2 giữ mã `POL_ENGAGEMENT_BAIT` cũ thay vì tạo mã mới — đúng ý Long không? T4 chỉ cảnh báo theo "cùng mã video", chưa biết video có logo thật hay không (đọc khung hình cần AI, giấy không giao).
+
+**Thử localhost (tài khoản Vy, Nắng Sân Trường Studio, 07/12 khoảng 02:10):**
+- T1: gõ thử "Website: nangsantruong.vn" vào ô Chân bài (không lưu) → dòng cảnh báo hiện ngay dưới ô; chân bài thật (địa chỉ + hotline) không bị cảnh báo.
+- Viết 1 bài thật (ưu đãi kỷ yếu, FB + IG): bài FB "Đạt", không có cờ mới nào bắt nhầm.
+- T3: sửa tay chèn "ƯU ĐÃI CỰC SỐC CHỈ TRONG THÁNG NÀY!!!" → FB chuyển "Cần xem 2 chỗ", có 2 cờ "Câu viết HOA toàn bộ", "Nhiều dấu chấm than liên tiếp" (gộp cùng thẻ với cờ Gemini "Thông tin không có trong nguồn" cho câu đó).
+- T2: thay câu trên bằng "Tag 3 người bạn cùng lớp vào bài để nhận quà nhé." → cờ "Lời kêu gọi câu tương tác"; Gemini bước 4 cũng xác nhận; 2 cờ T3 tự đóng.
+- T4 chưa thử trên màn hình (NST chưa kết nối TikTok và cần tải video); đã có test.
+- Gemini: 6 lượt (bước 1, 2, 3 Flash; bước 4 Hydrogen × 3 do kiểm lại sau mỗi lần sửa), khoảng **0,058 USD**. Bản nháp thử còn trong DB ở trạng thái nháp, chưa gửi duyệt.
