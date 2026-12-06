@@ -56,6 +56,9 @@ export async function refreshMetricsAction(workspace: string): Promise<RefreshMe
     if (summary.failed > 0 && summary.tokenProblem.length === 0) {
       warnings.push(`${summary.failed} bài chưa lấy được số liệu (bài có thể đã bị xóa trên nền tảng). Thử lại sau.`);
     }
+    if (summary.otherError && (summary.tokenProblem.length === 0 || summary.otherError.startsWith("TikTok:"))) {
+      warnings.push(summary.otherError);
+    }
     revalidatePath(`/${workspace}/so-lieu`);
     const parts: string[] = [];
     if (summary.updated > 0) parts.push(`${summary.updated} bài`);

@@ -66,12 +66,34 @@ function fakeDb(t: Tables) {
 function graphFetch() {
   return vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
     const u = String(url);
-    const auth = (init?.headers as Record<string, string>).authorization;
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    const auth = headers.authorization ?? headers.Authorization;
     if (auth === "Bearer expired") return new Response(JSON.stringify({ error: { code: 190 } }), { status: 400 });
+    if (u.includes("open.tiktokapis.com/v2/video/list")) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            videos: [
+              {
+                id: "7300099",
+                view_count: 500,
+                like_count: 20,
+                comment_count: 3,
+                share_count: 1,
+                create_time: Math.floor(Date.parse("2026-12-05T10:00:00Z") / 1000),
+              },
+            ],
+            has_more: false,
+          },
+          error: { code: "ok" },
+        }),
+        { status: 200 },
+      );
+    }
     if (u.includes("open.tiktokapis.com/v2/video/query")) {
       return new Response(
         JSON.stringify({
-          data: { videos: [{ id: "tt_99", view_count: 500, like_count: 20, comment_count: 3, share_count: 1 }] },
+          data: { videos: [{ id: "7300099", view_count: 500, like_count: 20, comment_count: 3, share_count: 1 }] },
           error: { code: "ok" },
         }),
         { status: 200 },
@@ -97,7 +119,7 @@ describe("refreshWorkspaceMetrics", () => {
       records: [
         { id: "r1", variant_id: "v1", channel: "facebook", platform_post_id: "11_22" },
         { id: "r2", variant_id: "v2", channel: "instagram", platform_post_id: "1795" },
-        { id: "r3", variant_id: "v3", channel: "tiktok", platform_post_id: "tt_99" },
+        { id: "r3", variant_id: "v3", channel: "tiktok", platform_post_id: "7300099" },
       ],
       connections: [
         { channel: "facebook", token_encrypted: "fb_tok", token_expires_at: null },
@@ -165,6 +187,50 @@ describe("refreshWorkspaceMetrics", () => {
   it("không có bài và không có kênh kết nối → nothing", async () => {
     const { db } = fakeDb({ lastSnapshot: null, records: [], connections: [] });
     expect((await refreshWorkspaceMetrics(db, "ws-1", { fetch: graphFetch(), now: () => NOW })).status).toBe("nothing");
+  });
+
+  it("lỗi TikTok (scope_not_authorized) không làm fail đồng bộ Facebook/Instagram và lưu ghi chú tiếng Việt", async () => {
+    const { db, inserted, upserted } = fakeDb({
+      lastSnapshot: null,
+      records: [
+        { id: "r1", variant_id: "v1", channel: "facebook", platform_post_id: "11_22" },
+        { id: "r2", variant_id: "v2", channel: "instagram", platform_post_id: "1795" },
+        { id: "r3", variant_id: "v3", channel: "tiktok", platform_post_id: "v_pub_file~v2-1.7300" },
+      ],
+      connections: [
+        { channel: "facebook", token_encrypted: "fb_tok", token_expires_at: null },
+        { channel: "instagram", token_encrypted: "ig_tok", token_expires_at: null },
+        { channel: "tiktok", token_encrypted: "tt_tok", token_expires_at: null, granted_scope: "user.info.basic,video.list" },
+      ],
+    });
+    const fetchWithTikTokError = vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.includes("open.tiktokapis.com")) {
+        return new Response(
+          JSON.stringify({ error: { code: "scope_not_authorized", log_id: "log_abc" } }),
+          { status: 403 },
+        );
+      }
+      if (u.includes("/insights") || u.includes("/video_insights")) {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (u.includes("/v27.0/1795?")) return new Response(JSON.stringify({ like_count: 5, comments_count: 1 }), { status: 200 });
+      return new Response(
+        JSON.stringify({ reactions: { summary: { total_count: 2 } }, comments: { summary: { total_count: 0 } } }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const summary = await refreshWorkspaceMetrics(db, "ws-1", { fetch: fetchWithTikTokError, now: () => NOW });
+    expect(summary.status).toBe("done");
+    expect(summary.updated).toBe(2);
+    expect(summary.failed).toBe(0);
+    expect(summary.otherError).toContain("TikTok: chưa đọc được số liệu");
+    expect(summary.otherError).toContain("mã scope_not_authorized");
+    expect(summary.otherError).toContain("log_id log_abc");
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toHaveLength(2);
+    expect(upserted["workspace_metrics_sync"][0].last_error).toContain("TikTok: chưa đọc được số liệu");
   });
 });
 

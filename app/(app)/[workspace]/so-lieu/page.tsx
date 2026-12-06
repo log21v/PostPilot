@@ -8,6 +8,7 @@ import { ForbiddenError } from "@/lib/auth/membership";
 import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { loadStoredResults } from "@/lib/metrics/loadResults";
+import { formatSyncNoteForDisplay } from "@/lib/metrics/tiktokMetrics";
 import {
   CHANNEL_LABELS,
   FEW_POSTS_THRESHOLD,
@@ -189,6 +190,14 @@ async function ResultsBody({ params, searchParams }: PageProps<"/[workspace]/so-
   const deniedChannels = stored.syncInfo.permissionDeniedChannels.filter(
     (c) => channel === "all" || c === channel,
   );
+  const rawSyncNote = formatSyncNoteForDisplay(stored.syncInfo.lastError);
+  const isTikTokOnlyNote = Boolean(rawSyncNote && /^tiktok:/i.test(rawSyncNote));
+  const displaySyncNote =
+    rawSyncNote &&
+    (!isTikTokOnlyNote || channel === "all" || channel === "tiktok") &&
+    (deniedChannels.length === 0 || isTikTokOnlyNote)
+      ? rawSyncNote
+      : null;
   const rangeLabel = `${shortDay(view.rangeStartKey)} – ${shortDay(view.rangeEndKey)}`;
 
   return (
@@ -266,9 +275,9 @@ async function ResultsBody({ params, searchParams }: PageProps<"/[workspace]/so-
             />
           )}
 
-          {stored.syncInfo.lastError && deniedChannels.length === 0 && (
+          {displaySyncNote && (
             <p className="text-caption text-state-waiting">
-              Ghi chú lần đồng bộ gần nhất: {stored.syncInfo.lastError}
+              Ghi chú lần đồng bộ gần nhất: {displaySyncNote}
             </p>
           )}
 
