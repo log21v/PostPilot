@@ -978,7 +978,7 @@ feat/mt-p3a-analyze-image
   5. Sau đó Thùy sửa `reviewDraftsAction`: nhận mã ảnh đã chọn, đọc `image_flags` theo mã ảnh và `workspace_id` của Membership, **bỏ qua** cờ ảnh trình duyệt gửi lên. `reviewFlagsForAttachedImage` lúc đó chỉ còn dùng để hiện trước trên màn hình.
 
 ## Hồ sơ doanh nghiệp + humanizer tiếng Việt + bỏ emoji, bỏ từ cấm cứng — 06/12/2026 (giờ VN)
-- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: (ghi sau khi mở) · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0011** trên Supabase.
+- Người giao: Long đồng ý sau buổi họp nhóm 06/12 (góp ý mentor). Thùy làm cả phần màn Cài đặt và migration (trước là việc của Ngân, nay chuyển cho Thùy). Nhánh: `feat/ho-so-doanh-nghiep` · PR: #74 · Trạng thái: **Xong phần code**, chờ Long gộp và **chạy migration 0011** trên Supabase.
 - **Thay đổi chính:**
   1. **Cài đặt:** 2 tab "Giọng văn" và "Nhóm khách" (dữ liệu mẫu) thay bằng tab **"Hồ sơ doanh nghiệp"**:
      - **Phần A, doanh nghiệp nhập 1 lần:** tên thương hiệu; logo; ngành nghề (danh sách 15 ngành, có "Khác"); sản phẩm/dịch vụ chính; khu vực hoạt động; mục tiêu kinh doanh; giọng văn (chọn tính chất + cách xưng hô + mô tả); bài viết mẫu (link); hình ảnh tham chiếu (key visual).
