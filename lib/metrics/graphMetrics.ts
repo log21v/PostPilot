@@ -1,13 +1,16 @@
-// Người giữ: Thùy (C16, tab Kết quả, 06/12/2026). Đọc số liệu 1 bài đã đăng từ Graph API (Facebook, Instagram).
+// Người giữ: Thùy (C16, tab Kết quả). Đọc số liệu 1 bài đã đăng từ Graph API (Facebook, Instagram).
 // Chỉ GET, token đi trong header Authorization (không đặt trên URL). Lỗi trả về dạng mã lý do, không chứa token
 // hay phản hồi thô. Số nào Meta không trả (thiếu quyền, loại bài không có số đó) là null, KHÔNG coi là 0.
 //
-// Đã dò thật 06/12 trên v27.0 (scripts/thu-so-lieu.ts):
-// - FB bài ảnh/chữ (id dạng {page}_{post}): fields reactions/comments/shares chạy; /insights cần read_insights.
-// - FB video/Reel (id số đơn): là node Video, dùng likes/comments; /video_insights cần read_insights.
-// - IG: like_count, comments_count, permalink chạy; /insights cần quyền insights của Instagram (lỗi #10 khi thiếu).
+// Metric hiện hành 2025–2026:
+// - FB bài ảnh/chữ ({page}_{post}): reactions/comments/shares qua fields; insights: post_media_view (views),
+//   post_total_media_view_unique (reach). Nếu gọi gộp bị lỗi #100 sẽ tự tách gọi từng metric riêng.
+// - FB video/Reel (id số đơn): likes/comments qua fields; /{video-id}/video_insights?metric=total_video_views,
+//   total_video_impressions_unique (tách từng metric nếu #100; fallback post_media_view trên post id).
+// - IG media: like_count, comments_count, permalink qua fields; /{id}/insights với views, reach, saved, shares,
+//   total_interactions (tách từng metric nếu #100).
 
-const GRAPH_ORIGIN = "https://graph.facebook.com";
+export const GRAPH_ORIGIN = "https://graph.facebook.com";
 const VERSION_PATTERN = /^v\d+\.\d+$/;
 const FB_FEED_POST_ID = /^\d{1,32}_\d{1,32}$/;
 const PLAIN_ID = /^\d{1,32}$/;
@@ -24,11 +27,13 @@ export interface PostMetrics {
   shares: MetricValue;
   saves: MetricValue;
   permalink: string | null;
-  /** Meta trả số tương tác nhưng không cho đọc lượt xem/tiếp cận vì token thiếu quyền insights. */
+  /** Chỉ true khi Meta trả lỗi quyền thật sự (10, 200, 403) — không bật cho #100 metric không hỗ trợ. */
   insightsDenied: boolean;
 }
 
 export type MetricsFailureReason = "token" | "not_found" | "rate_limit" | "network" | "invalid";
+
+export type GraphErrorCategory = "permission" | "token" | "unsupported_metric" | "rate_limit" | "network" | "other";
 
 export type PostMetricsResult = { ok: true; metrics: PostMetrics } | { ok: false; reason: MetricsFailureReason };
 
@@ -37,12 +42,16 @@ export interface GraphMetricsRequest {
   platformPostId: string;
   accessToken: string;
   version: string;
+  /** Tùy chọn cho FB video/Reel: page_id để fallback /{pageId}_{videoId}/insights?metric=post_media_view. */
+  pageId?: string | null;
   fetch?: typeof fetch;
 }
 
-type GraphResponse = { ok: true; body: Record<string, unknown> } | { ok: false; status: number; code: number | null };
+export type GraphResponse =
+  | { ok: true; body: Record<string, unknown> }
+  | { ok: false; status: number; code: number | null; subcode?: number | null };
 
-async function graphGet(
+export async function graphGet(
   version: string,
   path: string,
   accessToken: string,
@@ -65,8 +74,10 @@ async function graphGet(
     body = null;
   }
   if (!res.ok) {
-    const code = (body as { error?: { code?: unknown } } | null)?.error?.code;
-    return { ok: false, status: res.status, code: typeof code === "number" ? code : null };
+    const errObj = (body as { error?: { code?: unknown; error_subcode?: unknown } } | null)?.error;
+    const code = typeof errObj?.code === "number" ? errObj.code : null;
+    const subcode = typeof errObj?.error_subcode === "number" ? errObj.error_subcode : null;
+    return { ok: false, status: res.status, code, subcode };
   }
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return { ok: false, status: 0, code: null };
@@ -74,7 +85,17 @@ async function graphGet(
   return { ok: true, body: body as Record<string, unknown> };
 }
 
-/** Lỗi Graph → lý do. 190: token hết hạn/không hợp lệ. 4, 17, 32, 613: giới hạn số lần gọi. 100 + 404: bài không còn. */
+/** Phân loại lỗi Graph API cho insights & tài khoản. */
+export function classifyGraphError(status: number, code: number | null): GraphErrorCategory {
+  if (status === 0) return "network";
+  if (code === 190 || status === 401) return "token";
+  if (code === 10 || code === 200 || status === 403) return "permission";
+  if (code === 100) return "unsupported_metric";
+  if (code === 4 || code === 17 || code === 32 || code === 613 || status === 429) return "rate_limit";
+  return "other";
+}
+
+/** Lỗi Graph → lý do ở cấp node bài viết. 190: token hết hạn. 4/17/32/613: giới hạn. 100/404: bài không còn. */
 export function failureReason(status: number, code: number | null): MetricsFailureReason {
   if (status === 0) return "network";
   if (code === 190 || status === 401) return "token";
@@ -85,10 +106,10 @@ export function failureReason(status: number, code: number | null): MetricsFailu
 
 /** Lỗi thiếu quyền đọc insights: #10 (Instagram), #200 hoặc 403 (Facebook read_insights). */
 export function isInsightsPermissionError(status: number, code: number | null): boolean {
-  return code === 10 || code === 200 || status === 403;
+  return classifyGraphError(status, code) === "permission";
 }
 
-function num(value: unknown): MetricValue {
+export function parseMetricNumber(value: unknown): MetricValue {
   if (typeof value === "number" && Number.isFinite(value) && value >= 0) return Math.round(value);
   if (typeof value === "string" && /^\d+$/.test(value)) return Number(value);
   return null;
@@ -96,7 +117,7 @@ function num(value: unknown): MetricValue {
 
 function summaryCount(body: Record<string, unknown>, key: string): MetricValue {
   const edge = body[key] as { summary?: { total_count?: unknown } } | undefined;
-  return num(edge?.summary?.total_count);
+  return parseMetricNumber(edge?.summary?.total_count);
 }
 
 /** permalink Facebook Reel trả dạng tương đối "/reel/123/". Chỉ nhận link https của facebook.com / instagram.com. */
@@ -124,10 +145,10 @@ export function readInsightValues(body: Record<string, unknown>): Map<string, nu
     if (typeof item !== "object" || item === null) continue;
     const row = item as { name?: unknown; values?: unknown; total_value?: { value?: unknown } };
     if (typeof row.name !== "string") continue;
-    let value: MetricValue = num(row.total_value?.value);
+    let value: MetricValue = parseMetricNumber(row.total_value?.value);
     if (value === null && Array.isArray(row.values) && row.values.length > 0) {
       const last = row.values[row.values.length - 1] as { value?: unknown } | undefined;
-      value = num(last?.value);
+      value = parseMetricNumber(last?.value);
     }
     if (value !== null) out.set(row.name, value);
   }
@@ -142,11 +163,87 @@ function firstOf(values: Map<string, number>, names: readonly string[]): MetricV
   return null;
 }
 
-/** Tên metric lượt xem / tiếp cận theo từng loại bài (Meta đổi tên qua các phiên bản; lấy cái nào có). */
-const FB_POST_VIEWS = ["post_media_view", "post_impressions"] as const;
-const FB_POST_REACH = ["post_total_media_view_unique", "post_impressions_unique"] as const;
-const FB_VIDEO_VIEWS = ["blue_reels_play_count", "fb_reels_total_plays", "total_video_views", "post_video_views"] as const;
-const FB_VIDEO_REACH = ["post_impressions_unique", "total_video_impressions_unique", "post_video_reach"] as const;
+interface InsightsFetchResult {
+  values: Map<string, number>;
+  insightsDenied: boolean;
+  tokenError: boolean;
+}
+
+/**
+ * Gọi insights gộp; nếu lỗi #100 (metric không hỗ trợ) và có >1 metric thì tự tách gọi từng metric riêng
+ * để 1 metric lỗi không làm mất cả bộ. Log server có mã lỗi (không bao giờ log token).
+ */
+async function fetchInsightsWithFallback(opts: {
+  version: string;
+  edgePath: string;
+  metrics: readonly string[];
+  extraQuery?: string;
+  accessToken: string;
+  doFetch: typeof fetch;
+  channel: "facebook" | "instagram";
+}): Promise<InsightsFetchResult> {
+  const { version, edgePath, metrics, extraQuery, accessToken, doFetch, channel } = opts;
+  const values = new Map<string, number>();
+  let insightsDenied = false;
+  let tokenError = false;
+
+  const buildPath = (list: readonly string[]) => {
+    const q = `metric=${list.join(",")}${extraQuery ? `&${extraQuery}` : ""}`;
+    return `${edgePath}?${q}`;
+  };
+
+  const batch = await graphGet(version, buildPath(metrics), accessToken, doFetch);
+  if (batch.ok) {
+    for (const [k, v] of readInsightValues(batch.body)) values.set(k, v);
+    return { values, insightsDenied, tokenError };
+  }
+
+  const batchCat = classifyGraphError(batch.status, batch.code);
+  if (batchCat === "permission") {
+    console.warn("[metrics][graph] insights_permission_denied", { channel, status: batch.status, code: batch.code });
+    return { values, insightsDenied: true, tokenError: false };
+  }
+  if (batchCat === "token") {
+    console.warn("[metrics][graph] insights_token_error", { channel, status: batch.status, code: batch.code });
+    return { values, insightsDenied: false, tokenError: true };
+  }
+
+  if (batchCat === "unsupported_metric" && metrics.length > 1) {
+    console.info("[metrics][graph] insights_batch_split", { channel, status: batch.status, code: batch.code, count: metrics.length });
+    for (const metric of metrics) {
+      const single = await graphGet(version, buildPath([metric]), accessToken, doFetch);
+      if (single.ok) {
+        for (const [k, v] of readInsightValues(single.body)) values.set(k, v);
+      } else {
+        const cat = classifyGraphError(single.status, single.code);
+        if (cat === "permission") {
+          insightsDenied = true;
+          console.warn("[metrics][graph] metric_permission_denied", { channel, metric, status: single.status, code: single.code });
+          break;
+        }
+        if (cat === "token") {
+          tokenError = true;
+          break;
+        }
+        console.info("[metrics][graph] metric_skipped", { channel, metric, category: cat, status: single.status, code: single.code });
+      }
+    }
+    return { values, insightsDenied, tokenError };
+  }
+
+  console.info("[metrics][graph] insights_skipped", {
+    channel,
+    category: batchCat,
+    status: batch.status,
+    code: batch.code,
+  });
+  return { values, insightsDenied, tokenError };
+}
+
+/** Tên metric lượt xem / tiếp cận theo từng loại bài (Meta 2025–2026). */
+const FB_POST_INSIGHT_METRICS = ["post_media_view", "post_total_media_view_unique"] as const;
+const FB_VIDEO_INSIGHT_METRICS = ["total_video_views", "total_video_impressions_unique"] as const;
+const IG_MEDIA_INSIGHT_METRICS = ["views", "reach", "saved", "shares", "total_interactions"] as const;
 
 async function facebookMetrics(req: GraphMetricsRequest, doFetch: typeof fetch): Promise<PostMetricsResult> {
   const id = req.platformPostId.trim();
@@ -157,7 +254,10 @@ async function facebookMetrics(req: GraphMetricsRequest, doFetch: typeof fetch):
     ? "permalink_url,reactions.summary(true).limit(0),comments.summary(true).limit(0),shares"
     : "permalink_url,likes.summary(true).limit(0),comments.summary(true).limit(0)";
   const base = await graphGet(req.version, `${id}?fields=${fields}`, req.accessToken, doFetch);
-  if (!base.ok) return { ok: false, reason: failureReason(base.status, base.code) };
+  if (!base.ok) {
+    console.warn("[metrics][graph] fb_base_failed", { status: base.status, code: base.code });
+    return { ok: false, reason: failureReason(base.status, base.code) };
+  }
 
   const body = base.body;
   const metrics: PostMetrics = {
@@ -166,24 +266,63 @@ async function facebookMetrics(req: GraphMetricsRequest, doFetch: typeof fetch):
     likes: isFeedPost ? summaryCount(body, "reactions") : summaryCount(body, "likes"),
     comments: summaryCount(body, "comments"),
     // Graph bỏ hẳn trường shares khi bài chưa có lượt chia sẻ nào. Video không có trường này → null.
-    shares: isFeedPost ? (num((body.shares as { count?: unknown } | undefined)?.count) ?? 0) : null,
+    shares: isFeedPost ? (parseMetricNumber((body.shares as { count?: unknown } | undefined)?.count) ?? 0) : null,
     saves: null,
     permalink: normalizePermalink(body.permalink_url),
     insightsDenied: false,
   };
 
-  const insightsPath = isFeedPost
-    ? `${id}/insights?metric=post_media_view,post_total_media_view_unique&period=lifetime`
-    : `${id}/video_insights`;
-  const insights = await graphGet(req.version, insightsPath, req.accessToken, doFetch);
-  if (insights.ok) {
-    const values = readInsightValues(insights.body);
-    metrics.views = firstOf(values, isFeedPost ? FB_POST_VIEWS : FB_VIDEO_VIEWS);
-    metrics.reach = firstOf(values, isFeedPost ? FB_POST_REACH : FB_VIDEO_REACH);
-  } else if (isInsightsPermissionError(insights.status, insights.code)) {
-    metrics.insightsDenied = true;
+  if (isFeedPost) {
+    const ins = await fetchInsightsWithFallback({
+      version: req.version,
+      edgePath: `${id}/insights`,
+      metrics: FB_POST_INSIGHT_METRICS,
+      extraQuery: "period=lifetime",
+      accessToken: req.accessToken,
+      doFetch,
+      channel: "facebook",
+    });
+    if (ins.tokenError) return { ok: false, reason: "token" };
+    metrics.views = firstOf(ins.values, ["post_media_view"]);
+    metrics.reach = firstOf(ins.values, ["post_total_media_view_unique"]);
+    metrics.insightsDenied = ins.insightsDenied;
+  } else {
+    const ins = await fetchInsightsWithFallback({
+      version: req.version,
+      edgePath: `${id}/video_insights`,
+      metrics: FB_VIDEO_INSIGHT_METRICS,
+      accessToken: req.accessToken,
+      doFetch,
+      channel: "facebook",
+    });
+    if (ins.tokenError) return { ok: false, reason: "token" };
+    metrics.views = firstOf(ins.values, ["total_video_views", "blue_reels_play_count", "fb_reels_total_plays"]);
+    metrics.reach = firstOf(ins.values, ["total_video_impressions_unique"]);
+    metrics.insightsDenied = ins.insightsDenied;
+
+    // Fallback: nếu video_insights không có lượt xem (và không phải lỗi quyền), thử post_media_view trên post id.
+    if (metrics.views === null && !metrics.insightsDenied) {
+      const postIdForFallback =
+        req.pageId && PLAIN_ID.test(req.pageId.trim()) ? `${req.pageId.trim()}_${id}` : id;
+      const fb = await fetchInsightsWithFallback({
+        version: req.version,
+        edgePath: `${postIdForFallback}/insights`,
+        metrics: ["post_media_view", "post_total_media_view_unique"],
+        extraQuery: "period=lifetime",
+        accessToken: req.accessToken,
+        doFetch,
+        channel: "facebook",
+      });
+      if (fb.tokenError) return { ok: false, reason: "token" };
+      if (fb.insightsDenied) {
+        metrics.insightsDenied = true;
+      } else {
+        metrics.views = firstOf(fb.values, ["post_media_view"]);
+        if (metrics.reach === null) metrics.reach = firstOf(fb.values, ["post_total_media_view_unique"]);
+      }
+    }
   }
-  // Lỗi khác ở insights (tên metric đổi, mạng): giữ số tương tác, lượt xem để null.
+
   return { ok: true, metrics };
 }
 
@@ -192,29 +331,37 @@ async function instagramMetrics(req: GraphMetricsRequest, doFetch: typeof fetch)
   if (!PLAIN_ID.test(id)) return { ok: false, reason: "invalid" };
 
   const base = await graphGet(req.version, `${id}?fields=permalink,like_count,comments_count`, req.accessToken, doFetch);
-  if (!base.ok) return { ok: false, reason: failureReason(base.status, base.code) };
+  if (!base.ok) {
+    console.warn("[metrics][graph] ig_base_failed", { status: base.status, code: base.code });
+    return { ok: false, reason: failureReason(base.status, base.code) };
+  }
 
   const metrics: PostMetrics = {
     views: null,
     reach: null,
-    likes: num(base.body.like_count),
-    comments: num(base.body.comments_count),
+    likes: parseMetricNumber(base.body.like_count),
+    comments: parseMetricNumber(base.body.comments_count),
     shares: null,
     saves: null,
     permalink: normalizePermalink(base.body.permalink),
     insightsDenied: false,
   };
 
-  const insights = await graphGet(req.version, `${id}/insights?metric=views,reach,saved,shares`, req.accessToken, doFetch);
-  if (insights.ok) {
-    const values = readInsightValues(insights.body);
-    metrics.views = firstOf(values, ["views"]);
-    metrics.reach = firstOf(values, ["reach"]);
-    metrics.saves = firstOf(values, ["saved"]);
-    metrics.shares = firstOf(values, ["shares"]);
-  } else if (isInsightsPermissionError(insights.status, insights.code)) {
-    metrics.insightsDenied = true;
-  }
+  const ins = await fetchInsightsWithFallback({
+    version: req.version,
+    edgePath: `${id}/insights`,
+    metrics: IG_MEDIA_INSIGHT_METRICS,
+    accessToken: req.accessToken,
+    doFetch,
+    channel: "instagram",
+  });
+  if (ins.tokenError) return { ok: false, reason: "token" };
+  metrics.views = firstOf(ins.values, ["views"]);
+  metrics.reach = firstOf(ins.values, ["reach"]);
+  metrics.saves = firstOf(ins.values, ["saved"]);
+  metrics.shares = firstOf(ins.values, ["shares"]);
+  metrics.insightsDenied = ins.insightsDenied;
+
   return { ok: true, metrics };
 }
 

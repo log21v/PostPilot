@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  classifyGraphError,
   failureReason,
   fetchPostMetrics,
+  isInsightsPermissionError,
   normalizePermalink,
   readInsightValues,
 } from "./graphMetrics";
@@ -50,7 +52,6 @@ describe("fetchPostMetrics – Facebook bài ảnh/chữ", () => {
         insightsDenied: false,
       },
     });
-    // Token chỉ ở header, không bao giờ trên URL.
     for (const c of calls) {
       expect(c.url).not.toContain(TOKEN);
       expect((c.init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
@@ -74,12 +75,36 @@ describe("fetchPostMetrics – Facebook bài ảnh/chữ", () => {
     const res = await fetchPostMetrics({ channel: "facebook", platformPostId: "111_222", accessToken: TOKEN, version: "v27.0", fetch: fn });
     expect(res.ok && res.metrics).toMatchObject({ views: 195, reach: 37, shares: 0, likes: 0 });
   });
+
+  it("khi gọi gộp insights bị lỗi #100 → tự tách gọi từng metric riêng, không bật insightsDenied", async () => {
+    const { fn, calls } = fakeFetch({
+      "metric=post_media_view,post_total_media_view_unique": {
+        status: 400,
+        body: { error: { code: 100, message: "Invalid metric" } },
+      },
+      "metric=post_media_view&": {
+        status: 200,
+        body: { data: [{ name: "post_media_view", values: [{ value: 120 }] }] },
+      },
+      "metric=post_total_media_view_unique&": {
+        status: 400,
+        body: { error: { code: 100 } },
+      },
+      "?fields=": {
+        status: 200,
+        body: { reactions: { summary: { total_count: 4 } }, comments: { summary: { total_count: 1 } } },
+      },
+    });
+    const res = await fetchPostMetrics({ channel: "facebook", platformPostId: "111_222", accessToken: TOKEN, version: "v27.0", fetch: fn });
+    expect(res.ok && res.metrics).toMatchObject({ views: 120, reach: null, likes: 4, comments: 1, insightsDenied: false });
+    expect(calls.length).toBe(4);
+  });
 });
 
 describe("fetchPostMetrics – Facebook video/Reel", () => {
-  it("dùng likes cho video, permalink tương đối thành link đầy đủ, thiếu read_insights thì đánh dấu", async () => {
+  it("dùng likes cho video, gọi video_insights có metric param, thiếu read_insights thì đánh dấu", async () => {
     const { fn, calls } = fakeFetch({
-      "/video_insights": { status: 403, body: { error: { code: 200, message: "read_insights permission missing" } } },
+      "/video_insights?metric=": { status: 403, body: { error: { code: 200, message: "read_insights permission missing" } } },
       "?fields=": {
         status: 200,
         body: { permalink_url: "/reel/999/", likes: { summary: { total_count: 4 } }, comments: { summary: { total_count: 1 } } },
@@ -100,11 +125,35 @@ describe("fetchPostMetrics – Facebook video/Reel", () => {
       },
     });
     expect(calls[0].url).toContain("likes.summary(true)");
+    expect(calls[1].url).toContain("/999/video_insights?metric=total_video_views,total_video_impressions_unique");
+  });
+
+  it("video_insights không trả views (#100) → fallback sang /{pageId}_{videoId}/insights?metric=post_media_view", async () => {
+    const { fn } = fakeFetch({
+      "/video_insights": { status: 400, body: { error: { code: 100 } } },
+      "/555_999/insights": {
+        status: 200,
+        body: { data: [{ name: "post_media_view", values: [{ value: 880 }] }] },
+      },
+      "?fields=": {
+        status: 200,
+        body: { permalink_url: "/reel/999/", likes: { summary: { total_count: 10 } }, comments: { summary: { total_count: 2 } } },
+      },
+    });
+    const res = await fetchPostMetrics({
+      channel: "facebook",
+      platformPostId: "999",
+      pageId: "555",
+      accessToken: TOKEN,
+      version: "v27.0",
+      fetch: fn,
+    });
+    expect(res.ok && res.metrics).toMatchObject({ views: 880, likes: 10, comments: 2, insightsDenied: false });
   });
 });
 
 describe("fetchPostMetrics – Instagram", () => {
-  it("đọc thích, bình luận; thiếu quyền insights (#10) thì lượt xem, lưu, chia sẻ null", async () => {
+  it("đọc thích, bình luận; thiếu quyền insights (#10) thì lượt xem, lưu, chia sẻ null và insightsDenied=true", async () => {
     const { fn } = fakeFetch({
       "/insights?": { status: 400, body: { error: { code: 10 } } },
       "?fields=": { status: 200, body: { permalink: "https://www.instagram.com/p/abc/", like_count: 5, comments_count: 0 } },
@@ -125,27 +174,38 @@ describe("fetchPostMetrics – Instagram", () => {
     });
   });
 
-  it("có quyền insights thì lấy views, reach, saved, shares", async () => {
+  it("có quyền insights thì lấy views, reach, saved, shares; lỗi #100 ở 1 metric vẫn lấy các metric còn lại", async () => {
     const { fn } = fakeFetch({
-      "/insights?": {
-        status: 200,
-        body: {
-          data: [
-            { name: "views", values: [{ value: 40 }] },
-            { name: "reach", values: [{ value: 30 }] },
-            { name: "saved", values: [{ value: 2 }] },
-            { name: "shares", total_value: { value: 1 } },
-          ],
-        },
-      },
+      "metric=views,reach,saved,shares,total_interactions": { status: 400, body: { error: { code: 100 } } },
+      "metric=views": { status: 200, body: { data: [{ name: "views", values: [{ value: 40 }] }] } },
+      "metric=reach": { status: 200, body: { data: [{ name: "reach", values: [{ value: 30 }] }] } },
+      "metric=saved": { status: 200, body: { data: [{ name: "saved", values: [{ value: 2 }] }] } },
+      "metric=shares": { status: 400, body: { error: { code: 100 } } },
+      "metric=total_interactions": { status: 200, body: { data: [{ name: "total_interactions", values: [{ value: 8 }] }] } },
       "?fields=": { status: 200, body: { like_count: 5, comments_count: 1 } },
     });
     const res = await fetchPostMetrics({ channel: "instagram", platformPostId: "1795", accessToken: TOKEN, version: "v27.0", fetch: fn });
-    expect(res.ok && res.metrics).toMatchObject({ views: 40, reach: 30, saves: 2, shares: 1, likes: 5, comments: 1, insightsDenied: false });
+    expect(res.ok && res.metrics).toMatchObject({ views: 40, reach: 30, saves: 2, shares: null, likes: 5, comments: 1, insightsDenied: false });
   });
 });
 
-describe("fetchPostMetrics – lỗi", () => {
+describe("fetchPostMetrics – phân loại lỗi", () => {
+  it("classifyGraphError phân biệt quyền, token, #100, rate_limit, network", () => {
+    expect(classifyGraphError(400, 10)).toBe("permission");
+    expect(classifyGraphError(400, 200)).toBe("permission");
+    expect(classifyGraphError(403, null)).toBe("permission");
+    expect(classifyGraphError(400, 190)).toBe("token");
+    expect(classifyGraphError(401, null)).toBe("token");
+    expect(classifyGraphError(400, 100)).toBe("unsupported_metric");
+    expect(classifyGraphError(429, null)).toBe("rate_limit");
+    expect(classifyGraphError(400, 613)).toBe("rate_limit");
+    expect(classifyGraphError(0, null)).toBe("network");
+    expect(classifyGraphError(500, null)).toBe("other");
+
+    expect(isInsightsPermissionError(400, 100)).toBe(false);
+    expect(isInsightsPermissionError(400, 10)).toBe(true);
+  });
+
   it("token hết hạn (190) → token; mạng lỗi → network; id lạ → invalid, không gọi mạng", async () => {
     const expired = fakeFetch({ "?fields=": { status: 400, body: { error: { code: 190 } } } });
     expect(

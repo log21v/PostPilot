@@ -313,12 +313,32 @@ export interface MetricSnapshot {
   workspace_id: string;
   publish_record_id: string;
   variant_id: string;
-  reach: number;
-  likes: number;
-  comments: number;
-  saves: number;
-  shares: number;
+  views?: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  saves: number | null;
+  shares: number | null;
+  permalink?: string | null;
   captured_at: string;
+}
+
+export interface AccountMetricDaily {
+  id: string;
+  workspace_id: string;
+  platform: ChannelType;
+  metric: string;
+  day: string;
+  value: number | null;
+  fetched_at: string;
+}
+
+export interface WorkspaceMetricsSync {
+  workspace_id: string;
+  last_synced_at: string | null;
+  last_error: string | null;
+  locked_until: string | null;
+  permission_denied_channels: ChannelType[];
 }
 
 export interface KnowledgeDocument {

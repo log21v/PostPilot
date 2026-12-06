@@ -1,16 +1,16 @@
 "use server";
-// Người giữ: Thùy (C16, tab Kết quả, 06/12/2026). Nút "Cập nhật số liệu": lấy số mới từ Meta rồi lưu.
+// Người giữ: Thùy (C16, tab Kết quả). Nút "Cập nhật số liệu": lấy số mới từ Meta/TikTok rồi lưu.
 // Kiểm đăng nhập + Membership theo slug; không nhận workspace_id từ trình duyệt. Mọi vai trò đều được cập nhật số.
 import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/auth/membership";
 import { requireWorkspace } from "@/lib/auth/workspaces";
-import { refreshWorkspaceMetrics } from "@/lib/metrics/refreshMetrics";
+import { refreshWorkspaceMetrics, type SyncChannel } from "@/lib/metrics/refreshMetrics";
 import { CHANNEL_LABELS } from "@/lib/metrics/summary";
 import { createAdminClient } from "@/lib/supabase/server";
 
 export type RefreshMetricsResult = { ok: true; message: string; warnings: string[] } | { ok: false; error: string };
 
-function names(channels: readonly ("facebook" | "instagram")[]): string {
+function names(channels: readonly SyncChannel[]): string {
   return channels.map((c) => CHANNEL_LABELS[c]).join(", ");
 }
 
@@ -32,6 +32,7 @@ export async function refreshMetricsAction(workspace: string): Promise<RefreshMe
       status: summary.status,
       updated: summary.updated,
       failed: summary.failed,
+      accountPointsSaved: summary.accountPointsSaved,
       tokenProblem: summary.tokenProblem,
       insightsDenied: summary.insightsDenied,
     });
@@ -39,7 +40,7 @@ export async function refreshMetricsAction(workspace: string): Promise<RefreshMe
       return { ok: true, message: "Số liệu vừa được cập nhật. Chờ khoảng 1 phút rồi thử lại.", warnings: [] };
     }
     if (summary.status === "nothing") {
-      return { ok: true, message: "Chưa có bài Facebook hoặc Instagram nào để lấy số liệu.", warnings: [] };
+      return { ok: true, message: "Chưa có kênh kết nối hoặc bài đã đăng nào để lấy số liệu.", warnings: [] };
     }
 
     const warnings: string[] = [];
@@ -49,13 +50,19 @@ export async function refreshMetricsAction(workspace: string): Promise<RefreshMe
     if (summary.notConnected.length > 0) {
       warnings.push(`${names(summary.notConnected)} chưa được kết nối nên chưa lấy được số liệu.`);
     }
+    if (summary.insightsDenied.length > 0) {
+      warnings.push(`Cần cấp quyền read_insights / instagram_manage_insights cho ${names(summary.insightsDenied)}.`);
+    }
     if (summary.failed > 0 && summary.tokenProblem.length === 0) {
       warnings.push(`${summary.failed} bài chưa lấy được số liệu (bài có thể đã bị xóa trên nền tảng). Thử lại sau.`);
     }
     revalidatePath(`/${workspace}/so-lieu`);
+    const parts: string[] = [];
+    if (summary.updated > 0) parts.push(`${summary.updated} bài`);
+    if (summary.accountPointsSaved > 0) parts.push("số liệu trang/tài khoản");
     return {
       ok: true,
-      message: summary.updated > 0 ? `Đã cập nhật số liệu cho ${summary.updated} bài.` : "Chưa cập nhật được bài nào.",
+      message: parts.length > 0 ? `Đã cập nhật ${parts.join(" và ")}.` : "Đã kiểm tra số liệu.",
       warnings,
     };
   } catch (err) {
