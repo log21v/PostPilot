@@ -266,4 +266,39 @@ describe("kiểm lại phía trình duyệt gỡ chân bài (Hồ sơ doanh nghi
     const r = recheckEditedDraftClient(draft);
     expect(r.flags.some((f) => f.rule_id === "CNT-03" || f.merged_sources?.some((s) => s.rule_id === "CNT-03"))).toBe(true);
   });
+
+  it("chân bài làm tổng vượt 2.200 ký tự → client chặn cả Instagram lẫn TikTok, rút gọn <= 2.200 thì gỡ cờ", () => {
+    const longFooter = `${FOOTER}\n${"x".repeat(160)}`;
+    const body = "a".repeat(2050);
+
+    const igOver = recheckEditedDraftClient(
+      { ...draft, channel: "instagram", text: `${body}\n\n${longFooter}`, hashtags: [] },
+      undefined,
+      undefined,
+      longFooter,
+    );
+    expect(igOver.flags.some((f) => f.rule_id === "IG_CAPTION_LENGTH" && f.severity === "block" && f.overridable === false)).toBe(true);
+    expect(igOver.blocking).toBe(true);
+    expect(igOver.flags.some((f) => f.rule_id === "CNT-03")).toBe(false);
+
+    const tiktokOver = recheckEditedDraftClient(
+      { ...draft, channel: "tiktok", text: `${body}\n\n${longFooter}`, hashtags: [] },
+      undefined,
+      undefined,
+      longFooter,
+    );
+    expect(tiktokOver.flags.some((f) => f.rule_id === "TIKTOK_CAPTION_LENGTH" && f.severity === "block" && f.overridable === false)).toBe(true);
+    expect(tiktokOver.blocking).toBe(true);
+    expect(tiktokOver.flags.some((f) => f.rule_id === "CNT-03")).toBe(false);
+
+    // Sửa bài TikTok ngắn lại <= 2.200 → cờ TIKTOK_CAPTION_LENGTH từ bước 4 tự được gỡ khi recheck client
+    const tiktokFixed = recheckEditedDraftClient(
+      { ...draft, channel: "tiktok", text: `Nội dung ngắn.\n\n${longFooter}`, hashtags: [] },
+      tiktokOver,
+      `${body}\n\n${longFooter}`,
+      longFooter,
+    );
+    expect(tiktokFixed.flags.some((f) => f.rule_id === "TIKTOK_CAPTION_LENGTH")).toBe(false);
+    expect(tiktokFixed.blocking).toBe(false);
+  });
 });

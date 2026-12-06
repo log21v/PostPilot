@@ -1320,4 +1320,70 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       }),
     ).rejects.toThrow(/Không thể trộn ảnh và video/);
   });
+
+  it("chốt chặn độ dài caption ở submitDraftForApproval: chặn IG/TikTok vượt 2.200 ký tự (gồm chân bài), cho qua <= 2.200 và Facebook", async () => {
+    const img1 = "22222222-2222-4222-8222-222222222222";
+    const vid1 = "11111111-1111-4111-8111-111111111111";
+    const overBody = `${"a".repeat(2100)}\n\nHotline 0905123456 - ${"z".repeat(120)}`;
+    const overLen = [...overBody].length;
+    const formattedLen = String(overLen).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+
+    const { db: dbIgOver, calls: igCalls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [img1] }],
+      checks: [],
+      assets: [{ id: img1, kind: "edited", mime_type: "image/jpeg" }] as unknown as { id: string }[],
+    });
+    await expect(
+      submitDraftForApproval(dbIgOver, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: overBody, hashtags: [] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(`Bài + chân bài dài ${formattedLen}/2.200 ký tự trên Instagram: hãy rút gọn bài hoặc chân bài`);
+    expect(igCalls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+
+    const { db: dbTtOver, calls: ttCalls } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "tiktok", asset_ids: [vid1] }],
+      checks: [],
+      assets: [{ id: vid1, kind: "video", mime_type: "video/mp4" }] as unknown as { id: string }[],
+    });
+    await expect(
+      submitDraftForApproval(dbTtOver, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: overBody, hashtags: [] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(`Bài + chân bài dài ${formattedLen}/2.200 ký tự trên TikTok: hãy rút gọn bài hoặc chân bài`);
+    expect(ttCalls.some((c) => c.op === "update" || c.op === "insert")).toBe(false);
+
+    // Không vượt 2.200 trên Instagram → cho qua bình thường
+    const { db: dbIgOk } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [img1] }],
+      checks: [],
+      assets: [{ id: img1, kind: "edited", mime_type: "image/jpeg" }] as unknown as { id: string }[],
+    });
+    const okIg = await submitDraftForApproval(dbIgOk, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: "a".repeat(2200), hashtags: [] }],
+      dismissedFlags: [],
+    });
+    expect(okIg.status).toBe("pending_review");
+
+    // Facebook chưa có giới hạn ký tự cứng trong code → vẫn cho qua
+    const { db: dbFbOk } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [img1] }],
+      checks: [],
+      assets: [{ id: img1, kind: "edited", mime_type: "image/jpeg" }] as unknown as { id: string }[],
+    });
+    const okFb = await submitDraftForApproval(dbFbOk, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: overBody, hashtags: [] }],
+      dismissedFlags: [],
+    });
+    expect(okFb.status).toBe("pending_review");
+  });
 });

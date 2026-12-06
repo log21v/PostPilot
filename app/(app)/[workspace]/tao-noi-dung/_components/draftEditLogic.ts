@@ -2,7 +2,7 @@
 import { checkContent } from "@/lib/checks/content";
 import { checkSocialLayout } from "@/lib/checks/layout";
 import { checkConversationalOpening } from "@/lib/checks/opening";
-import { checkChannelHashtags, checkInstagramCaption } from "@/lib/checks/platform";
+import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "@/lib/checks/platform";
 import type { DraftReview } from "@/lib/checks/reviewDrafts";
 import { groupFlagsBySentence, locateFlagSentence } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
@@ -19,6 +19,7 @@ const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "IG_HASHTAG_MIN",
   "FB_HASHTAG_COUNT",
   "IG_MENTION_COUNT",
+  "TIKTOK_CAPTION_LENGTH",
   "VOICE_CONVERSATIONAL_OPENING",
   "LAYOUT_LONG_PARAGRAPH",
   "LAYOUT_SOURCE_LINE",
@@ -174,7 +175,7 @@ export function recheckEditedDraftClient(
 ): DraftReview {
   const ref = draftRefOf(draft);
   const combined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
-  // Độ dài caption Instagram tính cả chân bài (đó là độ dài thật khi đăng).
+  // Độ dài caption Instagram/TikTok tính cả chân bài (đó là độ dài thật khi đăng).
   const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
   const bodyText = channelHasPostFooter(draft.channel) ? stripPostFooter(draft.text, postFooter) : draft.text;
   const bodyCombined = [draft.subject, bodyText, draft.hashtags.join(" ")].filter(Boolean).join("\n");
@@ -185,6 +186,7 @@ export function recheckEditedDraftClient(
     ...(draft.channel === "instagram"
       ? checkInstagramCaption(captionWithTags).map((f) => ({ ...f, detected_by: "code" as const }))
       : []),
+    ...(draft.channel === "tiktok" ? checkTikTokCaption(captionWithTags) : []),
     ...(draft.channel === "facebook" || draft.channel === "instagram"
       ? checkChannelHashtags(draft.channel, captionWithTags)
       : []),

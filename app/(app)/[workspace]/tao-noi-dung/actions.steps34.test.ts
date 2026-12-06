@@ -250,6 +250,28 @@ describe("reviewDraftsAction (bước 4)", () => {
       expect.anything(),
     );
   });
+
+  it("truyền publishText đầy đủ (gồm chân bài) xuống reviewDraftsDetailed cho luật quy cách nền tảng", async () => {
+    const igDraft = { ...DRAFT, channel: "instagram", text: "Bài IG có chân bài.\n\nHotline 0905123456" };
+    const r = await reviewDraftsAction({
+      ...WRITE,
+      variants: [igDraft],
+      variantFlags: [],
+    });
+    expect(r.ok).toBe(true);
+    expect(reviewDraftsDetailed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        drafts: [
+          expect.objectContaining({
+            channel: "instagram",
+            publishText: igDraft.text,
+          }),
+        ],
+      }),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
 });
 
 describe("aiEditDraftAction (Đợt B1)", () => {

@@ -3,7 +3,9 @@ import { ECOMDY_DEMO_BRAND, resolveChannelHashtagRange } from "@/lib/pipeline/br
 import {
   checkChannelHashtags,
   checkChannelImageCount,
+  checkHardCaptionLengthError,
   checkInstagramCaption,
+  checkTikTokCaption,
   HARD_PLATFORM_SPEC_RULE_IDS,
   IG_LIMITS,
   isHardPlatformSpecFlag,
@@ -199,5 +201,19 @@ describe("checkChannelImageCount (nhiều ảnh theo kênh)", () => {
     expect(HARD_PLATFORM_SPEC_RULE_IDS.has("FB_IMAGE_COUNT")).toBe(false);
     expect(isHardPlatformSpecRuleId("FB_IMAGE_COUNT")).toBe(false);
     expect(isHardPlatformSpecFlag(flags[0])).toBe(false);
+  });
+
+  it("checkHardCaptionLengthError: chặn IG và TikTok vượt 2.200 ký tự, cho qua <= 2.200 và Facebook", () => {
+    expect(checkHardCaptionLengthError("instagram", "a".repeat(2200), [])).toBeNull();
+    expect(checkHardCaptionLengthError("instagram", "a".repeat(2201), [])).toBe(
+      "Bài + chân bài dài 2.201/2.200 ký tự trên Instagram: hãy rút gọn bài hoặc chân bài",
+    );
+    expect(checkHardCaptionLengthError("tiktok", "b".repeat(2200), [])).toBeNull();
+    expect(checkHardCaptionLengthError("tiktok", "b".repeat(2250), [])).toBe(
+      "Bài + chân bài dài 2.250/2.200 ký tự trên TikTok: hãy rút gọn bài hoặc chân bài",
+    );
+    expect(checkHardCaptionLengthError("facebook", "c".repeat(3000), [])).toBeNull();
+    expect(checkHardCaptionLengthError("email", "d".repeat(5000), [])).toBeNull();
+    expect(checkTikTokCaption("e".repeat(2201)).map((f) => f.rule_id)).toEqual(["TIKTOK_CAPTION_LENGTH"]);
   });
 });
