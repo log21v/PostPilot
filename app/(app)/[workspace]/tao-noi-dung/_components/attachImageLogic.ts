@@ -288,9 +288,9 @@ export function validateSelectedImageFile(
   return null;
 }
 
-/** Chỉ Facebook và Instagram gắn ảnh (tách bản FB/IG); Email/Tin nhắn không gắn ảnh. */
+/** Chỉ Facebook, Instagram và TikTok gắn ảnh/video; Email/Tin nhắn không gắn media. */
 export function isSocialImageChannel(channel: string): boolean {
-  return channel === "facebook" || channel === "instagram";
+  return channel === "facebook" || channel === "instagram" || channel === "tiktok";
 }
 
 export function assetIdsForChannel(

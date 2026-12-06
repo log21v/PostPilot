@@ -108,7 +108,7 @@ export async function readReview(membership: Membership, requestedItemId?: strin
     variantIds.length
       ? db
           .from("publish_records")
-          .select("variant_id,channel,status,platform_post_id,error")
+          .select("variant_id,channel,status,platform_post_id,publish_id,privacy_level,error")
           .eq("workspace_id", workspace_id)
           .in("variant_id", variantIds)
       : Promise.resolve({ data: [], error: null }),
@@ -253,6 +253,12 @@ export async function readReview(membership: Membership, requestedItemId?: strin
       channel: String(row.channel),
       status: String(row.status),
       postId: row.platform_post_id ? String(row.platform_post_id) : null,
+      publishId: (row as { publish_id?: string | null }).publish_id
+        ? String((row as { publish_id?: string | null }).publish_id)
+        : null,
+      privacyLevel: (row as { privacy_level?: string | null }).privacy_level
+        ? String((row as { privacy_level?: string | null }).privacy_level)
+        : null,
       error: row.error ? String(row.error) : null,
     })),
     history: history.data.map((row) => ({

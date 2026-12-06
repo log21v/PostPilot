@@ -181,8 +181,8 @@ export function validateSocialAssetKinds(assets: readonly AssetKindMeta[]): stri
   return MIXED_IMAGE_VIDEO_ERROR;
 }
 
-function isSocialChannel(channel?: string): channel is "facebook" | "instagram" {
-  return channel === "facebook" || channel === "instagram";
+function isSocialChannel(channel?: string): channel is "facebook" | "instagram" | "tiktok" {
+  return channel === "facebook" || channel === "instagram" || channel === "tiktok";
 }
 
 function toRawAssetArray(value: readonly string[] | string | null | undefined): string[] {
@@ -259,7 +259,7 @@ export function toVariantRows(
     const assetIds =
       v.channel === "facebook"
         ? fbList
-        : v.channel === "instagram"
+        : v.channel === "instagram" || v.channel === "tiktok"
           ? igList
           : [];
     return {
@@ -774,6 +774,14 @@ export async function submitDraftForApproval(
       );
       if (kindErr) {
         throw new SubmitValidationError(kindErr);
+      }
+      if (socialChannel === "tiktok") {
+        const assets = nextAssetIds
+          .map((id) => assetMetaById.get(id))
+          .filter((a): a is AssetKindMeta => Boolean(a));
+        if (assets.length !== 1 || !isVideoAssetMeta(assets[0])) {
+          throw new SubmitValidationError("TikTok chỉ đăng video.");
+        }
       }
       const countFlags = checkChannelImageCount(socialChannel, nextAssetIds.length);
       if (countFlags.length > 0) {

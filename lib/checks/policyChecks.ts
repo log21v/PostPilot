@@ -39,11 +39,20 @@ const IG_CAPTION_URL_RE =
 
 const INLINE_HASHTAG_RE = /(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu;
 
+const OFFPLATFORM_REDIRECT_FOR_TIKTOK_PATTERNS: readonly RegExp[] = [
+  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+video|\s+chi\s+tiết|\s+ngay)?|tải(?:\s+app|\s+ứng\s+dụng)?|ghé(?:\s+thăm|\s+ngay|\s+shop)?|sang|qua|đăng\s+ký|subscribe|mua(?:\s+ngay|\s+hàng)?|đặt\s+mua|chốt\s+đơn|nhắn(?:\s+tin)?|liên\s+hệ|truy\s+cập|tìm(?:\s+kiếm)?)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:(?:trên|tại|ở|qua|sang|vào)\s+)?(?:kênh\s+|trang\s+|shop\s+|gian\s+hàng\s+|tài\s+khoản\s+)?(?:facebook|instagram|youtube|shopee|lazada|zalo|threads|x\/twitter|twitter\/x|twitter)(?=$|[^\p{L}\p{N}_])/giu,
+  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+ngay)?|ghé|sang|qua|đăng\s+ký|nhắn|liên\s+hệ|truy\s+cập)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:trên|tại|ở|qua|sang)\s+(?:nền\s+tảng\s+|mạng\s+xã\s+hội\s+)?X(?=$|[^\p{L}\p{N}_])/gu,
+  /(?<![@\w.-])(?:https?:\/\/)?(?:www\.|m\.)?(?:facebook\.com|fb\.com|instagram\.com|youtube\.com|youtu\.be|shopee\.vn|lazada\.vn|zalo\.me)(?:\/[^\s"'“”‘’<>)\],;!?]*)?/gi,
+];
+
 const OTHER_PLATFORMS_FOR_FB_RE =
   /(?<![\p{L}\p{N}_#])(?:x\/twitter|twitter\/x|tiktok|youtube|shopee|lazada|zalo|threads|twitter|instagram)(?=$|[^\p{L}\p{N}_])/giu;
 
 const OTHER_PLATFORMS_FOR_IG_RE =
   /(?<![\p{L}\p{N}_#])(?:x\/twitter|twitter\/x|tiktok|youtube|shopee|lazada|zalo|threads|twitter|facebook)(?=$|[^\p{L}\p{N}_])/giu;
+
+const OTHER_PLATFORMS_FOR_TIKTOK_RE =
+  /(?<![\p{L}\p{N}_#])(?:x\/twitter|twitter\/x|facebook|instagram|youtube|shopee|lazada|zalo|threads|twitter)(?=$|[^\p{L}\p{N}_])/giu;
 
 const FAKE_SCARCITY_PATTERNS: readonly RegExp[] = [
   /\bchỉ\s+còn\s+\d+\s+suất\s+cuối(?:\s+cùng)?\b/giu,
@@ -527,10 +536,12 @@ export function checkSensitiveContextFraming(draft: {
  * "link in bio"; hoặc link tới tiktok.com, youtube.com, youtu.be, shopee.vn, lazada.vn, zalo.me). Áp cho Facebook và Instagram.
  */
 export function checkOffplatformRedirect(channel: Channel, text: string): CheckFlag[] {
-  if (channel !== "facebook" && channel !== "instagram") return [];
+  if (channel !== "facebook" && channel !== "instagram" && channel !== "tiktok") return [];
+  const patterns =
+    channel === "tiktok" ? OFFPLATFORM_REDIRECT_FOR_TIKTOK_PATTERNS : OFFPLATFORM_REDIRECT_PATTERNS;
   const flags: CheckFlag[] = [];
   for (const sentence of sentenceUnitsOf(text)) {
-    const hits = collectRegexMatches(sentence, OFFPLATFORM_REDIRECT_PATTERNS).map((h) =>
+    const hits = collectRegexMatches(sentence, patterns).map((h) =>
       h.replace(/[.,;:!?]+$/, ""),
     );
     const unique = [...new Set(hits.filter(Boolean))];
@@ -588,9 +599,17 @@ function stripHashtagsAndUrls(text: string): string {
     .replace(INLINE_HASHTAG_RE, " ");
 }
 
-function collectOtherPlatformMatches(channel: "facebook" | "instagram", text: string): string[] {
+function collectOtherPlatformMatches(
+  channel: "facebook" | "instagram" | "tiktok",
+  text: string,
+): string[] {
   const cleaned = stripHashtagsAndUrls(text);
-  const re = channel === "facebook" ? OTHER_PLATFORMS_FOR_FB_RE : OTHER_PLATFORMS_FOR_IG_RE;
+  const re =
+    channel === "facebook"
+      ? OTHER_PLATFORMS_FOR_FB_RE
+      : channel === "instagram"
+        ? OTHER_PLATFORMS_FOR_IG_RE
+        : OTHER_PLATFORMS_FOR_TIKTOK_RE;
   const hits: string[] = [];
   for (const m of cleaned.matchAll(re)) {
     if (m[0]) hits.push(m[0]);
@@ -602,10 +621,10 @@ function collectOtherPlatformMatches(channel: "facebook" | "instagram", text: st
  * POL_OTHER_PLATFORM_MENTION (quy tắc kinh nghiệm đội 06/12/2026, không phải quy định Meta):
  * Tên nền tảng khác chỉ được xuất hiện tối đa 1 lần ở dòng tiêu đề (dòng đầu tiên không rỗng).
  * Mỗi câu ở thân bài (sau dòng đầu) nhắc tên nền tảng khác → review, bỏ qua được, gợi ý đổi sang từ tương đương.
- * Hashtag (#TikTokAds) không tính.
+ * Hashtag (#TikTokAds) không tính. Trên TikTok, nhắc chính TikTok không bị coi là nền tảng khác.
  */
 export function checkOtherPlatformMentions(channel: Channel, text: string): CheckFlag[] {
-  if (channel !== "facebook" && channel !== "instagram") return [];
+  if (channel !== "facebook" && channel !== "instagram" && channel !== "tiktok") return [];
   const lines = text.split(/\r?\n/);
   const firstNonEmptyIdx = lines.findIndex((l) => l.trim().length > 0);
   if (firstNonEmptyIdx === -1) return [];
@@ -673,6 +692,11 @@ export function checkChannelPolicies(draft: {
 
   if (draft.channel === "facebook" || draft.channel === "instagram") {
     flags.push(...checkEngagementBait(draft.channel, full));
+    flags.push(...checkOffplatformRedirect(draft.channel, draft.text));
+    flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
+  }
+
+  if (draft.channel === "tiktok") {
     flags.push(...checkOffplatformRedirect(draft.channel, draft.text));
     flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
   }

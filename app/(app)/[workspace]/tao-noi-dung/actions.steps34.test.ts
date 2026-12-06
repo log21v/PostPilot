@@ -222,7 +222,7 @@ describe("reviewDraftsAction (bước 4)", () => {
 
   it("không có bản nào hoặc dữ liệu sai → báo lỗi, không gọi Gemini", async () => {
     expect((await reviewDraftsAction({ ...WRITE, variants: [], variantFlags: [] })).ok).toBe(false);
-    expect((await reviewDraftsAction({ ...WRITE, variants: [{ ...DRAFT, channel: "tiktok" }], variantFlags: [] })).ok).toBe(false);
+    expect((await reviewDraftsAction({ ...WRITE, variants: [{ ...DRAFT, channel: "youtube" }], variantFlags: [] })).ok).toBe(false);
     expect(reviewDraftsDetailed).not.toHaveBeenCalled();
   });
 

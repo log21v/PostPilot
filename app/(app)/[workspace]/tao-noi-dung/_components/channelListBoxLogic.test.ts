@@ -11,10 +11,11 @@ import {
 } from "./channelListBoxLogic";
 
 describe("channelListBoxLogic", () => {
-  it("mặc định chọn Facebook và Instagram, Email không chọn", () => {
+  it("mặc định chọn Facebook và Instagram, TikTok và Email không chọn", () => {
     expect(DEFAULT_CHANNEL_SELECTION).toEqual({
       facebook: true,
       instagram: true,
+      tiktok: false,
       email: false,
     });
     expect(getSelectedChannelKeys(DEFAULT_CHANNEL_SELECTION)).toEqual(["facebook", "instagram"]);
@@ -52,7 +53,7 @@ describe("channelListBoxLogic", () => {
   it("reconcileChannelsForImageCount tự tắt Instagram khi > 20 ảnh và khôi phục đúng trạng thái cũ khi ≤ 20", () => {
     // Trước đó đang chọn Instagram -> vượt 20 ảnh sẽ tắt và ghi nhớ true
     const over = reconcileChannelsForImageCount(DEFAULT_CHANNEL_SELECTION, 21, null);
-    expect(over.selection).toEqual({ facebook: true, instagram: false, email: false });
+    expect(over.selection).toEqual({ facebook: true, instagram: false, tiktok: false, email: false });
     expect(over.rememberedInstagram).toBe(true);
 
     // Tiếp tục thêm lên 25 ảnh -> vẫn giữ nhớ true
@@ -62,16 +63,31 @@ describe("channelListBoxLogic", () => {
 
     // Bớt xuống 20 ảnh -> khôi phục instagram: true và xóa nhớ
     const restored = reconcileChannelsForImageCount(stillOver.selection, 20, stillOver.rememberedInstagram);
-    expect(restored.selection).toEqual({ facebook: true, instagram: true, email: false });
+    expect(restored.selection).toEqual({ facebook: true, instagram: true, tiktok: false, email: false });
     expect(restored.rememberedInstagram).toBeNull();
 
     // Nếu trước đó người dùng đã tự tắt Instagram -> vượt 20 rồi giảm xuống 20 vẫn giữ tắt
-    const igOff = { facebook: true, instagram: false, email: false };
+    const igOff = { facebook: true, instagram: false, tiktok: false, email: false };
     const overOff = reconcileChannelsForImageCount(igOff, 21, null);
     expect(overOff.selection.instagram).toBe(false);
     expect(overOff.rememberedInstagram).toBe(false);
     const restoredOff = reconcileChannelsForImageCount(overOff.selection, 20, overOff.rememberedInstagram);
     expect(restoredOff.selection.instagram).toBe(false);
     expect(restoredOff.rememberedInstagram).toBeNull();
+  });
+
+  it("TikTok chỉ hiện khi có video đính kèm và tự tắt khi gỡ video", () => {
+    const noVideo = getChannelOptionStates(1, false);
+    expect(noVideo.some((opt) => opt.key === "tiktok")).toBe(false);
+
+    const withVideo = getChannelOptionStates(0, true);
+    expect(withVideo.some((opt) => opt.key === "tiktok" && !opt.disabled)).toBe(true);
+
+    const selectedWithTikTok = { facebook: true, instagram: true, tiktok: true, email: false };
+    const afterRemoveVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, false);
+    expect(afterRemoveVideo.selection.tiktok).toBe(false);
+
+    const keepWithVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, true);
+    expect(keepWithVideo.selection.tiktok).toBe(true);
   });
 });

@@ -16,6 +16,11 @@ export const IG_LIMITS = {
   mentions: 20,
 } as const;
 
+/** Giới hạn TikTok Content Posting API (Direct Post): post_info.title tối đa 2.200 ký tự. */
+export const TIKTOK_LIMITS = {
+  captionChars: 2200,
+} as const;
+
 /**
  * D53: Nhóm mã luật quy cách API nền tảng chắc chắn bị từ chối khi đăng.
  * Duy nhất nhóm này không cho phép bỏ qua (`overridable=false`) ở cả giao diện lẫn server.
@@ -38,6 +43,8 @@ export const HARD_PLATFORM_SPEC_RULE_IDS: ReadonlySet<string> = new Set([
   "IG_IMAGE_DIMENSIONS",
   // Instagram Carousel image count (Meta Content Publishing — đội đặt 20 theo Long 06/12, trang Meta có bản ghi 10 và bản ghi 20, cần kiểm lại)
   "IG_IMAGE_COUNT",
+  // TikTok Content Posting API Direct Post caption/title limit (2.200 ký tự)
+  "TIKTOK_CAPTION_LENGTH",
 ]);
 
 /** Kiểm tra một mã luật có thuộc nhóm lỗi quy cách API nền tảng bắt buộc phải sửa (D53) hay không. */
@@ -109,6 +116,29 @@ export function checkInstagramCaption(caption: string): CheckFlag[] {
   }
 
   return flags;
+}
+
+/**
+ * Kiểm chú thích (caption/title) cho TikTok Direct Post.
+ * Vượt quá 2.200 ký tự chắc chắn bị API từ chối: `block`, `overridable=false`.
+ */
+export function checkTikTokCaption(caption: string): CheckFlag[] {
+  const chars = countChars(caption);
+  if (chars > TIKTOK_LIMITS.captionChars) {
+    return [
+      {
+        rule_id: "TIKTOK_CAPTION_LENGTH",
+        category: "platform_spec",
+        severity: "block",
+        evidence: `${chars} ký tự`,
+        explanation: `Chú thích TikTok tối đa ${TIKTOK_LIMITS.captionChars} ký tự.`,
+        suggestion: `Rút gọn còn tối đa ${TIKTOK_LIMITS.captionChars} ký tự, giữ nguyên các điều kiện quan trọng.`,
+        overridable: false,
+        detected_by: "code",
+      },
+    ];
+  }
+  return [];
 }
 
 /**
@@ -187,7 +217,7 @@ export function checkChannelHashtags(
  * - Facebook > MAX_FACEBOOK_IMAGES (30) → `FB_IMAGE_COUNT` (`review`, `overridable=true`, KHÔNG thuộc nhóm cứng).
  */
 export function checkChannelImageCount(
-  channel: SocialHashtagChannel,
+  channel: SocialHashtagChannel | "tiktok",
   imageCount: number,
 ): CheckFlag[] {
   if (channel === "instagram" && imageCount > MAX_INSTAGRAM_IMAGES) {

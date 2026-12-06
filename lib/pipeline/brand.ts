@@ -63,7 +63,7 @@ function formatRangeVi(range: BrandHashtagRange): string {
  */
 export function buildHashtagGuidance(
   hashtags: BrandHashtagConfig | undefined,
-  channel?: "facebook" | "instagram" | "email" | "message",
+  channel?: "facebook" | "instagram" | "tiktok" | "email" | "message",
 ): string {
   const igRange = resolveChannelHashtagRange(hashtags, "instagram");
   const fbRange = resolveChannelHashtagRange(hashtags, "facebook");
@@ -82,6 +82,9 @@ export function buildHashtagGuidance(
   }
   if (channel === "facebook") {
     return `Hashtag (Facebook): ${formatRangeVi(fbRange)} hashtag, chỉ dùng hashtag đúng chủ đề bài (không thêm cho đủ số, không chèn hashtag không liên quan như tên chiến dịch khác). ${commonQuality}${suggestedPart}`;
+  }
+  if (channel === "tiktok") {
+    return `Hashtag (TikTok): 3–5 hashtag ngắn gọn đúng chủ đề video. ${commonQuality}${suggestedPart}`;
   }
   return [
     `Hashtag theo kênh: Instagram luôn ${formatRangeVi(igRange)} hashtag đúng chủ đề bài; Facebook ${formatRangeVi(fbRange)} hashtag đúng chủ đề bài (không thêm cho đủ số, không chèn hashtag không liên quan như tên chiến dịch khác); Email và tin nhắn KHÔNG dùng hashtag (\`hashtags: []\`).`,

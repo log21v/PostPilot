@@ -2,9 +2,9 @@
 // Gemini không được tự quyết tệp nào có bản nháp.
 import type { SegmentStatus } from "./assessSegments";
 
-export const CHANNELS = ["facebook", "instagram", "email", "message"] as const;
+export const CHANNELS = ["facebook", "instagram", "tiktok", "email", "message"] as const;
 export type Channel = (typeof CHANNELS)[number];
-export type PublicChannel = Extract<Channel, "facebook" | "instagram">;
+export type PublicChannel = Extract<Channel, "facebook" | "instagram" | "tiktok">;
 
 /** Một ô cần sinh: kênh công khai có `segment_id` null; email/tin nhắn gắn với một tệp. */
 export interface VariantSlot {
