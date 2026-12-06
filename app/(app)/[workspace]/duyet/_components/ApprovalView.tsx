@@ -1126,7 +1126,7 @@ export function ApprovalView({ workspace, workspaceName = "", review, canApprove
                   href={`/${encodeURIComponent(workspace)}/lich`}
                   className="font-semibold underline underline-offset-2 hover:opacity-80"
                 >
-                  Xem lịch đăng
+                  Xem Kế hoạch
                 </Link>
               </div>
               {canApprove && activeSchedule.canCancelOrReschedule && (

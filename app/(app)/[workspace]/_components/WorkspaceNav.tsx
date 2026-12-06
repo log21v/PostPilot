@@ -31,7 +31,7 @@ export function WorkspaceNav({
       href: `/${workspace}/duyet`,
       badgeCount: pendingApprovalCount,
     },
-    { label: "Lịch đăng", href: `/${workspace}/lich` },
+    { label: "Kế hoạch", href: `/${workspace}/lich` },
     { label: "Kết quả", href: `/${workspace}/so-lieu` },
     { label: "Cài đặt", href: `/${workspace}/cai-dat` },
   ];

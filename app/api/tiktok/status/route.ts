@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import {
   ensureValidTikTokAccessToken,
   hasTikTokPublishScope,
+  hasTikTokReadScope,
   parseTikTokScopes,
   TikTokOAuthError,
 } from "@/lib/publish/tiktokOAuth";
@@ -87,6 +88,7 @@ export async function GET(request: NextRequest) {
         needsReconnect: false,
         grantedScopes: [],
         missingPublishScope: false,
+        missingReadScope: false,
         canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
@@ -100,6 +102,8 @@ export async function GET(request: NextRequest) {
   const grantedScopes = hasRecordedScope ? parseTikTokScopes(conn.granted_scope) : [];
   const missingPublishScopeFromStored =
     hasRecordedScope && !hasTikTokPublishScope(conn.granted_scope);
+  const missingReadScopeFromStored =
+    hasRecordedScope && !hasTikTokReadScope(conn.granted_scope);
 
   if (!includeCreatorInfo) {
     return NextResponse.json(
@@ -111,6 +115,7 @@ export async function GET(request: NextRequest) {
         needsReconnect: false,
         grantedScopes,
         missingPublishScope: missingPublishScopeFromStored,
+        missingReadScope: missingReadScopeFromStored,
         canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
@@ -132,6 +137,7 @@ export async function GET(request: NextRequest) {
         needsReconnect: false,
         grantedScopes,
         missingPublishScope: missingPublishScopeFromStored,
+        missingReadScope: missingReadScopeFromStored,
         canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },
@@ -165,6 +171,7 @@ export async function GET(request: NextRequest) {
         needsReconnect: isAuthError,
         grantedScopes,
         missingPublishScope: missingPublishScopeFromStored || isScopeError,
+        missingReadScope: missingReadScopeFromStored,
         canConnect,
       },
       { headers: { "Cache-Control": "no-store" } },

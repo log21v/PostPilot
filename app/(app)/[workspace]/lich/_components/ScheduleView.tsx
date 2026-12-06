@@ -1,69 +1,41 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
-import { Badge, Button, Card, Notice, PlatformIcon, statusView } from "@/components/ui";
-import type { StatusTone, SystemStatus } from "@/components/ui";
-import type { MonthlyScheduleData, MonthlyScheduleEntry } from "@/lib/scheduler/schedule";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Notice, PlatformIcon } from "@/components/ui";
 import {
-  formatVnDate,
-  getMinScheduleInput,
-  validateScheduleTime,
-} from "@/lib/scheduler/time";
+  filterPlanItems,
+  summarizePlanItems,
+} from "@/lib/platform-feed/merge";
+import type {
+  PlanContentTypeFilter,
+  PlanFeedResponse,
+  PlanItem,
+  PlanPlatformFilter,
+} from "@/lib/platform-feed/types";
+import {
+  compareCalendarDates,
+  formatDateKey,
+  getCalendarRange,
+  stepCalendarAnchor,
+  SUNDAY_FIRST_WEEKDAYS,
+  type CalendarDate,
+  type CalendarViewMode,
+} from "@/lib/scheduler/calendar";
+import { formatVnDate } from "@/lib/scheduler/time";
+import { PLATFORM_LABELS, PlanCard } from "./PlanCard";
+import { PlanDetailPanel } from "./PlanDetailPanel";
 
-interface ScheduleViewProps {
-  data: MonthlyScheduleData;
-  todayVn: { year: number; month: number; day: number };
+export interface ScheduleViewProps {
+  initialFeed: PlanFeedResponse;
+  initialView: CalendarViewMode;
+  initialDate: CalendarDate;
+  initialPlatform: PlanPlatformFilter;
+  initialContentType: PlanContentTypeFilter;
+  todayVn: CalendarDate;
   canManage: boolean;
 }
 
-const WEEKDAY_HEADERS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"] as const;
-
-const CHANNEL_LABELS: Record<string, string> = {
-  facebook: "Facebook",
-  instagram: "Instagram",
-  tiktok: "TikTok",
-};
-
-const DAY_TONE_CLASSES: Record<StatusTone, string> = {
-  draft: "border-border bg-surface text-foreground hover:border-primary",
-  waiting:
-    "border-state-waiting-border bg-state-waiting-bg text-state-waiting hover:border-primary",
-  ok: "border-border bg-state-ok-bg text-state-ok hover:border-primary",
-  action:
-    "border-state-action-border bg-state-action-bg text-state-action hover:border-primary",
-};
-
-function toSystemStatus(status: MonthlyScheduleEntry["overallStatus"]): SystemStatus {
-  switch (status) {
-    case "scheduled":
-      return "Đã lên lịch";
-    case "running":
-      return "Đang đăng";
-    case "published":
-      return "Đã đăng";
-    case "failed":
-    case "needs_review":
-      return "Lỗi – cần xử lý";
-  }
-}
-
-function getDayTone(entries: readonly MonthlyScheduleEntry[]): StatusTone | null {
-  if (entries.length === 0) return null;
-  const tones = entries.map((entry) => statusView(toSystemStatus(entry.overallStatus)).tone);
-  if (tones.includes("action")) return "action";
-  if (tones.includes("waiting")) return "waiting";
-  if (tones.includes("ok")) return "ok";
-  return null;
-}
-
-function formatMonthParam(year: number, month: number): string {
-  const date = new Date(Date.UTC(year, month - 1, 1));
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
+const MAX_MONTH_CELL_CARDS = 3;
 
 export function formatTimezoneLabel(timezone: string): string {
   if (timezone === "Asia/Ho_Chi_Minh") return "Giờ Việt Nam (GMT+7)";
@@ -77,365 +49,667 @@ export function formatCustomDateTime(value: string): string {
   return `${time}, ${day}/${month}/${year}`;
 }
 
-export function ScheduleView({ data, todayVn, canManage }: ScheduleViewProps) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
-  const isCurrentMonth = data.year === todayVn.year && data.month === todayVn.month;
+function buildPlanQueryString(params: {
+  view: CalendarViewMode;
+  date: CalendarDate;
+  platform: PlanPlatformFilter;
+  contentType: PlanContentTypeFilter;
+}): string {
+  const sp = new URLSearchParams();
+  sp.set("view", params.view);
+  sp.set("date", formatDateKey(params.date));
+  if (params.platform !== "all") sp.set("platform", params.platform);
+  if (params.contentType !== "all") sp.set("type", params.contentType);
+  return sp.toString();
+}
 
-  const [selectedDay, setSelectedDay] = useState<number>(() => {
-    if (isCurrentMonth) return todayVn.day;
-    return data.entries[0]?.day ?? 1;
-  });
-  const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
-  const [editDateTime, setEditDateTime] = useState<string>("");
-  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ tone: "ok" | "action"; text: string } | null>(null);
+export function ScheduleView({
+  initialFeed,
+  initialView,
+  initialDate,
+  initialPlatform,
+  initialContentType,
+  todayVn,
+  canManage,
+}: ScheduleViewProps) {
+  const [view, setView] = useState<CalendarViewMode>(initialView);
+  const [anchorDate, setAnchorDate] = useState<CalendarDate>(initialDate);
+  const [platformFilter, setPlatformFilter] = useState<PlanPlatformFilter>(initialPlatform);
+  const [contentTypeFilter, setContentTypeFilter] =
+    useState<PlanContentTypeFilter>(initialContentType);
+  const [feed, setFeed] = useState<PlanFeedResponse>(initialFeed);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [platformMenuOpen, setPlatformMenuOpen] = useState(false);
 
-  const selectedDayEntries = data.entries.filter((entry) => entry.day === selectedDay);
-  const timezoneLabel = formatTimezoneLabel(data.timezone);
+  const abortRef = useRef<AbortController | null>(null);
+  const platformMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const prevMonthParam = formatMonthParam(data.year, data.month - 1);
-  const nextMonthParam = formatMonthParam(data.year, data.month + 1);
-  const currentMonthParam = formatMonthParam(todayVn.year, todayVn.month);
-  const basePath = `/${encodeURIComponent(data.workspaceSlug)}/lich`;
+  const todayKey = useMemo(() => formatDateKey(todayVn), [todayVn]);
+  const range = useMemo(() => getCalendarRange(view, anchorDate), [view, anchorDate]);
+  const basePath = `/${encodeURIComponent(feed.workspaceSlug)}/lich`;
 
-  const leadingBlanks = Array.from({ length: data.firstWeekdayOffset }, (_, index) => index);
-  const days = Array.from({ length: data.daysInMonth }, (_, index) => index + 1);
+  const syncUrl = useCallback(
+    (next: {
+      view: CalendarViewMode;
+      date: CalendarDate;
+      platform: PlanPlatformFilter;
+      contentType: PlanContentTypeFilter;
+    }) => {
+      if (typeof window === "undefined") return;
+      const qs = buildPlanQueryString(next);
+      window.history.replaceState(null, "", `${basePath}?${qs}`);
+    },
+    [basePath],
+  );
 
-  function startReschedule(entry: MonthlyScheduleEntry) {
-    setFeedback(null);
-    setEditingEntryId(entry.id);
-    setEditDateTime(entry.vnInputValue);
-  }
-
-  async function saveReschedule(entry: MonthlyScheduleEntry) {
-    const check = validateScheduleTime(editDateTime);
-    if (!check.ok) {
-      setFeedback({ tone: "action", text: check.message });
-      return;
-    }
-    setBusyEntryId(entry.id);
-    setFeedback(null);
-    try {
-      const response = await fetch(
-        `/${encodeURIComponent(data.workspaceSlug)}/duyet/${entry.contentItemId}/schedule`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            scheduledAt: editDateTime,
-            ...(entry.tiktokPrivacyLevel ? { tiktokPrivacyLevel: entry.tiktokPrivacyLevel } : {}),
-          }),
-          credentials: "same-origin",
-        },
-      );
-      const result = (await response.json().catch(() => null)) as {
-        scheduledAtLabel?: string;
-        message?: string;
-      } | null;
-      if (!response.ok) {
-        setFeedback({
-          tone: "action",
-          text: result?.message ?? "Chưa đổi được giờ đăng. Vui lòng thử lại sau.",
-        });
-        return;
+  // Đóng menu chọn nền tảng khi bấm ra ngoài
+  useEffect(() => {
+    if (!platformMenuOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        platformMenuRef.current &&
+        !platformMenuRef.current.contains(event.target as Node)
+      ) {
+        setPlatformMenuOpen(false);
       }
-      setEditingEntryId(null);
-      setFeedback({
-        tone: "ok",
-        text: result?.scheduledAtLabel
-          ? `Đã đổi lịch đăng sang ${result.scheduledAtLabel} (giờ Việt Nam).`
-          : "Đã cập nhật giờ hẹn đăng.",
-      });
-      router.refresh();
-    } catch {
-      setFeedback({ tone: "action", text: "Không kết nối được. Hãy thử lại sau ít phút." });
-    } finally {
-      setBusyEntryId(null);
     }
-  }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [platformMenuOpen]);
 
-  async function cancelSchedule(entry: MonthlyScheduleEntry) {
-    setBusyEntryId(entry.id);
-    setFeedback(null);
-    try {
-      const response = await fetch(
-        `/${encodeURIComponent(data.workspaceSlug)}/duyet/${entry.contentItemId}/schedule`,
-        {
-          method: "DELETE",
-          credentials: "same-origin",
-        },
-      );
-      const result = (await response.json().catch(() => null)) as { message?: string } | null;
-      if (!response.ok) {
-        setFeedback({
-          tone: "action",
-          text: result?.message ?? "Chưa hủy được lịch đăng. Vui lòng thử lại sau.",
+  const fetchFeedForRange = useCallback(
+    async (
+      nextView: CalendarViewMode,
+      nextDate: CalendarDate,
+      options?: { bypassCache?: boolean },
+    ) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setLoading(true);
+      setLoadError(null);
+
+      try {
+        const sp = new URLSearchParams({
+          view: nextView,
+          date: formatDateKey(nextDate),
         });
-        return;
+        if (options?.bypassCache) {
+          sp.set("refresh", "1");
+        }
+        const response = await fetch(`${basePath}/data?${sp.toString()}`, {
+          credentials: "same-origin",
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          const errBody = (await response.json().catch(() => null)) as { message?: string } | null;
+          setLoadError(errBody?.message ?? "Chưa tải được dữ liệu kế hoạch. Vui lòng thử lại.");
+          return;
+        }
+        const data = (await response.json()) as PlanFeedResponse;
+        setFeed(data);
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setLoadError("Không kết nối được tới máy chủ. Hãy bấm Làm mới để thử lại.");
+      } finally {
+        if (abortRef.current === controller) {
+          setLoading(false);
+        }
       }
-      setEditingEntryId(null);
-      setFeedback({
-        tone: "ok",
-        text: `Đã hủy lịch hẹn của bài "${entry.title}". Bài đã trở về trạng thái Đã duyệt.`,
-      });
-      router.refresh();
-    } catch {
-      setFeedback({ tone: "action", text: "Không kết nối được. Hãy thử lại sau ít phút." });
-    } finally {
-      setBusyEntryId(null);
-    }
+    },
+    [basePath],
+  );
+
+  function handleChangeView(nextView: CalendarViewMode) {
+    if (nextView === view) return;
+    setView(nextView);
+    setSelectedItemId(null);
+    setSelectedDayKey(null);
+    syncUrl({
+      view: nextView,
+      date: anchorDate,
+      platform: platformFilter,
+      contentType: contentTypeFilter,
+    });
+    void fetchFeedForRange(nextView, anchorDate);
   }
 
-  const editValidation = editingEntryId ? validateScheduleTime(editDateTime) : null;
+  function handleStep(direction: -1 | 1) {
+    const nextDate = stepCalendarAnchor(view, anchorDate, direction);
+    setAnchorDate(nextDate);
+    setSelectedItemId(null);
+    setSelectedDayKey(null);
+    syncUrl({
+      view,
+      date: nextDate,
+      platform: platformFilter,
+      contentType: contentTypeFilter,
+    });
+    void fetchFeedForRange(view, nextDate);
+  }
+
+  function handleGoToday() {
+    setAnchorDate(todayVn);
+    setSelectedItemId(null);
+    setSelectedDayKey(null);
+    syncUrl({
+      view,
+      date: todayVn,
+      platform: platformFilter,
+      contentType: contentTypeFilter,
+    });
+    void fetchFeedForRange(view, todayVn);
+  }
+
+  function handleChangePlatform(nextPlatform: PlanPlatformFilter) {
+    setPlatformFilter(nextPlatform);
+    setPlatformMenuOpen(false);
+    syncUrl({
+      view,
+      date: anchorDate,
+      platform: nextPlatform,
+      contentType: contentTypeFilter,
+    });
+  }
+
+  function handleChangeContentType(nextType: PlanContentTypeFilter) {
+    setContentTypeFilter(nextType);
+    syncUrl({
+      view,
+      date: anchorDate,
+      platform: platformFilter,
+      contentType: nextType,
+    });
+  }
+
+  function handleRefresh() {
+    setFeedback(null);
+    void fetchFeedForRange(view, anchorDate, { bypassCache: true });
+  }
+
+  function handleScheduleChanged(feedbackText: string) {
+    setFeedback(feedbackText);
+    setSelectedItemId(null);
+    void fetchFeedForRange(view, anchorDate, { bypassCache: true });
+  }
+
+  const filteredItems = useMemo(
+    () =>
+      filterPlanItems(feed.items, {
+        platform: platformFilter,
+        contentType: contentTypeFilter,
+      }),
+    [feed.items, platformFilter, contentTypeFilter],
+  );
+
+  const itemsByDateKey = useMemo(() => {
+    const map = new Map<string, PlanItem[]>();
+    for (const item of filteredItems) {
+      const list = map.get(item.dateKey) ?? [];
+      list.push(item);
+      map.set(item.dateKey, list);
+    }
+    return map;
+  }, [filteredItems]);
+
+  const summary = useMemo(() => summarizePlanItems(filteredItems), [filteredItems]);
+
+  const selectedItem = useMemo(
+    () => filteredItems.find((item) => item.id === selectedItemId) ?? null,
+    [filteredItems, selectedItemId],
+  );
+
+  const selectedDayCell = useMemo(
+    () => (selectedDayKey ? range.cells.find((c) => c.dateKey === selectedDayKey) ?? null : null),
+    [range.cells, selectedDayKey],
+  );
+
+  const selectedDayItems = useMemo(
+    () => (selectedDayKey ? (itemsByDateKey.get(selectedDayKey) ?? []) : []),
+    [itemsByDateKey, selectedDayKey],
+  );
+
+  const currentReturnTo = `${basePath}?${buildPlanQueryString({
+    view,
+    date: anchorDate,
+    platform: platformFilter,
+    contentType: contentTypeFilter,
+  })}`;
 
   return (
-    <div className="flex flex-col gap-6">
-      {feedback && <Notice tone={feedback.tone} title={feedback.text} />}
+    <div className="flex flex-col gap-4">
+      {feedback && <Notice tone="ok" title={feedback} />}
+      {loadError && <Notice tone="action" title={loadError} />}
 
-      <Card
-        title={data.monthLabel}
-        description={`Múi giờ: ${timezoneLabel} · Bấm vào một ngày để xem các bài hẹn đăng trong ngày đó.`}
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Badge tone="ok" icon="✓" label="Đã hẹn / Đã đăng" />
-            <Badge tone="waiting" icon="⏳" label="Đang đăng" />
-            <Badge tone="action" icon="!" label="Lỗi – cần xử lý" />
-          </div>
-
-          <nav aria-label="Chuyển tháng" className="flex flex-wrap items-center gap-2">
-            <Link
-              href={`${basePath}?month=${prevMonthParam}`}
-              className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              ← Tháng trước
-            </Link>
-            {!isCurrentMonth && (
-              <Link
-                href={`${basePath}?month=${currentMonthParam}`}
-                className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                Tháng này
-              </Link>
-            )}
-            <Link
-              href={`${basePath}?month=${nextMonthParam}`}
-              className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Tháng sau →
-            </Link>
-          </nav>
-        </div>
-
-        <div className="grid grid-cols-7 gap-2 text-center">
-          {WEEKDAY_HEADERS.map((weekday) => (
+      {/* Banner thiếu quyền đọc bài của từng nền tảng (không phá trang) */}
+      {feed.issues.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {feed.issues.map((issue) => (
             <div
-              key={weekday}
-              className="py-2 text-caption font-semibold text-muted-foreground"
+              key={`${issue.platform}-${issue.reason}`}
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-state-waiting-border bg-state-waiting-bg/75 px-3.5 py-2.5 text-body text-foreground"
             >
-              {weekday}
+              <div className="flex items-center gap-2">
+                <PlatformIcon platform={issue.platform} tone="brand" size={16} />
+                <div className="flex flex-col">
+                  <span className="font-medium">{issue.message}</span>
+                  {!issue.canReconnectViaOAuth && (
+                    <span className="text-caption text-muted-foreground">
+                      Vào Cài đặt → Kết nối kênh để cập nhật token có quyền đọc bài (
+                      {issue.platform === "facebook"
+                        ? "pages_read_engagement"
+                        : "instagram_basic"}
+                      ).
+                    </span>
+                  )}
+                </div>
+              </div>
+              {issue.canReconnectViaOAuth && canManage && (
+                <a
+                  href={`/api/tiktok/connect?workspace=${encodeURIComponent(
+                    feed.workspaceSlug,
+                  )}&returnTo=${encodeURIComponent(currentReturnTo)}`}
+                  className="inline-flex min-h-touch shrink-0 items-center justify-center rounded-control border border-primary bg-surface px-3 text-caption font-semibold text-brand-dark transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                >
+                  Kết nối lại TikTok
+                </a>
+              )}
             </div>
           ))}
+        </div>
+      )}
 
-          {leadingBlanks.map((blank) => (
-            <div key={`blank-${blank}`} aria-hidden="true" />
-          ))}
-
-          {days.map((day) => {
-            const entriesForDay = data.entries.filter((entry) => entry.day === day);
-            const tone = getDayTone(entriesForDay);
-            const isSelected = selectedDay === day;
-            const isToday = isCurrentMonth && day === todayVn.day;
-
-            return (
+      {/* Thanh công cụ kiểu Meta Business Suite */}
+      <div className="flex flex-col gap-3 rounded-card border border-border bg-surface p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Trái: Tuần | Tháng + Điều hướng trước / Hôm nay / sau */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Chế độ xem lịch"
+              className="inline-flex rounded-control border border-input bg-background p-0.5"
+            >
               <button
-                key={day}
                 type="button"
-                onClick={() => setSelectedDay(day)}
-                aria-pressed={isSelected}
+                aria-pressed={view === "week"}
+                onClick={() => handleChangeView("week")}
                 className={[
-                  "flex min-h-[56px] cursor-pointer flex-col items-center justify-center rounded-control border px-2 py-2 text-body font-semibold transition-colors",
-                  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  tone
-                    ? DAY_TONE_CLASSES[tone]
-                    : "border-border bg-surface text-foreground hover:border-primary",
-                  isSelected ? "ring-2 ring-ring ring-offset-1" : "",
+                  "min-h-touch cursor-pointer rounded-control px-3 text-body font-semibold transition-colors",
+                  view === "week"
+                    ? "bg-surface text-brand-dark shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
                 ].join(" ")}
               >
-                <span className={isToday ? "underline decoration-2 underline-offset-4" : undefined}>
-                  {day}
-                </span>
-                {entriesForDay.length > 0 && (
-                  <span className="text-caption font-normal">
-                    {entriesForDay.length} bài
-                  </span>
-                )}
+                Tuần
               </button>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                aria-pressed={view === "month"}
+                onClick={() => handleChangeView("month")}
+                className={[
+                  "min-h-touch cursor-pointer rounded-control px-3 text-body font-semibold transition-colors",
+                  view === "month"
+                    ? "bg-surface text-brand-dark shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                ].join(" ")}
+              >
+                Tháng
+              </button>
+            </div>
 
-        <div className="mt-6 border-t border-border pt-6">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-section font-semibold text-foreground">
-              Bài viết ngày {formatVnDate(data.year, data.month, selectedDay)}
-            </h3>
-            <span className="text-caption text-muted-foreground">
-              Tổng tháng này: {data.entries.length} lượt hẹn
-            </span>
+            <div className="inline-flex items-center gap-1">
+              <button
+                type="button"
+                aria-label={view === "week" ? "Tuần trước" : "Tháng trước"}
+                onClick={() => handleStep(-1)}
+                className="inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-2.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                onClick={handleGoToday}
+                className="inline-flex min-h-touch cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Hôm nay
+              </button>
+              <button
+                type="button"
+                aria-label={view === "week" ? "Tuần sau" : "Tháng sau"}
+                onClick={() => handleStep(1)}
+                className="inline-flex min-h-touch min-w-touch cursor-pointer items-center justify-center rounded-control border border-input bg-surface px-2.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                →
+              </button>
+            </div>
           </div>
 
-          {data.entries.length === 0 ? (
-            <div className="mt-4 rounded-control border border-border bg-background p-5">
-              <p className="text-body font-semibold text-foreground">Chưa có bài hẹn giờ</p>
-              <p className="mt-1 text-body text-muted-foreground">
-                Tháng {data.month}/{data.year} chưa có bài nào được hẹn giờ đăng. Hãy mở bài đã duyệt ở màn Duyệt và bấm &ldquo;Chọn giờ đăng&rdquo;.
-              </p>
-            </div>
-          ) : selectedDayEntries.length === 0 ? (
-            <p className="mt-3 text-body text-muted-foreground">
-              Chưa có bài hẹn giờ trong ngày {formatVnDate(data.year, data.month, selectedDay)}. Bấm vào các ngày có đánh dấu số bài trên lịch để xem chi tiết.
-            </p>
-          ) : (
-            <div className="mt-4 flex flex-col gap-3">
-              {selectedDayEntries.map((entry) => {
-                const isEditing = editingEntryId === entry.id;
-                const isBusy = pending && busyEntryId === entry.id;
-                const channelSummary = entry.channels
-                  .map((ch) => CHANNEL_LABELS[ch.channel] ?? ch.channel)
-                  .join(", ");
+          {/* Giữa: Tiêu đề tháng / năm */}
+          <h2 className="text-section font-semibold text-foreground">
+            {range.titleLabel}
+          </h2>
 
-                return (
-                  <div
-                    key={entry.id}
-                    className="flex flex-col gap-3 rounded-control border border-border bg-background p-4"
-                  >
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="flex flex-col gap-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            href={`/${encodeURIComponent(data.workspaceSlug)}/duyet?item=${encodeURIComponent(entry.contentItemId)}`}
-                            className="text-body font-semibold text-foreground underline-offset-2 hover:text-brand-dark hover:underline"
-                          >
-                            {entry.title}
-                          </Link>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                          <span className="font-semibold text-foreground">{entry.timeLabel}</span>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1.5">
-                            {entry.channels.map((ch) => (
-                              <span
-                                key={ch.jobId}
-                                className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-2 py-0.5 text-caption text-foreground"
-                              >
-                                <PlatformIcon platform={ch.channel} tone="brand" size={14} />
-                                <span>{CHANNEL_LABELS[ch.channel] ?? ch.channel}</span>
-                              </span>
-                            ))}
+          {/* Phải: Bộ lọc Loại nội dung, Chia sẻ lên (có icon), Làm mới */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Bộ lọc Loại nội dung */}
+            <label className="inline-flex items-center gap-1.5 text-caption text-muted-foreground">
+              <span className="sr-only">Loại nội dung</span>
+              <select
+                aria-label="Loại nội dung"
+                value={contentTypeFilter}
+                onChange={(event) =>
+                  handleChangeContentType(event.target.value as PlanContentTypeFilter)
+                }
+                className="min-h-touch rounded-control border border-input bg-surface px-2.5 text-body font-medium text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <option value="all">Loại nội dung: Tất cả</option>
+                <option value="image">Loại nội dung: Ảnh</option>
+                <option value="video">Loại nội dung: Video</option>
+              </select>
+            </label>
+
+            {/* Bộ lọc Chia sẻ lên (có biểu tượng nền tảng) */}
+            <div ref={platformMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={platformMenuOpen}
+                onClick={() => setPlatformMenuOpen((open) => !open)}
+                className="inline-flex min-h-touch cursor-pointer items-center gap-2 rounded-control border border-input bg-surface px-3 text-body font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {platformFilter !== "all" && (
+                  <PlatformIcon platform={platformFilter} tone="brand" size={16} />
+                )}
+                <span>
+                  Chia sẻ lên:{" "}
+                  {platformFilter === "all" ? "Tất cả" : PLATFORM_LABELS[platformFilter]}
+                </span>
+                <span aria-hidden="true" className="text-caption text-muted-foreground">
+                  ▾
+                </span>
+              </button>
+
+              {platformMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Chia sẻ lên"
+                  className="absolute right-0 z-20 mt-1 w-52 rounded-card border border-border bg-surface p-1 shadow-md"
+                >
+                  {(
+                    [
+                      { value: "all", label: "Tất cả nền tảng" },
+                      { value: "facebook", label: "Facebook" },
+                      { value: "instagram", label: "Instagram" },
+                      { value: "tiktok", label: "TikTok" },
+                    ] as const
+                  ).map((option) => {
+                    const active = platformFilter === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => handleChangePlatform(option.value)}
+                        className={[
+                          "flex min-h-touch w-full cursor-pointer items-center gap-2 rounded-control px-2.5 text-left text-body transition-colors",
+                          active
+                            ? "bg-primary-soft font-semibold text-brand-dark"
+                            : "text-foreground hover:bg-background",
+                        ].join(" ")}
+                      >
+                        {option.value !== "all" ? (
+                          <PlatformIcon platform={option.value} tone="brand" size={16} />
+                        ) : (
+                          <span className="inline-block h-4 w-4 text-center text-caption text-muted-foreground">
+                            ◎
                           </span>
-                          <span className="sr-only">{channelSummary}</span>
-                          <span>· Người hẹn: {entry.actorName}</span>
-                        </div>
+                        )}
+                        <span>{option.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Nút Làm mới */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleRefresh}
+              className="inline-flex min-h-touch cursor-pointer items-center gap-1.5 rounded-control border border-input bg-surface px-3 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60"
+            >
+              <span>{loading ? "Đang tải…" : "Làm mới"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Chú thích màu trạng thái + múi giờ */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-caption text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 rounded-sm border border-state-ok/40 bg-state-ok-bg"
+              />
+              <span className="font-medium text-foreground">Đã đăng</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 rounded-sm border border-state-waiting-border bg-state-waiting-bg"
+              />
+              <span className="font-medium text-foreground">Đã lên lịch</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-3 w-3 rounded-sm border border-state-action-border bg-state-action-bg"
+              />
+              <span className="font-medium text-foreground">Lỗi / đăng thất bại</span>
+            </span>
+          </div>
+          <span>Múi giờ: {formatTimezoneLabel(feed.timezone)}</span>
+        </div>
+      </div>
+
+      {/* Bố cục 2 cột: Lịch chính (trái) + Chi tiết / Tóm tắt (phải) */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="min-w-0 rounded-card border border-border bg-surface p-3">
+          {view === "week" ? (
+            /* LỊCH TUẦN: 7 cột bắt đầu Chủ nhật (CN 6, T2 7, ..., T7 12) */
+            <div className="overflow-x-auto">
+              <div className="grid min-w-[720px] grid-cols-7 gap-2">
+                {range.cells.map((cell) => {
+                  const isToday = cell.dateKey === todayKey;
+                  const isFuture = compareCalendarDates(cell, todayVn) > 0;
+                  const dayItems = itemsByDateKey.get(cell.dateKey) ?? [];
+
+                  return (
+                    <div
+                      key={cell.dateKey}
+                      className={[
+                        "flex min-h-[420px] flex-col rounded-control border",
+                        isToday
+                          ? "border-primary bg-primary-soft/35"
+                          : "border-border bg-background/50",
+                      ].join(" ")}
+                    >
+                      <div
+                        className={[
+                          "flex items-center justify-between border-b px-2.5 py-2",
+                          isToday
+                            ? "border-primary/40 bg-primary-soft text-brand-dark"
+                            : "border-border bg-surface text-foreground",
+                        ].join(" ")}
+                      >
+                        <span className="text-body font-semibold">{cell.headerLabel}</span>
+                        {isToday && (
+                          <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
+                            Hôm nay
+                          </span>
+                        )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          status={toSystemStatus(entry.overallStatus)}
-                          context={{
-                            scheduledAtLabel:
-                              entry.overallStatus === "scheduled"
-                                ? entry.scheduledAtLabel
-                                : undefined,
-                          }}
-                        />
-                        {canManage && entry.canModify && !isEditing && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={pending || busyEntryId !== null}
-                              onClick={() => startReschedule(entry)}
-                              className="inline-flex min-h-touch cursor-pointer items-center rounded-control border border-input bg-surface px-3 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                            >
-                              Đổi giờ
-                            </button>
-                            <button
-                              type="button"
-                              disabled={pending || busyEntryId !== null}
-                              onClick={() => startTransition(() => cancelSchedule(entry))}
-                              className="inline-flex min-h-touch cursor-pointer items-center rounded-control border border-state-action-border bg-surface px-3 text-body font-semibold text-state-action transition-colors hover:bg-state-action-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                            >
-                              {isBusy ? "Đang hủy…" : "Hủy hẹn"}
-                            </button>
-                          </>
+                      <div className="flex flex-1 flex-col gap-2 p-2">
+                        {dayItems.length > 0 ? (
+                          dayItems.map((item) => (
+                            <PlanCard
+                              key={item.id}
+                              item={item}
+                              selected={selectedItemId === item.id}
+                              variant="week"
+                              onSelect={(picked) => {
+                                setSelectedItemId(picked.id);
+                                setSelectedDayKey(null);
+                              }}
+                            />
+                          ))
+                        ) : (
+                          <div className="flex flex-1 items-start justify-center pt-4">
+                            <span className="text-caption text-muted-foreground/60">
+                              {isFuture ? "Trống" : ""}
+                            </span>
+                          </div>
                         )}
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            /* LỊCH THÁNG: lưới tuần × 7, bắt đầu Chủ nhật, tối đa 3 thẻ + "+N bài khác" */
+            <div className="overflow-x-auto">
+              <div className="min-w-[680px]">
+                <div className="grid grid-cols-7 gap-1.5 pb-2 text-center">
+                  {SUNDAY_FIRST_WEEKDAYS.map((weekday) => (
+                    <div
+                      key={weekday}
+                      className="py-1 text-caption font-semibold text-muted-foreground"
+                    >
+                      {weekday}
+                    </div>
+                  ))}
+                </div>
 
-                    {entry.lastError &&
-                      (entry.overallStatus === "failed" ||
-                        entry.overallStatus === "needs_review") && (
-                        <div className="rounded-control border border-state-action-border bg-state-action-bg px-3 py-2 text-caption text-state-action">
-                          <span className="font-semibold">Lý do: </span>
-                          <span className="text-foreground">{entry.lastError}</span>
-                        </div>
-                      )}
+                <div className="grid grid-cols-7 gap-1.5">
+                  {range.cells.map((cell) => {
+                    const isToday = cell.dateKey === todayKey;
+                    const isFuture = compareCalendarDates(cell, todayVn) > 0;
+                    const isSelectedDay = selectedDayKey === cell.dateKey;
+                    const dayItems = itemsByDateKey.get(cell.dateKey) ?? [];
+                    const visibleItems = dayItems.slice(0, MAX_MONTH_CELL_CARDS);
+                    const overflowCount = Math.max(0, dayItems.length - MAX_MONTH_CELL_CARDS);
 
-                    {isEditing && (
-                      <div className="flex flex-wrap items-end justify-between gap-3 rounded-control border border-primary/40 bg-surface p-3">
-                        <div className="flex flex-1 flex-col gap-1.5">
-                          <label
-                            htmlFor={`reschedule-${entry.id}`}
-                            className="text-caption font-semibold text-foreground"
+                    return (
+                      <div
+                        key={cell.dateKey}
+                        onClick={() => {
+                          setSelectedItemId(null);
+                          setSelectedDayKey(cell.dateKey);
+                        }}
+                        className={[
+                          "flex min-h-[126px] cursor-pointer flex-col gap-1 rounded-control border p-1.5 transition-colors",
+                          isToday
+                            ? "border-primary bg-primary-soft/35"
+                            : cell.inCurrentMonth
+                              ? "border-border bg-surface hover:border-primary/60"
+                              : "border-border/60 bg-background/60 text-muted-foreground opacity-75 hover:border-primary/40",
+                          isSelectedDay ? "ring-2 ring-ring ring-offset-1" : "",
+                        ].join(" ")}
+                      >
+                        <div className="flex items-center justify-between px-0.5">
+                          <span
+                            className={[
+                              "inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-caption font-semibold tabular-nums",
+                              isToday
+                                ? "bg-primary text-primary-foreground"
+                                : cell.inCurrentMonth
+                                  ? "text-foreground"
+                                  : "text-muted-foreground",
+                            ].join(" ")}
                           >
-                            Chọn giờ đăng mới (giờ Việt Nam)
-                          </label>
-                          <input
-                            id={`reschedule-${entry.id}`}
-                            type="datetime-local"
-                            value={editDateTime}
-                            min={getMinScheduleInput()}
-                            onChange={(event) => setEditDateTime(event.target.value)}
-                            className="min-h-touch w-full max-w-xs rounded-control border border-input bg-background px-3 py-2 text-body text-foreground focus:border-primary focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                          />
-                          {editValidation?.ok ? (
-                            <p className="text-caption font-medium text-state-ok">
-                              Sẽ đăng lúc {editValidation.vnLabel} (giờ Việt Nam)
-                            </p>
-                          ) : (
-                            <p className="text-caption text-state-waiting">
-                              {editValidation?.message}
-                            </p>
+                            {cell.day}
+                          </span>
+                          {dayItems.length === 0 && isFuture && cell.inCurrentMonth && (
+                            <span className="text-[11px] text-muted-foreground/50">Trống</span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="secondary"
-                            type="button"
-                            disabled={pending || busyEntryId !== null}
-                            onClick={() => setEditingEntryId(null)}
-                          >
-                            Đóng
-                          </Button>
-                          <Button
-                            variant="primary"
-                            type="button"
-                            disabled={pending || busyEntryId !== null || !editValidation?.ok}
-                            onClick={() => startTransition(() => saveReschedule(entry))}
-                          >
-                            {isBusy ? "Đang lưu…" : "Lưu giờ mới"}
-                          </Button>
+
+                        <div className="flex flex-1 flex-col gap-1">
+                          {visibleItems.map((item) => (
+                            <PlanCard
+                              key={item.id}
+                              item={item}
+                              selected={selectedItemId === item.id}
+                              variant="month"
+                              onSelect={(picked) => {
+                                setSelectedItemId(picked.id);
+                                setSelectedDayKey(null);
+                              }}
+                            />
+                          ))}
+                          {overflowCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedItemId(null);
+                                setSelectedDayKey(cell.dateKey);
+                              }}
+                              className="cursor-pointer rounded px-1.5 py-0.5 text-left text-caption font-semibold text-brand-dark hover:bg-primary-soft"
+                            >
+                              +{overflowCount} bài khác
+                            </button>
+                          )}
                         </div>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </div>
-      </Card>
+
+        {/* Panel phải: chi tiết bài / danh sách ngày / tóm tắt */}
+        <div className="xl:sticky xl:top-20 xl:self-start">
+          <PlanDetailPanel
+            workspaceSlug={feed.workspaceSlug}
+            rangeTitle={range.titleLabel}
+            summary={summary}
+            selectedItem={selectedItem}
+            allItems={feed.items}
+            selectedDayLabel={
+              selectedDayCell
+                ? `Ngày ${formatVnDate(
+                    selectedDayCell.year,
+                    selectedDayCell.month,
+                    selectedDayCell.day,
+                  )}`
+                : null
+            }
+            selectedDayItems={selectedDayItems}
+            canManage={canManage}
+            onSelectItem={(picked) => {
+              setSelectedItemId(picked.id);
+              setSelectedDayKey(null);
+            }}
+            onClearSelection={() => {
+              setSelectedItemId(null);
+              setSelectedDayKey(null);
+            }}
+            onScheduleChanged={handleScheduleChanged}
+          />
+        </div>
+      </div>
     </div>
   );
 }

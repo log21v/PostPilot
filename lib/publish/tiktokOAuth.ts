@@ -8,8 +8,9 @@ export const TIKTOK_AUTH_URL = "https://www.tiktok.com/v2/auth/authorize/";
 export const TIKTOK_TOKEN_URL = "https://open.tiktokapis.com/v2/oauth/token/";
 export const TIKTOK_USER_INFO_URL =
   "https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name";
-export const TIKTOK_SCOPES = "user.info.basic,video.publish";
+export const TIKTOK_SCOPES = "user.info.basic,video.publish,video.list";
 export const TIKTOK_REQUIRED_PUBLISH_SCOPE = "video.publish";
+export const TIKTOK_REQUIRED_READ_SCOPE = "video.list";
 export const DEFAULT_APP_BASE_URL = "https://post-pilot-azure-ten.vercel.app";
 export const TIKTOK_STATE_COOKIE = "pp_tiktok_oauth_state";
 
@@ -179,6 +180,10 @@ export function parseTikTokScopes(rawScope?: string | null): string[] {
 
 export function hasTikTokPublishScope(rawScope?: string | null): boolean {
   return parseTikTokScopes(rawScope).includes(TIKTOK_REQUIRED_PUBLISH_SCOPE);
+}
+
+export function hasTikTokReadScope(rawScope?: string | null): boolean {
+  return parseTikTokScopes(rawScope).includes(TIKTOK_REQUIRED_READ_SCOPE);
 }
 
 export function buildTikTokAuthorizeUrl(params: {
