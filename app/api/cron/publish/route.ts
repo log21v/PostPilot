@@ -1,11 +1,51 @@
-// Người giữ: Ngân (C14, C15). Supabase Cron gọi endpoint này mỗi 1 phút (D17).
-// Khung tạm: chỉ kiểm khóa bí mật, chưa đăng gì. Logic đăng làm ở C14/C15.
+// Người giữ: Ngân (C14, C15). Supabase Cron (pg_cron + pg_net) gọi endpoint này mỗi 1 phút (D17).
+import { createHash, timingSafeEqual } from "node:crypto";
 import { serverEnv } from "@/lib/env";
+import { MAX_JOBS_PER_RUN, runDueScheduleJobs } from "@/lib/scheduler/runner";
+
+/**
+ * Ngân sách thời gian serverless (giây): mỗi lần chạy nhặt tối đa 3 job để đảm bảo
+ * hoàn tất an toàn trong giới hạn 120 giây (kể cả carousel nhiều ảnh hoặc video/Reels/TikTok).
+ */
+export const maxDuration = 120;
+
+function isAuthorizedCronRequest(authHeader: string | null, expectedSecret: string): boolean {
+  if (!authHeader || !expectedSecret) return false;
+  const expected = `Bearer ${expectedSecret}`;
+  const a = createHash("sha256").update(authHeader, "utf8").digest();
+  const b = createHash("sha256").update(expected, "utf8").digest();
+  return timingSafeEqual(a, b);
+}
 
 export async function POST(request: Request) {
-  const auth = request.headers.get("authorization");
-  if (auth !== `Bearer ${serverEnv().CRON_SECRET}`) {
+  let expectedSecret: string;
+  try {
+    expectedSecret = serverEnv().CRON_SECRET;
+  } catch {
+    return Response.json({ ok: false, message: "Chưa cấu hình khóa chạy lịch." }, { status: 500 });
+  }
+
+  if (!isAuthorizedCronRequest(request.headers.get("authorization"), expectedSecret)) {
     return new Response("Unauthorized", { status: 401 });
   }
-  return Response.json({ ok: true, published: 0, note: "Chưa có logic đăng (C14/C15)" });
+
+  try {
+    const summary = await runDueScheduleJobs({ limit: MAX_JOBS_PER_RUN });
+    return Response.json(
+      {
+        ok: true,
+        processed: summary.processed,
+        published: summary.published,
+        retrying: summary.retrying,
+        failed: summary.failed,
+        needsReview: summary.needsReview,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch {
+    return Response.json(
+      { ok: false, message: "Chưa chạy được phiên đăng theo lịch." },
+      { status: 500, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 }
