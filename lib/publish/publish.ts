@@ -6,8 +6,14 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { decryptToken } from "@/lib/supabase/crypto";
 import { serverEnv } from "@/lib/env";
 import { signedImageForPublish, validateInstagramImage, PublishImageError } from "./image";
-import { MetaInputError, MetaRejectionError, publishFacebookPhoto } from "./facebook";
-import { publishInstagramPhoto } from "./instagram";
+import {
+  MetaInputError,
+  MetaRejectionError,
+  publishFacebookMultiPhoto,
+  publishFacebookPhoto,
+} from "./facebook";
+import { publishInstagramCarousel, publishInstagramPhoto } from "./instagram";
+import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "./limits";
 
 type Channel = "facebook" | "instagram";
 export interface ChannelResult {
@@ -101,32 +107,104 @@ async function runChannel(variant: VariantRow, actorId: string): Promise<Channel
     } catch {
       throw new PublishPreflightError("token", "Token không dùng được. Cần kết nối lại kênh.");
     }
-    const assetId = variant.asset_ids[0];
-    if (!assetId || variant.asset_ids.length !== 1) {
-      throw new PublishPreflightError("asset", "Bài đăng cần đúng một ảnh trong kho riêng.");
+    const assetIds = Array.isArray(variant.asset_ids) ? variant.asset_ids : [];
+    const maxImages = channel === "instagram" ? MAX_INSTAGRAM_IMAGES : MAX_FACEBOOK_IMAGES;
+    if (assetIds.length < 1) {
+      throw new PublishPreflightError("asset", "Bài đăng cần ít nhất 1 ảnh trong kho riêng.");
     }
-    const { data: asset, error: assetError } = await db.from("assets")
-      .select("storage_path").eq("id", assetId)
-      .eq("workspace_id", variant.workspace_id).maybeSingle();
-    if (assetError || !asset) {
+    if (assetIds.length > maxImages) {
+      throw new PublishPreflightError(
+        "asset",
+        channel === "instagram"
+          ? `Instagram chỉ nhận tối đa ${MAX_INSTAGRAM_IMAGES} ảnh. Hãy bớt ảnh hoặc bỏ kênh Instagram.`
+          : `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh.`,
+      );
+    }
+    if (new Set(assetIds).size !== assetIds.length) {
+      throw new PublishPreflightError("asset", "Danh sách ảnh của bài bị trùng lặp.");
+    }
+    const { data: assetRows, error: assetError } = await db
+      .from("assets")
+      .select("id,storage_path")
+      .eq("workspace_id", variant.workspace_id)
+      .in("id", assetIds);
+    if (assetError || !assetRows) {
       throw new PublishPreflightError("asset", "Không tìm thấy ảnh của bài trong kho riêng.");
+    }
+    const assetById = new Map(
+      (assetRows as { id: string; storage_path: string }[]).map((row) => [row.id, row.storage_path]),
+    );
+    const storagePaths: string[] = [];
+    for (const assetId of assetIds) {
+      const storagePath = assetById.get(assetId);
+      if (!storagePath) {
+        throw new PublishPreflightError("asset", "Không tìm thấy ảnh của bài trong kho riêng.");
+      }
+      storagePaths.push(storagePath);
     }
     if ((channel === "facebook" && !connection.page_id) ||
         (channel === "instagram" && !connection.ig_id)) {
       throw new PublishPreflightError("connection", "Kênh chưa có mã trang để đăng.");
     }
-    if (channel === "instagram") await validateInstagramImage(asset.storage_path, variant.workspace_id);
-    const imageUrl = await signedImageForPublish(asset.storage_path, variant.workspace_id);
+    const isMulti = storagePaths.length >= 2;
+    if (channel === "instagram") {
+      for (let i = 0; i < storagePaths.length; i += 1) {
+        try {
+          await validateInstagramImage(storagePaths[i], variant.workspace_id);
+        } catch (err) {
+          if (isMulti && err instanceof PublishImageError) {
+            throw new PublishImageError(`Ảnh ${i + 1}: ${err.message}`);
+          }
+          throw err;
+        }
+      }
+    }
+    const imageUrls: string[] = [];
+    for (let i = 0; i < storagePaths.length; i += 1) {
+      try {
+        imageUrls.push(await signedImageForPublish(storagePaths[i], variant.workspace_id));
+      } catch (err) {
+        if (isMulti && err instanceof PublishImageError) {
+          throw new PublishImageError(`Ảnh ${i + 1}: ${err.message}`);
+        }
+        throw err;
+      }
+    }
     const version = serverEnv().META_GRAPH_VERSION;
-    // A timed-out request may already have created a post. Never retry it blindly.
-    externalCallStarted = true;
-    const published = channel === "facebook"
-      ? await publishFacebookPhoto({
-          pageId: connection.page_id!, accessToken: token, imageUrl, caption: variant.body, version,
-        })
-      : await publishInstagramPhoto({
-          igId: connection.ig_id!, accessToken: token, imageUrl, caption: variant.body, version,
-        });
+    let published: { platformPostId: string };
+    if (!isMulti) {
+      // A timed-out request may already have created a post. Never retry it blindly.
+      externalCallStarted = true;
+      published = channel === "facebook"
+        ? await publishFacebookPhoto({
+            pageId: connection.page_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
+          })
+        : await publishInstagramPhoto({
+            igId: connection.ig_id!, accessToken: token, imageUrl: imageUrls[0], caption: variant.body, version,
+          });
+    } else {
+      // Nhiều ảnh: chỉ bật externalCallStarted ngay trước bước công khai cuối (/feed hoặc /media_publish).
+      const onFinalPublishStart = () => {
+        externalCallStarted = true;
+      };
+      published = channel === "facebook"
+        ? await publishFacebookMultiPhoto({
+            pageId: connection.page_id!,
+            accessToken: token,
+            imageUrls,
+            caption: variant.body,
+            version,
+            onFinalPublishStart,
+          })
+        : await publishInstagramCarousel({
+            igId: connection.ig_id!,
+            accessToken: token,
+            imageUrls,
+            caption: variant.body,
+            version,
+            onFinalPublishStart,
+          });
+    }
     const postId = published.platformPostId;
     const saved = await db.from("publish_records")
       .update({ status: "success", platform_post_id: postId, error: null,

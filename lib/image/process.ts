@@ -118,6 +118,10 @@ export async function processOriginalImage(
   return {
     assetId: igId,
     fbAssetId: fbId,
+    width: igResult.width,
+    height: igResult.height,
+    fbWidth: fbResult.width,
+    fbHeight: fbResult.height,
     igAction: igResult.action,
     padded: igResult.padded,
     flags: analysis?.flags ?? [],

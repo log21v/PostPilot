@@ -1,20 +1,29 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { getAvatarInitial, hasLink, parseCaptionSegments } from "./captionLogic";
+import {
+  clampCarouselIndex,
+  clampInstagramCarouselRatio,
+  getCarouselDotWindow,
+  resolvePreviewImageUrls,
+} from "./carouselLogic";
 import { ImageLightbox } from "./ImageLightbox";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface InstagramPostPreviewProps {
   username: string;
   caption: string;
+  /** Đường dẫn 1 ảnh (tương thích ngược). Nếu truyền `imageUrls`, ưu tiên `imageUrls`. */
   imageUrl?: string | null;
+  /** Danh sách nhiều ảnh carousel theo đúng thứ tự đăng bài (tối đa 20). */
+  imageUrls?: readonly string[];
   imageAlt?: string;
   device?: PreviewDevice;
   /** Giới hạn chiều cao ảnh trong khung xem trước để thấy đầu bài, ảnh và hàng nút trong một lần nhìn. */
   imageMaxHeightClass?: string;
   /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
-  onImageClick?: () => void;
+  onImageClick?: (index: number) => void;
 }
 
 function isLongInstagramCaption(caption: string): boolean {
@@ -91,10 +100,32 @@ function BookmarkIcon() {
   );
 }
 
+function CarouselArrowIcon({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-4 w-4"
+    >
+      {direction === "left" ? (
+        <path d="M12.5 4.5 7 10l5.5 5.5" />
+      ) : (
+        <path d="M7.5 4.5 13 10l-5.5 5.5" />
+      )}
+    </svg>
+  );
+}
+
 export function InstagramPostPreview({
   username,
   caption,
   imageUrl,
+  imageUrls,
   imageAlt,
   device = "desktop",
   imageMaxHeightClass = "max-h-[38vh]",
@@ -102,7 +133,34 @@ export function InstagramPostPreview({
 }: InstagramPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const imageButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [detectedRatio, setDetectedRatio] = useState<{ url: string; ratio: number } | null>(null);
+  const [slideState, setSlideState] = useState<{ key: string; index: number }>({
+    key: "",
+    index: 0,
+  });
+
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+
+  const resolvedUrls = useMemo(
+    () => resolvePreviewImageUrls(imageUrls, imageUrl),
+    [imageUrls, imageUrl],
+  );
+  const urlsKey = resolvedUrls.join("\0");
+  const total = resolvedUrls.length;
+  const activeIndex =
+    slideState.key === urlsKey ? clampCarouselIndex(slideState.index, total) : 0;
+
+  const firstUrl = resolvedUrls[0] ?? "";
+  const carouselRatio =
+    detectedRatio && detectedRatio.url === firstUrl ? detectedRatio.ratio : 1;
+
+  const dotWindow = useMemo(
+    () => getCarouselDotWindow(total, activeIndex),
+    [total, activeIndex],
+  );
+
   const isMobile = device === "mobile";
   const displayUsername = username.trim() || "tai_khoan_cua_ban";
   const resolvedImageAlt = imageAlt || `Ảnh bài viết Instagram của ${displayUsername}`;
@@ -114,6 +172,36 @@ export function InstagramPostPreview({
   const bodyTextClass = isMobile ? "text-caption" : "text-body";
   const metaTextClass = isMobile ? "text-[0.75rem]" : "text-caption";
   const padX = isMobile ? "px-3" : "px-3.5";
+
+  function handleOpenImage(index: number, trigger: HTMLButtonElement | null) {
+    lastTriggerRef.current = trigger;
+    if (onImageClick) {
+      onImageClick(index);
+      return;
+    }
+    setLightboxIndex(index);
+    setLightboxOpen(true);
+  }
+
+  function goToSlide(nextIndex: number) {
+    const clamped = clampCarouselIndex(nextIndex, total);
+    setSlideState({ key: urlsKey, index: clamped });
+    const track = trackRef.current;
+    if (track && track.clientWidth > 0) {
+      track.scrollTo({ left: clamped * track.clientWidth, behavior: "smooth" });
+    }
+  }
+
+  function handleTrackScroll() {
+    const track = trackRef.current;
+    if (!track || track.clientWidth <= 0) return;
+    const next = clampCarouselIndex(Math.round(track.scrollLeft / track.clientWidth), total);
+    if (next !== activeIndex) {
+      setSlideState({ key: urlsKey, index: next });
+    }
+  }
+
+  const isCarousel = total >= 2;
 
   return (
     <div
@@ -153,23 +241,28 @@ export function InstagramPostPreview({
         </span>
       </div>
 
-      {/* Ảnh giữ tỷ lệ ảnh đã cắt sẵn cho IG, giới hạn chiều cao để vừa một màn; bấm vào mở ảnh lớn */}
-      {imageUrl ? (
+      {/* Ảnh: 1 ảnh giữ tỷ lệ đã cắt sẵn; >= 2 ảnh dùng carousel cắt theo tỷ lệ ảnh đầu (4:5..1.91:1) */}
+      {total === 0 ? (
+        <div
+          className={`flex aspect-[4/5] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+        >
+          Chưa có ảnh
+        </div>
+      ) : total === 1 ? (
         <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
           <button
-            ref={imageButtonRef}
+            ref={lastTriggerRef}
             type="button"
             aria-label="Xem ảnh lớn"
             onClick={(event) => {
               event.stopPropagation();
-              if (onImageClick) onImageClick();
-              else setLightboxOpen(true);
+              handleOpenImage(0, event.currentTarget);
             }}
             className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={imageUrl}
+              src={resolvedUrls[0]}
               alt={resolvedImageAlt}
               className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
             />
@@ -177,14 +270,140 @@ export function InstagramPostPreview({
         </div>
       ) : (
         <div
-          className={`flex aspect-[4/5] ${imageMaxHeightClass} w-full items-center justify-center border-y border-border/60 bg-state-draft-bg ${metaTextClass} text-muted-foreground`}
+          className={`relative w-full overflow-hidden border-y border-border/60 bg-background ${imageMaxHeightClass}`}
+          style={{ aspectRatio: String(carouselRatio) }}
         >
-          Chưa có ảnh
+          <div
+            ref={trackRef}
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={`Bộ ${total} ảnh Instagram của ${displayUsername}`}
+            tabIndex={0}
+            onScroll={handleTrackScroll}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowLeft") {
+                event.preventDefault();
+                goToSlide(activeIndex - 1);
+              } else if (event.key === "ArrowRight") {
+                event.preventDefault();
+                goToSlide(activeIndex + 1);
+              }
+            }}
+            className="flex h-full w-full snap-x snap-mandatory overflow-x-auto scroll-smooth [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
+          >
+            {resolvedUrls.map((url, idx) => (
+              <div
+                key={`${idx}-${url}`}
+                className="relative h-full w-full shrink-0 snap-center snap-always"
+              >
+                <button
+                  type="button"
+                  aria-label={`Xem ảnh ${idx + 1} trên ${total}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleOpenImage(idx, event.currentTarget);
+                  }}
+                  className="group block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={url}
+                    alt={`${resolvedImageAlt} (${idx + 1}/${total})`}
+                    onLoad={
+                      idx === 0
+                        ? (event) => {
+                            const { naturalWidth, naturalHeight } = event.currentTarget;
+                            if (naturalWidth > 0 && naturalHeight > 0) {
+                              setDetectedRatio({
+                                url,
+                                ratio: clampInstagramCarouselRatio(naturalWidth / naturalHeight),
+                              });
+                            }
+                          }
+                        : undefined
+                    }
+                    className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
+                  />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Huy hiệu đếm k/N góc trên phải */}
+          <span
+            aria-live="polite"
+            className="pointer-events-none absolute top-2.5 right-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[0.75rem] font-semibold tabular-nums text-white"
+          >
+            {activeIndex + 1}/{total}
+          </span>
+
+          {/* Nút trái/phải tròn mờ (ẩn ở đầu/cuối) */}
+          {activeIndex > 0 && (
+            <button
+              type="button"
+              aria-label="Ảnh trước"
+              onClick={(event) => {
+                event.stopPropagation();
+                goToSlide(activeIndex - 1);
+              }}
+              className="absolute top-1/2 left-2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <CarouselArrowIcon direction="left" />
+            </button>
+          )}
+          {activeIndex < total - 1 && (
+            <button
+              type="button"
+              aria-label="Ảnh tiếp theo"
+              onClick={(event) => {
+                event.stopPropagation();
+                goToSlide(activeIndex + 1);
+              }}
+              className="absolute top-1/2 right-2 inline-flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <CarouselArrowIcon direction="right" />
+            </button>
+          )}
         </div>
       )}
 
-      {/* Hàng icon SVG trang trí */}
+      {/* Hàng icon SVG trang trí + chấm chỉ báo carousel */}
       <div className={`${padX} pt-2.5 pb-3.5`}>
+        {isCarousel && dotWindow.indices.length > 0 && (
+          <div
+            aria-label="Vị trí ảnh trong bộ ảnh"
+            className="mb-2 flex items-center justify-center gap-1.5"
+          >
+            {dotWindow.hasLeftMore && (
+              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-input" />
+            )}
+            {dotWindow.indices.map((dotIdx) => {
+              const isCurrent = dotIdx === activeIndex;
+              return (
+                <button
+                  key={dotIdx}
+                  type="button"
+                  aria-label={`Chuyển tới ảnh ${dotIdx + 1} trên ${total}`}
+                  aria-current={isCurrent ? "true" : undefined}
+                  onClick={() => goToSlide(dotIdx)}
+                  className={[
+                    "cursor-pointer rounded-full transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                    isCurrent ? "h-1.5 w-1.5 bg-primary" : "h-1.5 w-1.5 bg-input hover:bg-muted-foreground",
+                  ].join(" ")}
+                />
+              );
+            })}
+            {dotWindow.hasRightMore && (
+              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-input" />
+            )}
+            {dotWindow.compact && (
+              <span className="ml-1 text-[0.75rem] font-medium tabular-nums text-muted-foreground">
+                {activeIndex + 1}/{total}
+              </span>
+            )}
+          </div>
+        )}
+
         <div
           aria-hidden="true"
           className="flex items-center justify-between text-foreground select-none"
@@ -249,10 +468,11 @@ export function InstagramPostPreview({
       {!onImageClick && (
         <ImageLightbox
           open={lightboxOpen}
-          src={imageUrl ?? null}
+          urls={resolvedUrls}
+          initialIndex={lightboxIndex}
           alt={resolvedImageAlt}
           onClose={() => setLightboxOpen(false)}
-          returnFocusTo={imageButtonRef}
+          returnFocusTo={lastTriggerRef}
         />
       )}
     </div>

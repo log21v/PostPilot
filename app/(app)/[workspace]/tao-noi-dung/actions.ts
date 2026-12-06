@@ -71,7 +71,21 @@ import { DEMO_SEGMENTS } from "@/lib/pipeline/segments";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
 import { fetchSource, fetchSources, type FetchSourceResult } from "@/lib/sources/fetchSource";
 import { MAX_INPUT_URLS } from "@/lib/sources/parseInput";
+import { MAX_SOCIAL_IMAGES_HARD } from "@/lib/publish/limits";
 import { z } from "zod";
+
+/** Bỏ trùng ID ảnh nhưng giữ nguyên thứ tự xuất hiện đầu tiên. */
+function dedupePreserveOrder(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
 
 /** Giới hạn độ dài nguồn gửi Gemini (ký tự), tránh tốn token vì dán nhầm cả trang dài. */
 const MAX_SOURCE_CHARS = 30_000;
@@ -359,6 +373,10 @@ const WriteInputSchema = z.object({
   socialAssetId: z.string().uuid().nullable().optional(),
   /** assetId bản Facebook (tỷ lệ gốc); nếu bỏ trống thì Facebook dùng chung socialAssetId. */
   fbAssetId: z.string().uuid().nullable().optional(),
+  /** Nhiều ảnh: danh sách assetId bản Instagram theo thứ tự (ưu tiên hơn socialAssetId nếu cùng truyền). */
+  socialAssetIds: z.array(z.string().uuid()).max(MAX_SOCIAL_IMAGES_HARD).optional(),
+  /** Nhiều ảnh: danh sách assetId bản Facebook theo thứ tự (ưu tiên hơn fbAssetId nếu cùng truyền). */
+  fbAssetIds: z.array(z.string().uuid()).max(MAX_SOCIAL_IMAGES_HARD).optional(),
   /** Mô tả khách quan về ảnh đính kèm (làm sạch & cắt tối đa 600 ký tự trước khi gửi Gemini). */
   imageDescription: z.string().optional(),
   /** 1–3 ý bối cảnh từ ảnh (chỉ dùng cho bước 3 khi viết từ ý tưởng). */
@@ -424,6 +442,8 @@ const ReviewInputSchema = WriteInputSchema.omit({
   topic: true,
   socialAssetId: true,
   fbAssetId: true,
+  socialAssetIds: true,
+  fbAssetIds: true,
   imageContext: true,
   imageUnrelated: true,
 }).extend({
@@ -431,8 +451,8 @@ const ReviewInputSchema = WriteInputSchema.omit({
   variantFlags: z.array(VariantFlagSchema).max(100),
   /** T7: id Variant đã lưu ở bước 3, cùng thứ tự `variants`. Không có thì chỉ kiểm, không lưu cờ. */
   variantIds: z.array(z.string().uuid()).max(20).optional(),
-  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram. */
-  imageFlags: z.record(z.string().max(60), z.array(ImageCheckFlagSchema).max(20)).optional(),
+  /** MT-P3: cờ ảnh (IMG-*) gắn cho variant Facebook/Instagram (nhiều ảnh có thể sinh nhiều cờ). */
+  imageFlags: z.record(z.string().max(60), z.array(ImageCheckFlagSchema).max(100)).optional(),
   /** Đợt B1: bản nháp do người dùng sửa tay hoặc nhờ AI sửa → nhắc prompt chỉ góp ý nhẹ về giọng văn. */
   userEdited: z.boolean().optional(),
 });
@@ -524,6 +544,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     sourceId,
     socialAssetId,
     fbAssetId,
+    socialAssetIds,
+    fbAssetIds,
     imageDescription,
     imageContext,
     imageUnrelated,
@@ -577,14 +599,26 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     );
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
+      const cleanSocialAssetIds =
+        socialAssetIds !== undefined ? dedupePreserveOrder(socialAssetIds) : undefined;
+      const cleanFbAssetIds =
+        fbAssetIds !== undefined ? dedupePreserveOrder(fbAssetIds) : undefined;
       const r = await saveDraftItem(
         createAdminClient(),
         member,
         {
           sourceId: sourceId ?? null,
           title: source.title,
-          ...(socialAssetId ? { socialAssetId } : {}),
-          ...(fbAssetId ? { fbAssetId } : {}),
+          ...(cleanSocialAssetIds !== undefined
+            ? { socialAssetIds: cleanSocialAssetIds }
+            : socialAssetId
+              ? { socialAssetId }
+              : {}),
+          ...(cleanFbAssetIds !== undefined
+            ? { fbAssetIds: cleanFbAssetIds }
+            : fbAssetId
+              ? { fbAssetId }
+              : {}),
         },
         result.variants,
       );
@@ -805,8 +839,8 @@ const SubmitVariantSchema = z.object({
   hashtags: z.array(z.string().max(100)).max(60),
   subject: z.string().max(500).optional(),
   cta: z.string().max(1000).optional(),
-  /** MT-P3: assetId bản 4:5 (tối đa 1 ảnh) cho FB/IG. */
-  assetIds: z.array(z.string().uuid()).max(1).optional(),
+  /** Danh sách assetId theo thứ tự cho FB/IG (tối đa MAX_SOCIAL_IMAGES_HARD). */
+  assetIds: z.array(z.string().uuid()).max(MAX_SOCIAL_IMAGES_HARD).optional(),
 });
 
 const SubmitDismissedFlagSchema = z.object({
@@ -860,7 +894,7 @@ export async function submitForApprovalAction(input: unknown): Promise<SubmitFor
         hashtags: v.hashtags,
         subject: v.subject,
         cta: v.cta,
-        ...(v.assetIds !== undefined ? { assetIds: v.assetIds } : {}),
+        ...(v.assetIds !== undefined ? { assetIds: dedupePreserveOrder(v.assetIds) } : {}),
       })),
       dismissedFlags,
     });
@@ -913,7 +947,7 @@ const SyncImageChecksInputSchema = z.object({
     .array(
       z.object({
         variantId: z.string().uuid(),
-        flags: z.array(ImageCheckFlagSchema).max(20),
+        flags: z.array(ImageCheckFlagSchema).max(100),
       }),
     )
     .max(20),

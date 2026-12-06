@@ -8,9 +8,15 @@ import {
   MetaInputError,
   MetaRejectionError,
   MetaUnknownError,
+  publishFacebookMultiPhoto,
   publishFacebookPhoto,
 } from "./facebook";
-import { publishInstagramPhoto } from "./instagram";
+import {
+  getInstagramContainerStatus,
+  publishInstagramCarousel,
+  publishInstagramPhoto,
+  waitForContainerFinished,
+} from "./instagram";
 
 const PAGE_ID = "101010101010101";
 const IG_ID = "17841000000000000";
@@ -391,6 +397,234 @@ describe("publishInstagramPhoto (TC-PUB-02)", () => {
         { fetch: doFetch },
       ),
     ).rejects.toBeInstanceOf(MetaInputError);
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("publishFacebookMultiPhoto (nhiều ảnh Facebook)", () => {
+  const URLS = [
+    "https://media.example.test/signed/1.jpg",
+    "https://media.example.test/signed/2.jpg",
+    "https://media.example.test/signed/3.jpg",
+  ];
+
+  it("gọi n lần /photos published=false rồi 1 lần /feed với attached_media đúng thứ tự và gọi onFinalPublishStart đúng thời điểm", async () => {
+    const events: string[] = [];
+    // Giả lập ảnh 1 trả về chậm hơn ảnh 2, 3 để chứng minh kết quả photoIds vẫn giữ đúng thứ tự đầu vào.
+    const doFetch = vi.fn<typeof fetch>(async (url, init) => {
+      const urlStr = String(url);
+      const body = new URLSearchParams(init?.body as string);
+      if (urlStr.endsWith("/photos")) {
+        const imgUrl = body.get("url") ?? "";
+        const idx = URLS.indexOf(imgUrl);
+        events.push(`upload:${idx + 1}`);
+        if (idx === 0) {
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        return jsonResponse({ id: `photo_${idx + 1}` });
+      }
+      events.push("feed");
+      return jsonResponse({ id: `${PAGE_ID}_multi_999` });
+    });
+
+    const result = await publishFacebookMultiPhoto(
+      {
+        pageId: PAGE_ID,
+        imageUrls: URLS,
+        caption: CAPTION,
+        accessToken: TOKEN,
+        version: "v27.0",
+        onFinalPublishStart: () => events.push("final_start"),
+      },
+      { fetch: doFetch },
+    );
+
+    expect(result).toEqual({
+      platformPostId: `${PAGE_ID}_multi_999`,
+      photoIds: ["photo_1", "photo_2", "photo_3"],
+    });
+    expect(doFetch).toHaveBeenCalledTimes(4);
+
+    // 3 lần gọi đầu là /photos với published=false, không gửi caption
+    for (let i = 0; i < 3; i += 1) {
+      expect(callUrl(doFetch, i)).toBe(`https://graph.facebook.com/v27.0/${PAGE_ID}/photos`);
+      const b = callBody(doFetch, i);
+      expect(b.get("published")).toBe("false");
+      expect(b.get("message")).toBeNull();
+      expect(b.get("access_token")).toBe(TOKEN);
+      expect(callUrl(doFetch, i)).not.toContain(TOKEN);
+    }
+
+    // Lần gọi cuối là /feed với attached_media[0..2] đúng thứ tự photo_1, photo_2, photo_3
+    expect(callUrl(doFetch, 3)).toBe(`https://graph.facebook.com/v27.0/${PAGE_ID}/feed`);
+    const feedBody = callBody(doFetch, 3);
+    expect(feedBody.get("message")).toBe(CAPTION);
+    expect(feedBody.get("attached_media[0]")).toBe(JSON.stringify({ media_fbid: "photo_1" }));
+    expect(feedBody.get("attached_media[1]")).toBe(JSON.stringify({ media_fbid: "photo_2" }));
+    expect(feedBody.get("attached_media[2]")).toBe(JSON.stringify({ media_fbid: "photo_3" }));
+    expect(feedBody.get("access_token")).toBe(TOKEN);
+
+    // onFinalPublishStart phải chạy NGAY TRƯỚC /feed (sau mọi lần /photos)
+    expect(events.indexOf("final_start")).toBe(3);
+    expect(events.indexOf("feed")).toBe(4);
+  });
+
+  it("chặn < 2 ảnh hoặc > 30 ảnh trước khi gọi Meta", async () => {
+    const doFetch = fakeFetch();
+    await expect(
+      publishFacebookMultiPhoto(
+        { pageId: PAGE_ID, imageUrls: [URLS[0]], caption: CAPTION, accessToken: TOKEN, version: "v27.0" },
+        { fetch: doFetch },
+      ),
+    ).rejects.toBeInstanceOf(MetaInputError);
+
+    const tooMany = Array.from({ length: 31 }, (_, i) => `https://media.example.test/${i}.jpg`);
+    await expect(
+      publishFacebookMultiPhoto(
+        { pageId: PAGE_ID, imageUrls: tooMany, caption: CAPTION, accessToken: TOKEN, version: "v27.0" },
+        { fetch: doFetch },
+      ),
+    ).rejects.toBeInstanceOf(MetaInputError);
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("getInstagramContainerStatus + waitForContainerFinished + publishInstagramCarousel", () => {
+  const URLS = [
+    "https://media.example.test/signed/ig-1.jpg",
+    "https://media.example.test/signed/ig-2.jpg",
+    "https://media.example.test/signed/ig-3.jpg",
+  ];
+
+  it("getInstagramContainerStatus gửi GET với header Authorization: Bearer, KHÔNG đặt token trên URL", async () => {
+    const doFetch = fakeFetch(jsonResponse({ status_code: "FINISHED" }));
+    const status = await getInstagramContainerStatus(
+      { containerId: "17900001", accessToken: TOKEN, version: "v27.0" },
+      { fetch: doFetch },
+    );
+
+    expect(status).toBe("FINISHED");
+    expect(callUrl(doFetch, 0)).toBe(
+      "https://graph.facebook.com/v27.0/17900001?fields=status_code",
+    );
+    expect(callUrl(doFetch, 0)).not.toContain(TOKEN);
+    expect(callInit(doFetch, 0).method).toBe("GET");
+    expect(new Headers(callInit(doFetch, 0).headers).get("authorization")).toBe(`Bearer ${TOKEN}`);
+  });
+
+  it("waitForContainerFinished poll có backoff cho tới FINISHED; ERROR/EXPIRED ném MetaRejectionError tiếng Việt", async () => {
+    let clock = 0;
+    const sleeps: number[] = [];
+    const doFetch = fakeFetch(
+      jsonResponse({ status_code: "IN_PROGRESS" }),
+      jsonResponse({ status_code: "IN_PROGRESS" }),
+      jsonResponse({ status_code: "FINISHED" }),
+    );
+
+    const status = await waitForContainerFinished(
+      { containerId: "17900002", accessToken: TOKEN, version: "v27.0", intervalMs: 1000, maxIntervalMs: 3000, timeoutMs: 10_000 },
+      {
+        fetch: doFetch,
+        now: () => clock,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          clock += ms;
+        },
+      },
+    );
+
+    expect(status).toBe("FINISHED");
+    expect(sleeps).toEqual([1000, 1500]);
+
+    const errFetch = fakeFetch(jsonResponse({ status_code: "ERROR" }));
+    await expect(
+      waitForContainerFinished(
+        { containerId: "17900003", accessToken: TOKEN, version: "v27.0", label: "ảnh 2" },
+        { fetch: errFetch, sleep: async () => {} },
+      ),
+    ).rejects.toThrow(/Instagram báo lỗi khi xử lý ảnh 2/);
+
+    const expFetch = fakeFetch(jsonResponse({ status_code: "EXPIRED" }));
+    await expect(
+      waitForContainerFinished(
+        { containerId: "17900004", accessToken: TOKEN, version: "v27.0", label: "ảnh 3" },
+        { fetch: expFetch, sleep: async () => {} },
+      ),
+    ).rejects.toThrow(/hết hạn/);
+  });
+
+  it("publishInstagramCarousel tạo n child is_carousel_item, poll FINISHED, tạo parent CAROUSEL đúng thứ tự, poll parent, gọi onFinalPublishStart rồi media_publish", async () => {
+    const events: string[] = [];
+    const doFetch = vi.fn<typeof fetch>(async (url, init) => {
+      const urlStr = String(url);
+      if (init?.method === "GET") {
+        const match = urlStr.match(/\/(\d+)\?fields=status_code$/);
+        events.push(`poll:${match?.[1] ?? "?"}`);
+        return jsonResponse({ status_code: "FINISHED" });
+      }
+      const body = new URLSearchParams(init?.body as string);
+      if (urlStr.endsWith("/media")) {
+        if (body.get("is_carousel_item") === "true") {
+          const idx = URLS.indexOf(body.get("image_url") ?? "");
+          expect(body.get("caption")).toBeNull();
+          if (idx === 0) await new Promise((r) => setTimeout(r, 10));
+          const childId = `1790000${idx + 1}`;
+          events.push(`child:${childId}`);
+          return jsonResponse({ id: childId });
+        }
+        expect(body.get("media_type")).toBe("CAROUSEL");
+        expect(body.get("children")).toBe("17900001,17900002,17900003");
+        expect(body.get("caption")).toBe(CAPTION);
+        events.push("parent:17999999");
+        return jsonResponse({ id: "17999999" });
+      }
+      if (urlStr.endsWith("/media_publish")) {
+        expect(body.get("creation_id")).toBe("17999999");
+        events.push("publish:18000099");
+        return jsonResponse({ id: "18000099" });
+      }
+      throw new Error(`Unexpected fetch: ${urlStr}`);
+    });
+
+    const result = await publishInstagramCarousel(
+      {
+        igId: IG_ID,
+        imageUrls: URLS,
+        caption: CAPTION,
+        accessToken: TOKEN,
+        version: "v27.0",
+        onFinalPublishStart: () => events.push("final_start"),
+      },
+      { fetch: doFetch, sleep: async () => {} },
+    );
+
+    expect(result).toEqual({
+      platformPostId: "18000099",
+      containerId: "17999999",
+      childContainerIds: ["17900001", "17900002", "17900003"],
+    });
+    // onFinalPublishStart phải nằm ngay trước bước publish cuối
+    expect(events.slice(-2)).toEqual(["final_start", "publish:18000099"]);
+    expect(events.indexOf("parent:17999999")).toBeLessThan(events.indexOf("poll:17999999"));
+    expect(events.indexOf("poll:17999999")).toBeLessThan(events.indexOf("final_start"));
+  });
+
+  it("chặn < 2 ảnh hoặc > 20 ảnh cho Instagram carousel trước khi gọi Meta", async () => {
+    const doFetch = fakeFetch();
+    await expect(
+      publishInstagramCarousel(
+        { igId: IG_ID, imageUrls: [URLS[0]], caption: CAPTION, accessToken: TOKEN, version: "v27.0" },
+        { fetch: doFetch },
+      ),
+    ).rejects.toBeInstanceOf(MetaInputError);
+
+    const tooMany = Array.from({ length: 21 }, (_, i) => `https://media.example.test/${i}.jpg`);
+    await expect(
+      publishInstagramCarousel(
+        { igId: IG_ID, imageUrls: tooMany, caption: CAPTION, accessToken: TOKEN, version: "v27.0" },
+        { fetch: doFetch },
+      ),
+    ).rejects.toThrow(/tối đa 20 ảnh/);
     expect(doFetch).not.toHaveBeenCalled();
   });
 });

@@ -88,11 +88,12 @@ import {
 import { WritingPenAnimation } from "./WritingPenAnimation";
 import { AttachImagePanel } from "./AttachImagePanel";
 import type { AttachedImageController } from "./useAttachedImageUpload";
+import { MAX_INSTAGRAM_IMAGES, instagramAllowedForImageCount } from "@/lib/publish/limits";
 import {
-  formatProcessWarningNotice,
+  countActiveAttachedImages,
   isImageFlag,
-  previewUrlForChannel,
-  type InstagramCropAction,
+  previewUrlsForChannel,
+  type AttachedImageState,
 } from "./attachImageLogic";
 import { ImageLightbox } from "@/components/preview/ImageLightbox";
 import {
@@ -192,6 +193,7 @@ export interface LivePreviewSnapshot {
   channel: VariantDraft["channel"];
   caption: string;
   imageUrl: string | null;
+  imageUrls: readonly string[];
   segmentName?: string;
 }
 
@@ -241,16 +243,12 @@ export interface DraftsReviewProps {
   onEditingStateChange?: (ref: string, active: boolean) => void;
   /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
   onOpenSummary?: () => void;
-  /** MT-P3: ảnh đính kèm theo từng kênh (FB tỷ lệ gốc, IG bản đã xử lý) để hiện thumbnail cạnh bản nháp FB/IG. */
-  attachedImage?: {
-    previewUrl: string | null;
-    fbPreviewUrl?: string | null;
-    fileName: string;
-    padded: boolean;
-    igAction?: InstagramCropAction;
-  } | null;
-  /** Controller ảnh dùng chung để gộp khối ảnh (Đổi ảnh / Gỡ ảnh / Thêm ảnh) ngay trong khung bài. */
+  /** Danh sách nhiều ảnh đính kèm theo thứ tự (FB tỷ lệ gốc, IG bản đã xử lý) cho thẻ bài và xem trước. */
+  attachedImages?: readonly AttachedImageState[];
+  /** Controller ảnh dùng chung để gộp khối ảnh (Thêm / Đổi / Gỡ từng ảnh) ngay trong khung bài. */
   imageController?: AttachedImageController;
+  /** Kênh Instagram đang được chọn (để hiện bộ đếm N/20 cho Instagram). */
+  instagramSelected?: boolean;
   /** Nhắc thiếu ảnh cho bài FB/IG khi chưa đính ảnh. */
   missingImageHint?: string | null;
   /** Khi bố cục Trái sửa – Phải xem đang bật trên màn rộng (lg+): ẩn công tắc ở lg+, chỉ giữ trên màn hẹp. */
@@ -631,8 +629,9 @@ function DraftCard({
   onRestoreDismissed,
   onRecheckDraft,
   onEditingStateChange,
-  attachedImage = null,
+  attachedImages = [],
   imageController,
+  instagramSelected = false,
   missingImageHint = null,
   splitPreviewLayout = false,
   previewDevice = "desktop",
@@ -668,14 +667,9 @@ function DraftCard({
   onRestoreDismissed?: (ref: string) => void;
   onRecheckDraft?: (ref: string) => void;
   onEditingStateChange?: (ref: string, active: boolean) => void;
-  attachedImage?: {
-    previewUrl: string | null;
-    fbPreviewUrl?: string | null;
-    fileName: string;
-    padded: boolean;
-    igAction?: InstagramCropAction;
-  } | null;
+  attachedImages?: readonly AttachedImageState[];
   imageController?: AttachedImageController;
+  instagramSelected?: boolean;
   missingImageHint?: string | null;
   splitPreviewLayout?: boolean;
   previewDevice?: PreviewDevice;
@@ -717,8 +711,10 @@ function DraftCard({
   const selectionPopoverRef = useRef<HTMLDivElement | null>(null);
   const popoverInputRef = useRef<HTMLInputElement | null>(null);
   const thumbButtonRef = useRef<HTMLButtonElement | null>(null);
-  const [replacingImage, setReplacingImage] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{ open: boolean; index: number }>({
+    open: false,
+    index: 0,
+  });
   const rawId = useId();
   const idPrefix = rawId.replace(/:/g, "");
   const warningsListId = `${idPrefix}-warnings`;
@@ -1228,7 +1224,10 @@ function DraftCard({
 
   const supportsPostPreview = draft.channel === "facebook" || draft.channel === "instagram";
   const showPostPreview = supportsPostPreview && viewMode === "preview" && !editing && !hasQueuePreview;
-  const channelPreviewUrl = previewUrlForChannel(draft.channel, attachedImage);
+  const channelPreviewUrls = useMemo(
+    () => previewUrlsForChannel(draft.channel, attachedImages),
+    [draft.channel, attachedImages],
+  );
 
   return (
     <article
@@ -1325,24 +1324,23 @@ function DraftCard({
           <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
         )}
 
+        {draft.channel === "instagram" &&
+          !instagramAllowedForImageCount(countActiveAttachedImages(attachedImages)) && (
+            <p
+              role="status"
+              className="mt-2 rounded-control border border-state-waiting-border bg-state-waiting-bg px-2.5 py-1.5 text-[12px] leading-snug text-state-waiting"
+            >
+              Bài có {countActiveAttachedImages(attachedImages)} ảnh, Instagram chỉ nhận tối đa{" "}
+              {MAX_INSTAGRAM_IMAGES} ảnh. Bản Instagram tạm không được gửi duyệt. Bớt xuống{" "}
+              {MAX_INSTAGRAM_IMAGES} ảnh để gửi cả hai kênh.
+            </p>
+          )}
+
         {(() => {
           if (!supportsPostPreview || showPostPreview) return null;
-          const isInstagram = draft.channel === "instagram";
-          const igCropNote =
-            isInstagram && attachedImage?.igAction === "crop_4x5"
-              ? "Instagram: đã cắt 4:5"
-              : isInstagram && attachedImage?.igAction === "crop_191"
-                ? "Instagram: đã cắt 1.91:1"
-                : null;
-          const showEmbeddedPicker =
-            Boolean(imageController) &&
-            (replacingImage ||
-              imageController!.busy ||
-              Boolean(imageController!.errorText) ||
-              Boolean(imageController!.rightsWarning) ||
-              !attachedImage);
+          const previewChannel = draft.channel === "facebook" ? "facebook" : "instagram";
 
-          if (showEmbeddedPicker && imageController) {
+          if (imageController) {
             return (
               <div className="mt-2.5">
                 <AttachImagePanel
@@ -1350,93 +1348,45 @@ function DraftCard({
                   disabled={!canEdit}
                   missingHint={missingImageHint}
                   embedded
-                  initialExpanded={replacingImage}
-                  onCancelEmbedded={() => setReplacingImage(false)}
+                  previewChannel={previewChannel}
+                  instagramSelected={previewChannel === "instagram" || instagramSelected}
                 />
               </div>
             );
           }
 
-          if (!attachedImage || !channelPreviewUrl) return null;
-
-          const warningNotice = imageController?.attached
-            ? formatProcessWarningNotice(imageController.attached.warning)
-            : null;
+          if (channelPreviewUrls.length === 0) return null;
 
           return (
-            <div className="mt-2.5 flex flex-col gap-1.5 rounded-control border border-border bg-background/60 p-2">
-              <div className="flex items-center gap-2.5">
+            <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded-control border border-border bg-background/60 p-2">
+              {channelPreviewUrls.map((url, idx) => (
                 <button
-                  ref={thumbButtonRef}
+                  key={`${url}-${idx}`}
+                  ref={idx === 0 ? thumbButtonRef : undefined}
                   type="button"
-                  aria-label="Xem ảnh lớn"
+                  aria-label={`Xem ảnh ${idx + 1} lớn`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    setLightboxOpen(true);
+                    setLightboxState({ open: true, index: idx });
                   }}
-                  className="group relative shrink-0 cursor-zoom-in overflow-hidden rounded-control border border-border bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="group relative h-[68px] w-[68px] shrink-0 cursor-zoom-in overflow-hidden rounded-control border border-border bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <Image
-                    src={channelPreviewUrl}
-                    alt={`Ảnh bài ${CHANNEL_LABELS[draft.channel]}: ${attachedImage.fileName}`}
-                    width={96}
-                    height={96}
+                    src={url}
+                    alt={`Ảnh ${idx + 1} bài ${CHANNEL_LABELS[draft.channel]}`}
+                    width={68}
+                    height={68}
                     unoptimized
-                    className="max-h-20 w-auto max-w-[104px] object-contain transition-transform group-hover:scale-105"
+                    className="h-full w-full object-cover transition-transform group-hover:scale-105"
                   />
-                </button>
-                <div className="min-w-0 flex-1">
-                  <p
-                    className="truncate text-caption font-medium text-foreground"
-                    title={attachedImage.fileName}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded bg-black/65 px-1 text-[10px] font-semibold leading-none tabular-nums text-white"
                   >
-                    {attachedImage.fileName}
-                  </p>
-                  {igCropNote && (
-                    <p className="text-[12px] text-muted-foreground">{igCropNote}</p>
-                  )}
-                  {isInstagram && attachedImage.padded && (
-                    <p className="text-[12px] text-muted-foreground">
-                      Đã thêm viền trắng để giữ trọn phần quan trọng.
-                    </p>
-                  )}
-                  {imageController && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setReplacingImage(true);
-                        }}
-                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-foreground transition-colors hover:border-primary hover:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      >
-                        Đổi ảnh
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canEdit}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          setReplacingImage(false);
-                          imageController.removeImage();
-                        }}
-                        className="inline-flex min-h-[2rem] cursor-pointer items-center rounded-control border border-input bg-surface px-2.5 py-0.5 text-caption font-medium text-muted-foreground transition-colors hover:border-state-action hover:text-state-action disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      >
-                        Gỡ ảnh
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-              {warningNotice && (
-                <p
-                  role="status"
-                  className="rounded-control border border-state-waiting-border bg-state-waiting-bg px-2 py-1 text-[12px] leading-snug text-state-waiting"
-                >
-                  {warningNotice}
-                </p>
-              )}
+                    {idx + 1}
+                  </span>
+                </button>
+              ))}
             </div>
           );
         })()}
@@ -1676,14 +1626,14 @@ function DraftCard({
                   <FacebookPostPreview
                     pageName={resolveFacebookPageName(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
-                    imageUrl={channelPreviewUrl}
+                    imageUrls={channelPreviewUrls}
                     device={previewDevice}
                   />
                 ) : (
                   <InstagramPostPreview
                     username={resolveInstagramUsername(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
-                    imageUrl={channelPreviewUrl}
+                    imageUrls={channelPreviewUrls}
                     device={previewDevice}
                   />
                 )}
@@ -1915,11 +1865,11 @@ function DraftCard({
       )}
 
       <ImageLightbox
-        open={lightboxOpen}
-        src={channelPreviewUrl}
-        alt={attachedImage ? `Ảnh bài ${CHANNEL_LABELS[draft.channel]}: ${attachedImage.fileName}` : "Ảnh bài đăng"}
-        caption={attachedImage?.fileName ?? null}
-        onClose={() => setLightboxOpen(false)}
+        open={lightboxState.open}
+        urls={channelPreviewUrls}
+        initialIndex={lightboxState.index}
+        alt={`Ảnh bài ${CHANNEL_LABELS[draft.channel]}`}
+        onClose={() => setLightboxState((prev) => ({ ...prev, open: false }))}
         returnFocusTo={thumbButtonRef}
       />
     </article>
@@ -1963,8 +1913,9 @@ export function DraftsReview({
   onRecheckDraft,
   onEditingStateChange,
   onOpenSummary,
-  attachedImage = null,
+  attachedImages = [],
   imageController,
+  instagramSelected = false,
   missingImageHint = null,
   splitPreviewLayout = false,
   previewDevice,
@@ -2020,21 +1971,21 @@ export function DraftsReview({
     return combineCaptionWithHashtags(activePreviewDraft.text, activePreviewDraft.hashtags);
   })();
 
-  const activePreviewImageUrl = activePreviewDraft
-    ? previewUrlForChannel(activePreviewDraft.channel, attachedImage)
-    : null;
+  const activePreviewChannel = activePreviewDraft?.channel ?? null;
 
   useEffect(() => {
     if (!onActivePreviewChange) return;
-    if (!activePreviewDraft || !activePreviewRef) {
+    if (!activePreviewDraft || !activePreviewRef || !activePreviewChannel) {
       onActivePreviewChange(null);
       return;
     }
+    const imageUrls = previewUrlsForChannel(activePreviewChannel, attachedImages);
     onActivePreviewChange({
       ref: activePreviewRef,
-      channel: activePreviewDraft.channel,
+      channel: activePreviewChannel,
       caption: activePreviewCaption,
-      imageUrl: activePreviewImageUrl,
+      imageUrl: imageUrls[0] ?? null,
+      imageUrls,
       segmentName: activePreviewDraft.segment_id
         ? names.get(activePreviewDraft.segment_id)
         : undefined,
@@ -2043,8 +1994,9 @@ export function DraftsReview({
     onActivePreviewChange,
     activePreviewDraft,
     activePreviewRef,
+    activePreviewChannel,
     activePreviewCaption,
-    activePreviewImageUrl,
+    attachedImages,
     names,
   ]);
 
@@ -2159,6 +2111,12 @@ export function DraftsReview({
                         size={16}
                       />
                       <span>{tab.label}</span>
+                      {tab.channel === "instagram" &&
+                        !instagramAllowedForImageCount(countActiveAttachedImages(attachedImages)) && (
+                          <span className="rounded-full bg-state-waiting-bg px-1.5 py-0.5 text-[10px] font-semibold leading-none text-state-waiting">
+                            tạm ẩn
+                          </span>
+                        )}
                     </button>
                     {tab.status.count > 0 ? (
                       <button
@@ -2235,8 +2193,9 @@ export function DraftsReview({
               onRestoreDismissed={onRestoreDismissed}
               onRecheckDraft={onRecheckDraft}
               onEditingStateChange={onEditingStateChange}
-              attachedImage={attachedImage}
+              attachedImages={attachedImages}
               imageController={imageController}
+              instagramSelected={instagramSelected}
               missingImageHint={missingImageHint}
               splitPreviewLayout={splitPreviewLayout}
               previewDevice={effectiveDevice}

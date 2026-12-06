@@ -1,17 +1,24 @@
 "use client";
-// Hook dùng chung quản lý tải lên ngay khi chọn file, xử lý ảnh theo luồng NDJSON,
-// chạy lại riêng bước AI đọc ảnh khi đổi tick "Ảnh có người nhận diện được",
-// và cung cấp Promise đang chạy để nút "Viết bài" chạy song song với xử lý ảnh.
-import { useCallback, useRef, useState } from "react";
+// Hook dùng chung quản lý tải lên NHIỀU ảnh ngay khi chọn tệp, xử lý song song tối đa 3 ảnh
+// qua luồng upload -> complete -> process (NDJSON), hủy/thử lại/đổi từng ảnh độc lập,
+// chạy lại bước AI đọc ảnh theo lô (tối đa 2 đồng thời) khi đổi tick "Ảnh có người nhận diện được",
+// và cung cấp Promise chờ mọi ảnh đang chạy xong để nút "Viết bài" chạy song song an toàn.
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MAX_SOCIAL_IMAGES_HARD } from "@/lib/publish/limits";
 import {
   getAttachedImagePreviewAction,
   reanalyzeAttachedImageAction,
 } from "../actions";
 import {
   applyProcessStepToImageStages,
+  createAttachedImageId,
   createInitialImageStages,
   failRunningImageStages,
+  isAttachedImageReady,
+  moveImage,
   parseProcessNdjsonLine,
+  removeImage as removeImageFromList,
+  replaceImage as replaceImageInList,
   updateImageStage,
   validateSelectedImageFile,
   type AllowedImageMime,
@@ -19,6 +26,12 @@ import {
   type ImagePipelineStage,
   type ProcessImageResult,
 } from "./attachImageLogic";
+import {
+  MAX_REANALYZE_CONCURRENCY,
+  MAX_UPLOAD_CONCURRENCY,
+  planBatchAddFiles,
+  runWithConcurrency,
+} from "./uploadQueueLogic";
 
 async function postJson(
   url: string,
@@ -42,46 +55,85 @@ async function postJson(
   return result as Record<string, string>;
 }
 
+function createObjectUrlSafe(file: File): string | null {
+  if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+    try {
+      return URL.createObjectURL(file);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function revokeObjectUrlSafe(url: string | null | undefined) {
+  if (!url) return;
+  if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // Bỏ qua nếu môi trường không hỗ trợ
+    }
+  }
+}
+
+interface UploadQueueTask {
+  id: string;
+  file: File;
+}
+
 export interface AttachedImageController {
+  /** Danh sách toàn bộ ảnh theo thứ tự (đang chờ/tải, đang xử lý, sẵn sàng, lỗi). */
+  images: readonly AttachedImageState[];
+  /** Ảnh sẵn sàng đầu tiên (tương thích nhanh cho các nơi đọc ảnh đại diện). */
   attached: AttachedImageState | null;
+  /** Có ít nhất 1 ảnh đang tải, xử lý hoặc đang chạy lại AI đọc ảnh. */
   busy: boolean;
+  /** Số ảnh đang chờ, tải lên hoặc xử lý. */
+  inFlightCount: number;
   statusText: string;
   errorText: string | null;
   rightsWarning: string | null;
   rightsConfirmed: boolean;
   hasIdentifiablePeople: boolean;
-  selectedFileName: string | null;
   imageStages: readonly ImagePipelineStage[];
   hasImageActivity: boolean;
-  selectFile: (file: File | null) => void;
+  /** Thêm một hoặc nhiều tệp ảnh (tự kiểm tra định dạng, dung lượng và trần 30 ảnh). */
+  addFiles: (files: FileList | readonly File[]) => void;
+  /** Đổi 1 ảnh tại chỗ theo id (giữ nguyên thứ tự trong danh sách). */
+  replaceFile: (id: string, file: File) => void;
+  /** Thử tải và xử lý lại 1 ảnh đang ở trạng thái lỗi. */
+  retryImage: (id: string) => void;
+  /** Hủy đang tải (nếu đang chạy) và gỡ 1 ảnh theo id. */
+  removeImage: (id: string) => void;
+  /** Hủy mọi tác vụ đang tải và gỡ toàn bộ ảnh khỏi bài. */
+  clearAllImages: () => void;
+  /** Đổi thứ tự ảnh (chuẩn bị sẵn cho phần C2 kéo thả). */
+  reorderImages: (from: number, to: number) => void;
   setRightsConfirmed: (checked: boolean) => void;
   setHasIdentifiablePeople: (checked: boolean) => void;
-  cancelSelection: () => void;
-  removeImage: () => void;
-  /** Trả Promise đang chạy (nếu ảnh đang tải/xử lý) để chạy song song với bước viết bài. */
+  /** Trả Promise chờ MỌI ảnh đang tải/xử lý/đọc lại xong (nuốt lỗi) để nút Viết bài chờ. */
   getActivePromise: () => Promise<void> | null;
 }
 
 export function useAttachedImageUpload({
   workspace,
-  attached,
+  images,
   onChange,
 }: {
   workspace: string;
-  attached: AttachedImageState | null;
-  onChange: (next: AttachedImageState | null) => void;
+  images: readonly AttachedImageState[];
+  onChange: (next: AttachedImageState[]) => void;
 }): AttachedImageController {
   const [rightsConfirmed, setRightsConfirmedState] = useState(true);
   const [hasIdentifiablePeople, setHasIdentifiablePeopleState] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [statusText, setStatusText] = useState("");
   const [errorText, setErrorText] = useState<string | null>(null);
   const [rightsWarning, setRightsWarning] = useState<string | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [reanalyzingCount, setReanalyzingCount] = useState(0);
   const [imageStages, setImageStages] = useState<ImagePipelineStage[]>(createInitialImageStages);
 
-  const attachedRef = useRef<AttachedImageState | null>(attached);
-  attachedRef.current = attached;
+  const imagesRef = useRef<AttachedImageState[]>([...images]);
+  imagesRef.current = [...images];
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const rightsConfirmedRef = useRef(rightsConfirmed);
@@ -89,25 +141,599 @@ export function useAttachedImageUpload({
   const hasPeopleRef = useRef(hasIdentifiablePeople);
   hasPeopleRef.current = hasIdentifiablePeople;
 
-  const pendingFileRef = useRef<File | null>(null);
-  const runIdRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
-  const activePromiseRef = useRef<Promise<void> | null>(null);
+  const queueRef = useRef<UploadQueueTask[]>([]);
+  const activeCountRef = useRef(0);
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const filesByIdRef = useRef<Map<string, File>>(new Map());
+  const objectUrlsRef = useRef<Map<string, string>>(new Map());
+  const cancelledIdsRef = useRef<Set<string>>(new Set());
+  const reanalyzeGenRef = useRef(0);
+  const reanalyzingActiveRef = useRef(false);
 
-  const abortActiveRun = useCallback(() => {
-    runIdRef.current += 1;
-    abortRef.current?.abort();
-    abortRef.current = null;
-    activePromiseRef.current = null;
+  const drainPromiseRef = useRef<Promise<void> | null>(null);
+  const drainResolveRef = useRef<(() => void) | null>(null);
+
+  const ensureDrainPromise = useCallback(() => {
+    if (!drainPromiseRef.current) {
+      drainPromiseRef.current = new Promise<void>((resolve) => {
+        drainResolveRef.current = resolve;
+      });
+    }
   }, []);
 
-  const runReanalyzeOnly = useCallback(
-    async (target: AttachedImageState, nextHasPeople: boolean, existingRunId?: number) => {
-      if (!workspace) return;
-      const runId = existingRunId ?? ++runIdRef.current;
-      setBusy(true);
+  const maybeResolveDrain = useCallback(() => {
+    if (
+      activeCountRef.current === 0 &&
+      queueRef.current.length === 0 &&
+      !reanalyzingActiveRef.current &&
+      drainResolveRef.current
+    ) {
+      const resolve = drainResolveRef.current;
+      drainPromiseRef.current = null;
+      drainResolveRef.current = null;
+      resolve();
+    }
+  }, []);
+
+  const commitImages = useCallback(
+    (updater: (prev: AttachedImageState[]) => AttachedImageState[]) => {
+      const next = updater(imagesRef.current);
+      imagesRef.current = next;
+      onChangeRef.current(next);
+    },
+    [],
+  );
+
+  const patchImageById = useCallback(
+    (id: string, patch: Partial<AttachedImageState>) => {
+      commitImages((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, ...patch } : item)),
+      );
+    },
+    [commitImages],
+  );
+
+  const releaseObjectUrlForId = useCallback((id: string) => {
+    const existing = objectUrlsRef.current.get(id);
+    if (existing) {
+      revokeObjectUrlSafe(existing);
+      objectUrlsRef.current.delete(id);
+    }
+  }, []);
+
+  // Dọn dẹp toàn bộ request đang chạy và ObjectURL khi unmount.
+  useEffect(() => {
+    const controllers = abortControllersRef.current;
+    const objectUrls = objectUrlsRef.current;
+    return () => {
+      for (const ctrl of controllers.values()) ctrl.abort();
+      controllers.clear();
+      for (const url of objectUrls.values()) revokeObjectUrlSafe(url);
+      objectUrls.clear();
+    };
+  }, []);
+
+  const reanalyzeSingleTarget = useCallback(
+    async (target: AttachedImageState, nextHasPeople: boolean, gen: number): Promise<void> => {
+      if (!workspace || !target.originalAssetId) return;
+      if (gen !== reanalyzeGenRef.current) return;
+      if (!imagesRef.current.some((i) => i.id === target.id)) return;
+
+      patchImageById(target.id, { reanalyzing: true, statusText: "AI đang đọc lại ảnh…" });
+      try {
+        const res = await reanalyzeAttachedImageAction({
+          workspace,
+          originalAssetId: target.originalAssetId,
+          hasIdentifiablePeople: nextHasPeople,
+        });
+        if (gen !== reanalyzeGenRef.current) return;
+        if (!imagesRef.current.some((i) => i.id === target.id)) return;
+        if (!res.ok) {
+          setErrorText(res.error);
+          patchImageById(target.id, { reanalyzing: false, statusText: "" });
+          return;
+        }
+        patchImageById(target.id, {
+          flags: res.flags.map((f) => ({ ...f, detected_by: "image" })),
+          description: res.description ?? null,
+          warning: res.warning,
+          hasIdentifiablePeople: nextHasPeople,
+          reanalyzing: false,
+          statusText: "",
+        });
+      } catch (err) {
+        if (gen !== reanalyzeGenRef.current) return;
+        const msg = err instanceof Error ? err.message : "Chưa đọc lại được ảnh.";
+        setErrorText(msg);
+        patchImageById(target.id, { reanalyzing: false, statusText: "" });
+      }
+    },
+    [patchImageById, workspace],
+  );
+
+  const runSingleUploadTask = useCallback(
+    async (task: UploadQueueTask): Promise<void> => {
+      const { id, file } = task;
+      if (cancelledIdsRef.current.has(id)) return;
+      if (!imagesRef.current.some((item) => item.id === id)) return;
+      if (!workspace) {
+        patchImageById(id, {
+          status: "error",
+          progress: 0,
+          statusText: "",
+          errorText: "Không xác định được thương hiệu hiện tại.",
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      abortControllersRef.current.set(id, controller);
+      const peopleAtStart = hasPeopleRef.current;
+      const endpoint = `/${encodeURIComponent(workspace)}/kho-media`;
+
+      let originalSaved = false;
+      try {
+        patchImageById(id, {
+          status: "uploading",
+          progress: 15,
+          statusText: "Đang tải lên…",
+          errorText: null,
+        });
+        setImageStages((prev) =>
+          prev.some((s) => s.status === "running")
+            ? prev
+            : updateImageStage(createInitialImageStages(), "img_upload", { status: "running" }),
+        );
+
+        const ticket = await postJson(
+          `${endpoint}/upload`,
+          {
+            fileName: file.name,
+            mime: file.type as AllowedImageMime,
+            size: file.size,
+            rightsConfirmed: true,
+          },
+          controller.signal,
+        );
+        if (cancelledIdsRef.current.has(id)) return;
+
+        patchImageById(id, { progress: 35, statusText: "Đang lưu vào kho…" });
+        const uploaded = await fetch(ticket.signedUrl, {
+          method: "PUT",
+          headers: {
+            "content-type": file.type,
+            "x-upsert": "false",
+          },
+          body: file,
+          signal: controller.signal,
+        });
+        if (!uploaded.ok) {
+          throw new Error("Không tải được ảnh lên kho riêng. Vui lòng thử lại.");
+        }
+        if (cancelledIdsRef.current.has(id)) return;
+
+        patchImageById(id, { progress: 50, statusText: "Đang xác nhận…" });
+        await postJson(
+          `${endpoint}/complete`,
+          {
+            assetId: ticket.assetId,
+            mime: file.type,
+            hasIdentifiablePeople: peopleAtStart,
+            rightsConfirmed: true,
+          },
+          controller.signal,
+        );
+        if (cancelledIdsRef.current.has(id)) return;
+        originalSaved = true;
+
+        patchImageById(id, {
+          status: "processing",
+          progress: 60,
+          statusText: "Đang kiểm ảnh…",
+          originalAssetId: ticket.assetId,
+        });
+        setImageStages((prev) =>
+          updateImageStage(
+            updateImageStage(prev, "img_upload", { status: "done" }),
+            "img_check",
+            { status: "running" },
+          ),
+        );
+
+        const response = await fetch(`${endpoint}/process`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ assetId: ticket.assetId }),
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) {
+          throw new Error("Không bắt đầu được bước kiểm và cắt ảnh.");
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let pending = "";
+        let finalResult: ProcessImageResult | null = null;
+
+        const handleLine = (line: string) => {
+          const evt = parseProcessNdjsonLine(line);
+          if (evt.kind === "step") {
+            setImageStages((prev) => applyProcessStepToImageStages(prev, evt.step));
+            if (evt.step === "check") {
+              patchImageById(id, { progress: 74, statusText: "AI đang đọc ảnh…" });
+            } else if (evt.step === "resize") {
+              patchImageById(id, { progress: 88, statusText: "Đang cắt theo kênh…" });
+            }
+          } else if (evt.kind === "error") {
+            throw new Error(evt.message);
+          } else if (evt.kind === "success") {
+            finalResult = evt.result;
+          }
+        };
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (cancelledIdsRef.current.has(id)) return;
+          pending += decoder.decode(value, { stream: true });
+          const lines = pending.split("\n");
+          pending = lines.pop() ?? "";
+          for (const line of lines) handleLine(line);
+        }
+        if (pending.trim()) handleLine(pending);
+        if (cancelledIdsRef.current.has(id)) return;
+        if (!finalResult) {
+          throw new Error("Kết nối bị ngắt trước khi hoàn tất xử lý ảnh.");
+        }
+        const processed: ProcessImageResult = finalResult;
+
+        patchImageById(id, { progress: 94, statusText: "Đang tải xem trước…" });
+        const [igPreviewRes, fbPreviewRes] = await Promise.all([
+          getAttachedImagePreviewAction(workspace, processed.assetId),
+          processed.fbAssetId && processed.fbAssetId !== processed.assetId
+            ? getAttachedImagePreviewAction(workspace, processed.fbAssetId)
+            : Promise.resolve(null),
+        ]);
+        if (cancelledIdsRef.current.has(id)) return;
+
+        const previewUrl = igPreviewRes.ok ? igPreviewRes.signedUrl : null;
+        const fbPreviewUrl = fbPreviewRes
+          ? fbPreviewRes.ok
+            ? fbPreviewRes.signedUrl
+            : null
+          : previewUrl;
+
+        const readyState: AttachedImageState = {
+          id,
+          status: "ready",
+          progress: 100,
+          statusText: "",
+          errorText: null,
+          localPreviewUrl: null,
+          reanalyzing: false,
+          originalAssetId: ticket.assetId,
+          editedAssetId: processed.assetId,
+          fbAssetId: processed.fbAssetId ?? null,
+          fileName: file.name,
+          previewUrl,
+          fbPreviewUrl,
+          width: processed.width ?? null,
+          height: processed.height ?? null,
+          fbWidth: processed.fbWidth ?? null,
+          fbHeight: processed.fbHeight ?? null,
+          igAction: processed.igAction,
+          padded: processed.padded,
+          flags: processed.flags.map((f) => ({ ...f, detected_by: "image" })),
+          description: processed.description ?? null,
+          warning: processed.warning,
+          hasIdentifiablePeople: peopleAtStart,
+        };
+
+        releaseObjectUrlForId(id);
+        filesByIdRef.current.delete(id);
+        commitImages((prev) => replaceImageInList(prev, id, readyState));
+
+        // Nếu người dùng đã đổi tick "Ảnh có người nhận diện được" trong lúc ảnh này đang xử lý:
+        // chạy lại ngay riêng bước AI đọc ảnh với thiết lập mới nhất.
+        if (hasPeopleRef.current !== peopleAtStart) {
+          const gen = reanalyzeGenRef.current;
+          await reanalyzeSingleTarget(readyState, hasPeopleRef.current, gen);
+        }
+      } catch (err) {
+        if (cancelledIdsRef.current.has(id)) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        const msg = err instanceof Error ? err.message : "Không tải được ảnh.";
+        const displayMsg = originalSaved ? `${msg} Ảnh gốc vẫn còn trong kho.` : msg;
+        patchImageById(id, {
+          status: "error",
+          progress: 0,
+          statusText: "",
+          errorText: displayMsg,
+        });
+        setImageStages((prev) => failRunningImageStages(prev, displayMsg));
+      } finally {
+        abortControllersRef.current.delete(id);
+      }
+    },
+    [commitImages, patchImageById, reanalyzeSingleTarget, releaseObjectUrlForId, workspace],
+  );
+
+  const pumpQueueRef = useRef<() => void>(() => {});
+  const pumpQueue = useCallback(() => {
+    while (activeCountRef.current < MAX_UPLOAD_CONCURRENCY && queueRef.current.length > 0) {
+      const nextTask = queueRef.current.shift()!;
+      if (cancelledIdsRef.current.has(nextTask.id)) continue;
+      activeCountRef.current += 1;
+      ensureDrainPromise();
+
+      void runSingleUploadTask(nextTask).finally(() => {
+        activeCountRef.current = Math.max(0, activeCountRef.current - 1);
+        pumpQueueRef.current();
+        if (activeCountRef.current === 0 && queueRef.current.length === 0) {
+          const hasAnyReady = imagesRef.current.some((img) => isAttachedImageReady(img));
+          const hasAnyError = imagesRef.current.some((img) => img.status === "error");
+          if (hasAnyReady && !hasAnyError) {
+            setImageStages((prev) => prev.map((s) => ({ ...s, status: "done" })));
+          }
+        }
+        maybeResolveDrain();
+      });
+    }
+    maybeResolveDrain();
+  }, [ensureDrainPromise, maybeResolveDrain, runSingleUploadTask]);
+
+  useEffect(() => {
+    pumpQueueRef.current = pumpQueue;
+  }, [pumpQueue]);
+
+  const addFiles = useCallback(
+    (input: FileList | readonly File[]) => {
+      const list = Array.from(input);
+      if (list.length === 0) return;
+
+      if (!workspace) {
+        setErrorText("Không xác định được thương hiệu hiện tại.");
+        return;
+      }
+
+      if (!rightsConfirmedRef.current) {
+        setRightsWarning(
+          "Bạn chưa xác nhận quyền sử dụng ảnh. Hãy tích lại ô xác nhận để đính ảnh vào bài.",
+        );
+        setErrorText(null);
+        return;
+      }
+
+      const plan = planBatchAddFiles(list, imagesRef.current.length, MAX_SOCIAL_IMAGES_HARD);
+      setErrorText(plan.errorMessage);
+      setRightsWarning(null);
+      if (plan.accepted.length === 0) return;
+
+      const placeholders: AttachedImageState[] = [];
+      const tasks: UploadQueueTask[] = [];
+
+      for (const file of plan.accepted) {
+        const id = createAttachedImageId();
+        cancelledIdsRef.current.delete(id);
+        filesByIdRef.current.set(id, file);
+        const localUrl = createObjectUrlSafe(file);
+        if (localUrl) objectUrlsRef.current.set(id, localUrl);
+
+        placeholders.push({
+          id,
+          status: "uploading",
+          progress: 5,
+          statusText: "Đang chờ tải…",
+          errorText: null,
+          localPreviewUrl: localUrl,
+          reanalyzing: false,
+          originalAssetId: "",
+          editedAssetId: "",
+          fbAssetId: null,
+          fileName: file.name,
+          previewUrl: null,
+          fbPreviewUrl: null,
+          padded: false,
+          flags: [],
+          description: null,
+          warning: null,
+          hasIdentifiablePeople: hasPeopleRef.current,
+        });
+        tasks.push({ id, file });
+      }
+
+      commitImages((prev) => [...prev, ...placeholders]);
+      queueRef.current.push(...tasks);
+      ensureDrainPromise();
+      pumpQueue();
+    },
+    [commitImages, ensureDrainPromise, pumpQueue, workspace],
+  );
+
+  const replaceFile = useCallback(
+    (id: string, file: File) => {
+      const validationError = validateSelectedImageFile(file, true);
+      if (validationError) {
+        setErrorText(validationError);
+        return;
+      }
+      if (!workspace) {
+        setErrorText("Không xác định được thương hiệu hiện tại.");
+        return;
+      }
+      if (!rightsConfirmedRef.current) {
+        setRightsWarning(
+          "Bạn chưa xác nhận quyền sử dụng ảnh. Hãy tích lại ô xác nhận để đính ảnh vào bài.",
+        );
+        return;
+      }
+      if (!imagesRef.current.some((item) => item.id === id)) return;
+
+      // Hủy tác vụ cũ của đúng ô ảnh này (nếu có) nhưng giữ nguyên vị trí.
+      queueRef.current = queueRef.current.filter((t) => t.id !== id);
+      const prevCtrl = abortControllersRef.current.get(id);
+      if (prevCtrl) {
+        prevCtrl.abort();
+        abortControllersRef.current.delete(id);
+      }
+      releaseObjectUrlForId(id);
+
+      const nextId = createAttachedImageId();
+      cancelledIdsRef.current.add(id);
+      cancelledIdsRef.current.delete(nextId);
+      filesByIdRef.current.delete(id);
+      filesByIdRef.current.set(nextId, file);
+
+      const localUrl = createObjectUrlSafe(file);
+      if (localUrl) objectUrlsRef.current.set(nextId, localUrl);
+
+      const placeholder: AttachedImageState = {
+        id: nextId,
+        status: "uploading",
+        progress: 5,
+        statusText: "Đang chờ tải…",
+        errorText: null,
+        localPreviewUrl: localUrl,
+        reanalyzing: false,
+        originalAssetId: "",
+        editedAssetId: "",
+        fbAssetId: null,
+        fileName: file.name,
+        previewUrl: null,
+        fbPreviewUrl: null,
+        padded: false,
+        flags: [],
+        description: null,
+        warning: null,
+        hasIdentifiablePeople: hasPeopleRef.current,
+      };
+
       setErrorText(null);
-      setStatusText("AI đang đọc lại ảnh…");
+      setRightsWarning(null);
+      commitImages((prev) => replaceImageInList(prev, id, placeholder));
+      queueRef.current.push({ id: nextId, file });
+      ensureDrainPromise();
+      pumpQueue();
+    },
+    [commitImages, ensureDrainPromise, pumpQueue, releaseObjectUrlForId, workspace],
+  );
+
+  const retryImage = useCallback(
+    (id: string) => {
+      const file = filesByIdRef.current.get(id);
+      if (!file) {
+        setErrorText("Không còn tệp gốc để thử lại. Hãy chọn lại ảnh từ máy.");
+        return;
+      }
+      if (!rightsConfirmedRef.current) {
+        setRightsWarning(
+          "Bạn chưa xác nhận quyền sử dụng ảnh. Hãy tích lại ô xác nhận để đính ảnh vào bài.",
+        );
+        return;
+      }
+      cancelledIdsRef.current.delete(id);
+      setErrorText(null);
+      patchImageById(id, {
+        status: "uploading",
+        progress: 5,
+        statusText: "Đang chờ tải…",
+        errorText: null,
+      });
+      queueRef.current.push({ id, file });
+      ensureDrainPromise();
+      pumpQueue();
+    },
+    [ensureDrainPromise, patchImageById, pumpQueue],
+  );
+
+  const removeImage = useCallback(
+    (id: string) => {
+      cancelledIdsRef.current.add(id);
+      queueRef.current = queueRef.current.filter((t) => t.id !== id);
+      const ctrl = abortControllersRef.current.get(id);
+      if (ctrl) {
+        ctrl.abort();
+        abortControllersRef.current.delete(id);
+      }
+      filesByIdRef.current.delete(id);
+      releaseObjectUrlForId(id);
+      setErrorText(null);
+      commitImages((prev) => {
+        const next = removeImageFromList(prev, id);
+        if (next.length === 0) {
+          setImageStages(createInitialImageStages());
+        }
+        return next;
+      });
+      maybeResolveDrain();
+    },
+    [commitImages, maybeResolveDrain, releaseObjectUrlForId],
+  );
+
+  const clearAllImages = useCallback(() => {
+    reanalyzeGenRef.current += 1;
+    reanalyzingActiveRef.current = false;
+    setReanalyzingCount(0);
+    for (const item of imagesRef.current) {
+      cancelledIdsRef.current.add(item.id);
+    }
+    queueRef.current = [];
+    for (const ctrl of abortControllersRef.current.values()) ctrl.abort();
+    abortControllersRef.current.clear();
+    filesByIdRef.current.clear();
+    for (const url of objectUrlsRef.current.values()) revokeObjectUrlSafe(url);
+    objectUrlsRef.current.clear();
+    setErrorText(null);
+    setRightsWarning(null);
+    setImageStages(createInitialImageStages());
+    commitImages(() => []);
+    maybeResolveDrain();
+  }, [commitImages, maybeResolveDrain]);
+
+  const reorderImages = useCallback(
+    (from: number, to: number) => {
+      commitImages((prev) => moveImage(prev, from, to));
+    },
+    [commitImages],
+  );
+
+  const setRightsConfirmed = useCallback(
+    (checked: boolean) => {
+      rightsConfirmedRef.current = checked;
+      setRightsConfirmedState(checked);
+      setErrorText(null);
+
+      if (!checked) {
+        const hadImages = imagesRef.current.length > 0;
+        clearAllImages();
+        setRightsWarning(
+          hadImages
+            ? "Đã gỡ tất cả ảnh khỏi bài vì chưa xác nhận quyền sử dụng ảnh cho thương hiệu."
+            : "Bạn cần xác nhận quyền sử dụng ảnh cho thương hiệu để đính ảnh vào bài.",
+        );
+        return;
+      }
+
+      setRightsWarning(null);
+    },
+    [clearAllImages],
+  );
+
+  const setHasIdentifiablePeople = useCallback(
+    (checked: boolean) => {
+      hasPeopleRef.current = checked;
+      setHasIdentifiablePeopleState(checked);
+
+      const readyTargets = imagesRef.current.filter(
+        (img) => isAttachedImageReady(img) && Boolean(img.originalAssetId),
+      );
+      if (readyTargets.length === 0) return;
+
+      const gen = ++reanalyzeGenRef.current;
+      reanalyzingActiveRef.current = true;
+      setReanalyzingCount(readyTargets.length);
+      setErrorText(null);
+      ensureDrainPromise();
       setImageStages((prev) => {
         const base = prev.some((s) => s.status !== "pending")
           ? prev
@@ -118,356 +744,83 @@ export function useAttachedImageUpload({
         });
       });
 
-      const task = (async () => {
-        try {
-          const res = await reanalyzeAttachedImageAction({
-            workspace,
-            originalAssetId: target.originalAssetId,
-            hasIdentifiablePeople: nextHasPeople,
-          });
-          if (runId !== runIdRef.current) return;
-          if (!res.ok) {
-            setErrorText(res.error);
-            setImageStages((prev) =>
-              updateImageStage(prev, "img_ai", { status: "error", summary: res.error }),
-            );
-            return;
-          }
-          const updated: AttachedImageState = {
-            ...target,
-            flags: res.flags.map((f) => ({ ...f, detected_by: "image" })),
-            description: res.description ?? null,
-            warning: res.warning,
-            hasIdentifiablePeople: nextHasPeople,
-          };
-          onChangeRef.current(updated);
+      void runWithConcurrency(readyTargets, MAX_REANALYZE_CONCURRENCY, async (target) => {
+        await reanalyzeSingleTarget(target, checked, gen);
+        if (gen === reanalyzeGenRef.current) {
+          setReanalyzingCount((c) => Math.max(0, c - 1));
+        }
+      }).finally(() => {
+        if (gen === reanalyzeGenRef.current) {
+          reanalyzingActiveRef.current = false;
+          setReanalyzingCount(0);
           setImageStages((prev) =>
             updateImageStage(prev, "img_ai", { status: "done", summary: "" }),
           );
-        } catch (err) {
-          if (runId !== runIdRef.current) return;
-          const msg = err instanceof Error ? err.message : "Chưa đọc lại được ảnh.";
-          setErrorText(msg);
-          setImageStages((prev) =>
-            updateImageStage(prev, "img_ai", { status: "error", summary: msg }),
-          );
-        } finally {
-          if (runId === runIdRef.current) {
-            setBusy(false);
-            setStatusText("");
-            activePromiseRef.current = null;
-          }
+          maybeResolveDrain();
         }
-      })();
-
-      activePromiseRef.current = task;
-      await task;
+      });
     },
-    [workspace],
+    [ensureDrainPromise, maybeResolveDrain, reanalyzeSingleTarget],
   );
 
-  const startUploadAndProcess = useCallback(
-    (file: File) => {
-      const validationError = validateSelectedImageFile(file, true);
-      if (validationError) {
-        setErrorText(validationError);
-        setSelectedFileName(null);
-        pendingFileRef.current = null;
-        return;
-      }
-      if (!workspace) {
-        setErrorText("Không xác định được thương hiệu hiện tại.");
-        return;
-      }
-      if (!rightsConfirmedRef.current) {
-        pendingFileRef.current = file;
-        setSelectedFileName(file.name);
-        setRightsWarning(
-          "Bạn đã bỏ xác nhận quyền sử dụng ảnh. Hãy tích lại ô xác nhận để đính ảnh vào bài.",
-        );
-        setErrorText(null);
-        onChangeRef.current(null);
-        return;
-      }
+  const getActivePromise = useCallback(() => drainPromiseRef.current, []);
 
-      abortActiveRun();
-      const runId = runIdRef.current;
-      const controller = new AbortController();
-      abortRef.current = controller;
-      pendingFileRef.current = file;
-      const peopleAtStart = hasPeopleRef.current;
-      const endpoint = `/${encodeURIComponent(workspace)}/kho-media`;
-
-      setBusy(true);
-      setErrorText(null);
-      setRightsWarning(null);
-      setSelectedFileName(file.name);
-      setStatusText("Đang lưu ảnh vào kho riêng…");
-      setImageStages(
-        updateImageStage(createInitialImageStages(), "img_upload", { status: "running" }),
-      );
-
-      const task = (async () => {
-        let originalSaved = false;
-        try {
-          const ticket = await postJson(
-            `${endpoint}/upload`,
-            {
-              fileName: file.name,
-              mime: file.type as AllowedImageMime,
-              size: file.size,
-              rightsConfirmed: true,
-            },
-            controller.signal,
-          );
-          if (runId !== runIdRef.current) return;
-
-          setStatusText("Đang tải ảnh gốc lên kho riêng…");
-          const uploaded = await fetch(ticket.signedUrl, {
-            method: "PUT",
-            headers: {
-              "content-type": file.type,
-              "x-upsert": "false",
-            },
-            body: file,
-            signal: controller.signal,
-          });
-          if (!uploaded.ok) {
-            throw new Error("Không tải được ảnh lên kho riêng. Vui lòng thử lại.");
-          }
-          if (runId !== runIdRef.current) return;
-
-          setStatusText("Đang xác nhận định dạng ảnh…");
-          await postJson(
-            `${endpoint}/complete`,
-            {
-              assetId: ticket.assetId,
-              mime: file.type,
-              hasIdentifiablePeople: peopleAtStart,
-              rightsConfirmed: true,
-            },
-            controller.signal,
-          );
-          if (runId !== runIdRef.current) return;
-          originalSaved = true;
-
-          setImageStages((prev) =>
-            updateImageStage(
-              updateImageStage(prev, "img_upload", { status: "done" }),
-              "img_check",
-              { status: "running" },
-            ),
-          );
-          setStatusText("Đang kiểm ảnh…");
-
-          const response = await fetch(`${endpoint}/process`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ assetId: ticket.assetId }),
-            signal: controller.signal,
-          });
-          if (!response.ok || !response.body) {
-            throw new Error("Không bắt đầu được bước kiểm và cắt ảnh.");
-          }
-
-          const reader = response.body.getReader();
-          const decoder = new TextDecoder();
-          let pending = "";
-          let finalResult: ProcessImageResult | null = null;
-
-          const handleLine = (line: string) => {
-            const evt = parseProcessNdjsonLine(line);
-            if (evt.kind === "step") {
-              setImageStages((prev) => applyProcessStepToImageStages(prev, evt.step));
-              if (evt.step === "check") setStatusText("AI đang đọc ảnh…");
-              if (evt.step === "resize") setStatusText("Đang tạo bản ảnh theo kênh…");
-            } else if (evt.kind === "error") {
-              throw new Error(evt.message);
-            } else if (evt.kind === "success") {
-              finalResult = evt.result;
-            }
-          };
-
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (runId !== runIdRef.current) return;
-            pending += decoder.decode(value, { stream: true });
-            const lines = pending.split("\n");
-            pending = lines.pop() ?? "";
-            for (const line of lines) handleLine(line);
-          }
-          if (pending.trim()) handleLine(pending);
-          if (runId !== runIdRef.current) return;
-          if (!finalResult) {
-            throw new Error("Kết nối bị ngắt trước khi hoàn tất xử lý ảnh.");
-          }
-          const processed: ProcessImageResult = finalResult;
-
-          setStatusText("Đang tải ảnh xem trước…");
-          const [igPreviewRes, fbPreviewRes] = await Promise.all([
-            getAttachedImagePreviewAction(workspace, processed.assetId),
-            processed.fbAssetId && processed.fbAssetId !== processed.assetId
-              ? getAttachedImagePreviewAction(workspace, processed.fbAssetId)
-              : Promise.resolve(null),
-          ]);
-          if (runId !== runIdRef.current) return;
-
-          const previewUrl = igPreviewRes.ok ? igPreviewRes.signedUrl : null;
-          const fbPreviewUrl = fbPreviewRes
-            ? fbPreviewRes.ok
-              ? fbPreviewRes.signedUrl
-              : null
-            : previewUrl;
-
-          const nextAttached: AttachedImageState = {
-            originalAssetId: ticket.assetId,
-            editedAssetId: processed.assetId,
-            fbAssetId: processed.fbAssetId ?? null,
-            fileName: file.name,
-            previewUrl,
-            fbPreviewUrl,
-            igAction: processed.igAction,
-            padded: processed.padded,
-            flags: processed.flags.map((f) => ({ ...f, detected_by: "image" })),
-            description: processed.description ?? null,
-            warning: processed.warning,
-            hasIdentifiablePeople: peopleAtStart,
-          };
-
-          setImageStages((prev) => prev.map((s) => ({ ...s, status: "done" })));
-          onChangeRef.current(nextAttached);
-          pendingFileRef.current = null;
-
-          // Nếu người dùng đã đổi tick "Ảnh có người nhận diện được" trong lúc ảnh đang xử lý:
-          // chạy lại ngay riêng bước AI đọc ảnh với thiết lập mới nhất.
-          if (hasPeopleRef.current !== peopleAtStart) {
-            await runReanalyzeOnly(nextAttached, hasPeopleRef.current, runId);
-            return;
-          }
-        } catch (err) {
-          if (runId !== runIdRef.current) return;
-          if (err instanceof DOMException && err.name === "AbortError") return;
-          const msg = err instanceof Error ? err.message : "Không tải được ảnh.";
-          const displayMsg = originalSaved ? `${msg} Ảnh gốc vẫn còn trong kho.` : msg;
-          setErrorText(displayMsg);
-          setImageStages((prev) => failRunningImageStages(prev, displayMsg));
-        } finally {
-          if (runId === runIdRef.current) {
-            setBusy(false);
-            setStatusText("");
-            abortRef.current = null;
-            activePromiseRef.current = null;
-          }
-        }
-      })();
-
-      activePromiseRef.current = task;
-    },
-    [abortActiveRun, runReanalyzeOnly, workspace],
+  const inFlightCount = useMemo(
+    () =>
+      images.filter(
+        (img) => img.status === "uploading" || img.status === "processing" || img.reanalyzing,
+      ).length,
+    [images],
   );
 
-  const selectFile = useCallback(
-    (file: File | null) => {
-      if (!file) return;
-      startUploadAndProcess(file);
-    },
-    [startUploadAndProcess],
+  const busy = inFlightCount > 0 || reanalyzingCount > 0;
+  const attached = useMemo(
+    () => images.find((img) => isAttachedImageReady(img)) ?? null,
+    [images],
   );
 
-  const setRightsConfirmed = useCallback(
-    (checked: boolean) => {
-      rightsConfirmedRef.current = checked;
-      setRightsConfirmedState(checked);
-      setErrorText(null);
-
-      if (!checked) {
-        abortActiveRun();
-        setBusy(false);
-        setStatusText("");
-        setImageStages(createInitialImageStages());
-        if (attachedRef.current || selectedFileName) {
-          setRightsWarning(
-            "Đã gỡ ảnh khỏi bài vì chưa xác nhận quyền sử dụng ảnh cho thương hiệu.",
-          );
-        } else {
-          setRightsWarning(
-            "Bạn cần xác nhận quyền sử dụng ảnh cho thương hiệu để đính ảnh vào bài.",
-          );
-        }
-        onChangeRef.current(null);
-        return;
-      }
-
-      setRightsWarning(null);
-      if (pendingFileRef.current) {
-        startUploadAndProcess(pendingFileRef.current);
-      }
-    },
-    [abortActiveRun, selectedFileName, startUploadAndProcess],
-  );
-
-  const setHasIdentifiablePeople = useCallback(
-    (checked: boolean) => {
-      hasPeopleRef.current = checked;
-      setHasIdentifiablePeopleState(checked);
-      // Nếu ảnh đã xử lý xong và không đang tải mới: chỉ chạy lại bước AI đọc ảnh.
-      if (attachedRef.current && !activePromiseRef.current) {
-        void runReanalyzeOnly(attachedRef.current, checked);
-      }
-    },
-    [runReanalyzeOnly],
-  );
-
-  const cancelSelection = useCallback(() => {
-    abortActiveRun();
-    pendingFileRef.current = null;
-    setBusy(false);
-    setStatusText("");
-    setErrorText(null);
-    setRightsWarning(null);
-    setSelectedFileName(null);
-    if (!attachedRef.current) {
-      setImageStages(createInitialImageStages());
+  const statusText = useMemo(() => {
+    if (reanalyzingCount > 0) {
+      return reanalyzingCount === 1
+        ? "AI đang đọc lại ảnh…"
+        : `AI đang đọc lại ${reanalyzingCount} ảnh…`;
     }
-  }, [abortActiveRun]);
-
-  const removeImage = useCallback(() => {
-    abortActiveRun();
-    pendingFileRef.current = null;
-    setBusy(false);
-    setStatusText("");
-    setErrorText(null);
-    setRightsWarning(null);
-    setSelectedFileName(null);
-    setImageStages(createInitialImageStages());
-    onChangeRef.current(null);
-  }, [abortActiveRun]);
-
-  const getActivePromise = useCallback(() => activePromiseRef.current, []);
+    if (inFlightCount > 0) {
+      const firstActive = images.find(
+        (img) => img.status === "uploading" || img.status === "processing",
+      );
+      if (inFlightCount === 1 && firstActive?.statusText) return firstActive.statusText;
+      return `Đang tải & xử lý ${inFlightCount} ảnh…`;
+    }
+    return "";
+  }, [images, inFlightCount, reanalyzingCount]);
 
   const hasImageActivity =
     busy ||
-    Boolean(attached) ||
+    images.length > 0 ||
     Boolean(errorText) ||
     imageStages.some((s) => s.status !== "pending");
 
   return {
+    images,
     attached,
     busy,
+    inFlightCount,
     statusText,
     errorText,
     rightsWarning,
     rightsConfirmed,
     hasIdentifiablePeople,
-    selectedFileName,
     imageStages,
     hasImageActivity,
-    selectFile,
+    addFiles,
+    replaceFile,
+    retryImage,
+    removeImage,
+    clearAllImages,
+    reorderImages,
     setRightsConfirmed,
     setHasIdentifiablePeople,
-    cancelSelection,
-    removeImage,
     getActivePromise,
   };
 }

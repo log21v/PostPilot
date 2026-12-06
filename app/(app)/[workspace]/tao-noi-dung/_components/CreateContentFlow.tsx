@@ -33,17 +33,20 @@ import {
 } from "../actions";
 import { AttachImagePanel } from "./AttachImagePanel";
 import { useAttachedImageUpload } from "./useAttachedImageUpload";
+import { MAX_INSTAGRAM_IMAGES, instagramAllowedForImageCount } from "@/lib/publish/limits";
 import {
   assetIdsForChannel,
   buildImageFlagsByRef,
+  countActiveAttachedImages,
   hasSocialChannelMissingImage,
   imageDescriptionForWriting,
   isImageFlag,
   isSocialImageChannel,
   mergeImageFlagsIntoReviews,
   MISSING_SOCIAL_IMAGE_ERROR,
-  previewUrlForChannel,
-  reviewFlagsForAttachedImage,
+  previewUrlsForChannel,
+  readyImagesSignature,
+  reviewFlagsForAttachedImages,
   type AttachedImageState,
 } from "./attachImageLogic";
 import { ChannelListBox } from "./ChannelListBox";
@@ -51,6 +54,7 @@ import {
   DEFAULT_CHANNEL_SELECTION,
   formatSelectedChannelsSummary,
   getSelectedChannelKeys,
+  reconcileChannelsForImageCount,
   toggleChannelSelection,
   type ChannelKey,
   type ChannelSelection,
@@ -214,8 +218,11 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   const [activeMode, setActiveMode] = useState<SuggestedMode>("update");
   const [sourceText, setSourceText] = useState<string>(data.defaultSourceValue);
   const [channels, setChannels] = useState<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
-  const [attachedImage, setAttachedImage] = useState<AttachedImageState | null>(null);
-  const attachedImageRef = useRef<AttachedImageState | null>(null);
+  const channelsRef = useRef<ChannelSelection>(DEFAULT_CHANNEL_SELECTION);
+  const rememberedInstagramRef = useRef<boolean | null>(null);
+  const syncImageChecksTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [attachedImages, setAttachedImages] = useState<AttachedImageState[]>([]);
+  const attachedImagesRef = useRef<AttachedImageState[]>([]);
   const [openImagePickerSignal, setOpenImagePickerSignal] = useState<number>(0);
   const [imageRelevance, setImageRelevance] = useState<ImageRelevance>("not_applicable");
   const [imageRelevanceReason, setImageRelevanceReason] = useState<string>("");
@@ -315,11 +322,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setActivePreview((prev) => {
       if (prev === next) return prev;
       if (!prev || !next) return next;
+      const sameUrls =
+        prev.imageUrls.length === next.imageUrls.length &&
+        prev.imageUrls.every((u, i) => u === next.imageUrls[i]);
       if (
         prev.ref === next.ref &&
         prev.channel === next.channel &&
         prev.caption === next.caption &&
         prev.imageUrl === next.imageUrl &&
+        sameUrls &&
         prev.segmentName === next.segmentName
       ) {
         return prev;
@@ -417,22 +428,59 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
   }
 
   function handleToggleChannel(key: ChannelKey) {
-    setChannels((prev) => toggleChannelSelection(prev, key));
+    if (
+      key === "instagram" &&
+      !instagramAllowedForImageCount(countActiveAttachedImages(attachedImagesRef.current))
+    ) {
+      return;
+    }
+    const next = toggleChannelSelection(channelsRef.current, key);
+    channelsRef.current = next;
+    setChannels(next);
   }
 
-  const handleAttachedImageChange = useCallback(
-    (next: AttachedImageState | null) => {
-      attachedImageRef.current = next;
-      setAttachedImage(next);
+  const activeImageCount = countActiveAttachedImages(attachedImages);
+  const instagramOverLimit = !instagramAllowedForImageCount(activeImageCount);
+
+  useEffect(() => {
+    return () => {
+      if (syncImageChecksTimerRef.current) {
+        clearTimeout(syncImageChecksTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleAttachedImagesChange = useCallback(
+    (next: AttachedImageState[]) => {
+      const prevSig = readyImagesSignature(attachedImagesRef.current);
+      const nextSig = readyImagesSignature(next);
+      attachedImagesRef.current = next;
+      setAttachedImages(next);
+
+      // Tự tắt Instagram & ghi nhớ trạng thái cũ khi số ảnh > 20; khôi phục khi giảm về ≤ 20.
+      const nextActiveCount = countActiveAttachedImages(next);
+      const { selection: nextChannels, rememberedInstagram } = reconcileChannelsForImageCount(
+        channelsRef.current,
+        nextActiveCount,
+        rememberedInstagramRef.current,
+      );
+      rememberedInstagramRef.current = rememberedInstagram;
+      if (nextChannels !== channelsRef.current) {
+        channelsRef.current = nextChannels;
+        setChannels(nextChannels);
+      }
+
+      if (prevSig === nextSig) return;
+
       setSubmitError(null);
       setImageRelevance("not_applicable");
       setImageRelevanceReason("");
       setImageContext([]);
       setImageUnrelatedAccepted(false);
 
-      // Nếu người dùng thêm/đổi/gỡ ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
+      // Nếu người dùng thêm/đổi/gỡ/sắp xếp lại ảnh sau bước 4: cập nhật cờ ảnh ngay (không gọi lại Gemini cho phần chữ).
       if (drafts && drafts.length > 0 && reviews) {
-        const nextFlags = reviewFlagsForAttachedImage(next);
+        const nextFlags = reviewFlagsForAttachedImages(next);
         setReviews((prev) => mergeImageFlagsIntoReviews(prev, drafts, nextFlags));
         setFlagStatesByRef((prev) => {
           const cleaned: Record<string, DraftFlagState> = {};
@@ -456,9 +504,15 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             )
             .filter((item): item is NonNullable<typeof item> => item !== null);
           if (socialItems.length > 0) {
-            void syncImageChecksAction({ workspace, items: socialItems }).then((res) => {
-              if (!res.ok) setDraftSaveWarning(res.error);
-            });
+            if (syncImageChecksTimerRef.current) {
+              clearTimeout(syncImageChecksTimerRef.current);
+            }
+            syncImageChecksTimerRef.current = setTimeout(() => {
+              syncImageChecksTimerRef.current = null;
+              void syncImageChecksAction({ workspace, items: socialItems }).then((res) => {
+                if (!res.ok) setDraftSaveWarning(res.error);
+              });
+            }, 350);
           }
         }
       }
@@ -468,8 +522,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   const imageController = useAttachedImageUpload({
     workspace,
-    attached: attachedImage,
-    onChange: handleAttachedImageChange,
+    images: attachedImages,
+    onChange: handleAttachedImagesChange,
   });
 
   async function runReviewStep(
@@ -490,9 +544,12 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_platform", { status: "running", summary: "Đang kiểm tra quy cách nền tảng…" });
     setStage("check_sensitive", { status: "running", summary: "Đang kiểm tra nội dung và từ ngữ nhạy cảm…" });
 
-    const sentImageAssetId = attachedImageRef.current?.editedAssetId ?? null;
-    const imageFlags = buildImageFlagsByRef(list, reviewFlagsForAttachedImage(attachedImageRef.current));
-    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+    const sentImageSig = readyImagesSignature(attachedImagesRef.current);
+    const imageFlags = buildImageFlagsByRef(
+      list,
+      reviewFlagsForAttachedImages(attachedImagesRef.current),
+    );
+    const currentImageDescription = imageDescriptionForWriting(attachedImagesRef.current);
     const res = await reviewDraftsAction({
       workspace,
       mode: pipelineMode,
@@ -525,11 +582,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
 
     // Nếu ảnh vừa xử lý xong trong lúc bước 4 đang chạy song song: gộp cờ ảnh mới nhất ngay.
-    const latestImage = attachedImageRef.current;
+    const latestImages = attachedImagesRef.current;
     const finalReviews =
-      latestImage && latestImage.editedAssetId !== sentImageAssetId
-        ? (mergeImageFlagsIntoReviews(res.reviews, list, reviewFlagsForAttachedImage(latestImage)) ??
-          res.reviews)
+      readyImagesSignature(latestImages) !== sentImageSig
+        ? (mergeImageFlagsIntoReviews(
+            res.reviews,
+            list,
+            reviewFlagsForAttachedImages(latestImages),
+          ) ?? res.reviews)
         : res.reviews;
 
     setReviews(finalReviews);
@@ -589,8 +649,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     setStage("check_sensitive", { status: "pending", summary: "" });
     setStage("deliver_drafts", { status: "pending", summary: "" });
 
-    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+    const currentImageDescription = imageDescriptionForWriting(attachedImagesRef.current);
     const isImageUnrelated = imageUnrelatedAccepted || imageRelevance === "unrelated";
+    const igAssetIds = assetIdsForChannel("instagram", attachedImagesRef.current);
+    const fbAssetIds = assetIdsForChannel("facebook", attachedImagesRef.current);
     const writeRes = await generateVariantsAction({
       workspace,
       mode: pipelineMode,
@@ -610,8 +672,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       userBrief: userBrief || undefined,
       inputMode,
       sourceId: srcId,
-      socialAssetId: attachedImageRef.current?.editedAssetId ?? null,
-      fbAssetId: attachedImageRef.current?.fbAssetId ?? null,
+      socialAssetId: igAssetIds[0] ?? null,
+      fbAssetId: fbAssetIds[0] ?? null,
+      ...(igAssetIds.length > 0 ? { socialAssetIds: igAssetIds } : {}),
+      ...(fbAssetIds.length > 0 ? { fbAssetIds } : {}),
       ...(currentImageDescription ? { imageDescription: currentImageDescription } : {}),
       ...(currentImageDescription && !isImageUnrelated && imageContext.length > 0
         ? { imageContext }
@@ -679,7 +743,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       if (run !== pipelineRun.current) return;
     }
 
-    const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+    const currentImageDescription = imageDescriptionForWriting(attachedImagesRef.current);
 
     // Bước 1: Tóm tắt / trích dữ kiện (extractFactsAction) — kèm phương án chủ đề, chế độ, input_mode và liên quan ảnh.
     setIsExtracting(true);
@@ -1058,9 +1122,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     try {
       const singleImageFlags = buildImageFlagsByRef(
         [editedDraft],
-        reviewFlagsForAttachedImage(attachedImageRef.current),
+        reviewFlagsForAttachedImages(attachedImagesRef.current),
       );
-      const currentImageDescription = imageDescriptionForWriting(attachedImageRef.current);
+      const currentImageDescription = imageDescriptionForWriting(attachedImagesRef.current);
       const res = await reviewDraftsAction({
         workspace,
         mode: activeMode,
@@ -1277,7 +1341,16 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
   async function handleSubmitForApproval() {
     if (!effectiveDrafts || !canSubmit || isSubmitting) return;
-    if (hasSocialChannelMissingImage(effectiveDrafts, attachedImage?.editedAssetId)) {
+    const draftsToSubmit = instagramOverLimit
+      ? effectiveDrafts.filter((d) => d.channel !== "instagram")
+      : effectiveDrafts;
+    if (draftsToSubmit.length === 0) {
+      setSubmitError(
+        `Bài có ${activeImageCount} ảnh, Instagram chỉ nhận tối đa ${MAX_INSTAGRAM_IMAGES} ảnh. Hãy bớt xuống ${MAX_INSTAGRAM_IMAGES} ảnh để gửi duyệt.`,
+      );
+      return;
+    }
+    if (hasSocialChannelMissingImage(draftsToSubmit, attachedImages)) {
       setSubmitError(MISSING_SOCIAL_IMAGE_ERROR);
       return;
     }
@@ -1288,20 +1361,23 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     }
 
     const variantIdByRef = new Map<string, string>();
-    const variantsPayload = effectiveDrafts.map((d, idx) => {
-      const ref = draftRefOf(d);
-      const variantId = variantIds[idx];
-      variantIdByRef.set(ref, variantId);
-      return {
-        variantId,
-        ref,
-        body: d.text,
-        hashtags: d.hashtags,
-        subject: d.subject,
-        cta: d.cta,
-        assetIds: assetIdsForChannel(d.channel, attachedImage?.editedAssetId, attachedImage?.fbAssetId),
-      };
-    });
+    const variantsPayload = effectiveDrafts
+      .map((d, idx) => {
+        if (instagramOverLimit && d.channel === "instagram") return null;
+        const ref = draftRefOf(d);
+        const variantId = variantIds[idx];
+        variantIdByRef.set(ref, variantId);
+        return {
+          variantId,
+          ref,
+          body: d.text,
+          hashtags: d.hashtags,
+          subject: d.subject,
+          cta: d.cta,
+          assetIds: assetIdsForChannel(d.channel, attachedImages),
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
 
     const dismissed = collectAllDismissedFlags(flagStatesByRef);
     const dismissedPayload = dismissed
@@ -1333,7 +1409,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
         setSubmitError(res.error);
         return;
       }
-      setSubmittedDrafts(effectiveDrafts);
+      setSubmittedDrafts(draftsToSubmit);
       setSubmittedDismissedCount(res.dismissedCount);
       setSubmittedItemId(res.contentItemId);
       setSubmittedForApproval(true);
@@ -1408,13 +1484,28 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     if (count > 0) dismissedCountByRef[r.ref] = count;
   }
 
-  const blockingCount = (effectiveReviews ?? []).filter((r) => r.blocking).length;
+  const submittableDrafts = effectiveDrafts
+    ? instagramOverLimit
+      ? effectiveDrafts.filter((d) => d.channel !== "instagram")
+      : effectiveDrafts
+    : null;
+  const submittableRefs = new Set((submittableDrafts ?? []).map((d) => draftRefOf(d)));
+  const hasExcludedInstagramDraft = Boolean(
+    instagramOverLimit && effectiveDrafts?.some((d) => d.channel === "instagram"),
+  );
+  const noSubmittableDrafts = Boolean(
+    effectiveDrafts && effectiveDrafts.length > 0 && (!submittableDrafts || submittableDrafts.length === 0),
+  );
+
+  const blockingCount = (effectiveReviews ?? []).filter(
+    (r) => submittableRefs.has(r.ref) && r.blocking,
+  ).length;
   const recheckingCount = recheckState.recheckingRefs.size;
   const failedRecheckCount = recheckState.failedRefs.size;
   const isEditingAnyDraft = editingDraftRefs.size > 0;
   const missingSocialImage = hasSocialChannelMissingImage(
-    effectiveDrafts,
-    attachedImage?.editedAssetId,
+    submittableDrafts,
+    attachedImages,
   );
   const draftNotPersisted = Boolean(
     drafts && drafts.length > 0 && (!savedContentItemId || !hasSavedVariants),
@@ -1427,6 +1518,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     !isEditingAnyDraft &&
     !draftNotPersisted &&
     !missingSocialImage &&
+    !noSubmittableDrafts &&
     !!effectiveReviews &&
     blockingCount === 0 &&
     !submittedForApproval;
@@ -1450,16 +1542,6 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     ? submittedDrafts.filter((d) => editedRefs.has(draftRefOf(d))).length
     : 0;
 
-  const attachedImageProp = attachedImage
-    ? {
-        previewUrl: attachedImage.previewUrl,
-        fbPreviewUrl: attachedImage.fbPreviewUrl ?? null,
-        fileName: attachedImage.fileName,
-        padded: attachedImage.padded,
-        igAction: attachedImage.igAction,
-      }
-    : null;
-
   const submitFooterContent = (
     <div className="flex flex-col gap-1.5">
       <Button variant="primary" fullWidth onClick={handleSubmitForApproval} disabled={!canSubmit}>
@@ -1475,6 +1557,18 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
       {!isChecking && !isWriting && draftNotPersisted && (
         <p role="alert" className="text-caption text-state-action">
           Bản nháp chưa được lưu vào hệ thống nên chưa gửi duyệt được. Bấm Viết lại để thử lưu lại.
+        </p>
+      )}
+
+      {!isChecking && !isWriting && !submittedForApproval && noSubmittableDrafts && (
+        <p role="alert" className="text-caption text-state-waiting">
+          Bài có {activeImageCount} ảnh, Instagram chỉ nhận tối đa {MAX_INSTAGRAM_IMAGES} ảnh. Hãy bớt xuống {MAX_INSTAGRAM_IMAGES} ảnh để gửi duyệt.
+        </p>
+      )}
+
+      {!isChecking && !isWriting && !submittedForApproval && !noSubmittableDrafts && hasExcludedInstagramDraft && (
+        <p role="status" className="text-caption text-state-waiting">
+          Bài có {activeImageCount} ảnh nên bản Instagram tạm không được gửi duyệt (chỉ gửi các kênh còn lại).
         </p>
       )}
 
@@ -1588,6 +1682,10 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
     ) : null;
 
   if (isReviewReady) {
+    const fallbackPreviewUrls =
+      effectiveDrafts && effectiveDrafts.length > 0
+        ? previewUrlsForChannel(effectiveDrafts[0].channel, attachedImages)
+        : [];
     const validActivePreview =
       activePreview && effectiveDrafts?.some((d) => draftRefOf(d) === activePreview.ref)
         ? activePreview
@@ -1596,7 +1694,8 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               ref: draftRefOf(effectiveDrafts[0]),
               channel: effectiveDrafts[0].channel,
               caption: combineCaptionWithHashtags(effectiveDrafts[0].text, effectiveDrafts[0].hashtags),
-              imageUrl: previewUrlForChannel(effectiveDrafts[0].channel, attachedImageProp),
+              imageUrl: fallbackPreviewUrls[0] ?? null,
+              imageUrls: fallbackPreviewUrls,
             }
           : null;
     const canShowLivePlatformPreview =
@@ -1645,6 +1744,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                   selection={channels}
                   onToggle={handleToggleChannel}
                   disabled={isPipelineBusy}
+                  imageCount={activeImageCount}
                 />
 
                 <div>
@@ -1772,8 +1872,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
-              attachedImage={attachedImageProp}
+              attachedImages={attachedImages}
               imageController={imageController}
+              instagramSelected={channels.instagram}
               missingImageHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
               splitPreviewLayout
               previewDevice={previewDevice}
@@ -1818,14 +1919,14 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
                   <FacebookPostPreview
                     pageName={resolveFacebookPageName(data.workspaceName)}
                     caption={validActivePreview.caption}
-                    imageUrl={validActivePreview.imageUrl}
+                    imageUrls={validActivePreview.imageUrls}
                     device={previewDevice}
                   />
                 ) : (
                   <InstagramPostPreview
                     username={resolveInstagramUsername(data.workspaceName)}
                     caption={validActivePreview.caption}
-                    imageUrl={validActivePreview.imageUrl}
+                    imageUrls={validActivePreview.imageUrls}
                     device={previewDevice}
                   />
                 )}
@@ -1875,6 +1976,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             selection={channels}
             onToggle={handleToggleChannel}
             disabled={isPipelineBusy}
+            imageCount={activeImageCount}
           />
 
           <div>
@@ -1896,6 +1998,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
             controller={imageController}
             disabled={submittedForApproval}
             missingHint={hasDrafts && missingSocialImage ? MISSING_SOCIAL_IMAGE_ERROR : null}
+            instagramSelected={channels.instagram}
             openPickerSignal={openImagePickerSignal}
           />
 
@@ -2023,7 +2126,7 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
 
           {/* Cảnh báo T3 ở Điểm dừng 1 khi ảnh có mô tả nhưng không liên quan tới nội dung */}
           {showTopicChoice &&
-            Boolean(imageDescriptionForWriting(attachedImage)) &&
+            Boolean(imageDescriptionForWriting(attachedImages)) &&
             imageRelevance === "unrelated" && (
               <Notice
                 tone="waiting"
@@ -2233,7 +2336,9 @@ export function CreateContentFlow({ data }: CreateContentFlowProps) {
               onRecheckDraft={handleRecheckSingleDraft}
               onEditingStateChange={handleEditingStateChange}
               onOpenSummary={hasSummarySection ? () => setShowSummaryDrawer(true) : undefined}
-              attachedImage={attachedImageProp}
+              attachedImages={attachedImages}
+              imageController={imageController}
+              instagramSelected={channels.instagram}
               previewDevice={previewDevice}
               onPreviewDeviceChange={setPreviewDevice}
             />

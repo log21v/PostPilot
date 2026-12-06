@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ECOMDY_DEMO_BRAND, resolveChannelHashtagRange } from "@/lib/pipeline/brand";
 import {
   checkChannelHashtags,
+  checkChannelImageCount,
   checkInstagramCaption,
   HARD_PLATFORM_SPEC_RULE_IDS,
   IG_LIMITS,
@@ -162,5 +163,41 @@ describe("checkChannelHashtags (03/12/2026: số hashtag theo kênh, mức info,
 
     expect(resolveChannelHashtagRange(undefined, "instagram")).toEqual({ min: 5, max: 5 });
     expect(resolveChannelHashtagRange(undefined, "facebook")).toEqual({ min: 3, max: 7 });
+  });
+});
+
+describe("checkChannelImageCount (nhiều ảnh theo kênh)", () => {
+  it("Instagram <= 20 ảnh → không cờ; > 20 ảnh → IG_IMAGE_COUNT block, không bỏ qua được (HARD)", () => {
+    expect(checkChannelImageCount("instagram", 1)).toEqual([]);
+    expect(checkChannelImageCount("instagram", 20)).toEqual([]);
+
+    const flags = checkChannelImageCount("instagram", 21);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({
+      rule_id: "IG_IMAGE_COUNT",
+      severity: "block",
+      overridable: false,
+      evidence: "21 ảnh",
+    });
+    expect(HARD_PLATFORM_SPEC_RULE_IDS.has("IG_IMAGE_COUNT")).toBe(true);
+    expect(isHardPlatformSpecRuleId("IG_IMAGE_COUNT")).toBe(true);
+    expect(isHardPlatformSpecFlag(flags[0])).toBe(true);
+  });
+
+  it("Facebook <= 30 ảnh → không cờ; > 30 ảnh → FB_IMAGE_COUNT review, bỏ qua được (không vào HARD)", () => {
+    expect(checkChannelImageCount("facebook", 1)).toEqual([]);
+    expect(checkChannelImageCount("facebook", 30)).toEqual([]);
+
+    const flags = checkChannelImageCount("facebook", 31);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({
+      rule_id: "FB_IMAGE_COUNT",
+      severity: "review",
+      overridable: true,
+      evidence: "31 ảnh",
+    });
+    expect(HARD_PLATFORM_SPEC_RULE_IDS.has("FB_IMAGE_COUNT")).toBe(false);
+    expect(isHardPlatformSpecRuleId("FB_IMAGE_COUNT")).toBe(false);
+    expect(isHardPlatformSpecFlag(flags[0])).toBe(false);
   });
 });

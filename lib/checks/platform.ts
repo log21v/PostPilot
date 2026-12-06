@@ -5,6 +5,7 @@ import {
   type BrandHashtagConfig,
   type SocialHashtagChannel,
 } from "@/lib/pipeline/brand";
+import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "@/lib/publish/limits";
 import type { CheckFlag } from "./types";
 import { countChars, extractHashtags, extractMentions } from "./text";
 
@@ -35,6 +36,8 @@ export const HARD_PLATFORM_SPEC_RULE_IDS: ReadonlySet<string> = new Set([
   "IG_IMAGE_ASPECT",
   "IG_IMAGE_SIZE",
   "IG_IMAGE_DIMENSIONS",
+  // Instagram Carousel image count (Meta Content Publishing — đội đặt 20 theo Long 06/12, trang Meta có bản ghi 10 và bản ghi 20, cần kiểm lại)
+  "IG_IMAGE_COUNT",
 ]);
 
 /** Kiểm tra một mã luật có thuộc nhóm lỗi quy cách API nền tảng bắt buộc phải sửa (D53) hay không. */
@@ -168,6 +171,49 @@ export function checkChannelHashtags(
         evidence: `${count} hashtag`,
         explanation: `Facebook nên giữ ${range.min}–${range.max} hashtag đúng chủ đề bài (hiện có ${count} hashtag).`,
         suggestion: `Rút gọn còn ${range.min}–${range.max} hashtag sát chủ đề bài nhất, bỏ hashtag không liên quan.`,
+        overridable: true,
+        detected_by: "code",
+      },
+    ];
+  }
+
+  return [];
+}
+
+/**
+ * Kiểm số lượng ảnh đính kèm theo kênh:
+ * - Instagram > MAX_INSTAGRAM_IMAGES (20) → `IG_IMAGE_COUNT` (`block`, `overridable=false`, thuộc HARD_PLATFORM_SPEC_RULE_IDS).
+ *   Nguồn: Meta Content Publishing — đội đặt 20 theo Long 06/12, trang Meta có bản ghi 10 và bản ghi 20, cần kiểm lại.
+ * - Facebook > MAX_FACEBOOK_IMAGES (30) → `FB_IMAGE_COUNT` (`review`, `overridable=true`, KHÔNG thuộc nhóm cứng).
+ */
+export function checkChannelImageCount(
+  channel: SocialHashtagChannel,
+  imageCount: number,
+): CheckFlag[] {
+  if (channel === "instagram" && imageCount > MAX_INSTAGRAM_IMAGES) {
+    return [
+      {
+        rule_id: "IG_IMAGE_COUNT",
+        category: "platform_spec",
+        severity: "block",
+        evidence: `${imageCount} ảnh`,
+        explanation: `Instagram chỉ nhận tối đa ${MAX_INSTAGRAM_IMAGES} ảnh. Hãy bớt ảnh hoặc bỏ kênh Instagram.`,
+        suggestion: `Giữ tối đa ${MAX_INSTAGRAM_IMAGES} ảnh cho bài Instagram hoặc bỏ chọn kênh Instagram.`,
+        overridable: false,
+        detected_by: "code",
+      },
+    ];
+  }
+
+  if (channel === "facebook" && imageCount > MAX_FACEBOOK_IMAGES) {
+    return [
+      {
+        rule_id: "FB_IMAGE_COUNT",
+        category: "platform_spec",
+        severity: "review",
+        evidence: `${imageCount} ảnh`,
+        explanation: `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh mỗi bài (hiện có ${imageCount} ảnh).`,
+        suggestion: `Hãy bớt ảnh còn tối đa ${MAX_FACEBOOK_IMAGES} ảnh rồi gửi duyệt lại.`,
         overridable: true,
         detected_by: "code",
       },

@@ -1136,4 +1136,144 @@ describe("submitDraftForApproval (C13 bổ sung)", () => {
       insertedEvents.some((e) => e.action === "override_check" && e.comment === SENSITIVE_DISMISS_REASON),
     ).toBe(true);
   });
+
+  it("nhiều ảnh: toVariantRows lưu đúng thứ tự mảng ảnh theo kênh (FB fallback sang IG khi thiếu), email rỗng", () => {
+    const igIds = ["ig-3", "ig-1", "ig-2"];
+    const fbIds = ["fb-3", "", "fb-2"];
+    const rows = toVariantRows(
+      MEMBER,
+      ITEM_ID,
+      [
+        { channel: "facebook", segment_id: null, subject: "", text: "FB", hashtags: [], cta: "", fact_ids_used: [], evidence: [] },
+        { channel: "instagram", segment_id: null, subject: "", text: "IG", hashtags: [], cta: "", fact_ids_used: [], evidence: [] },
+        { channel: "email", segment_id: "S1", subject: "Sub", text: "Mail", hashtags: [], cta: "", fact_ids_used: [], evidence: [] },
+      ],
+      new Map(),
+      igIds,
+      fbIds,
+    );
+
+    expect(rows[0].asset_ids).toEqual(["fb-3", "ig-1", "fb-2"]);
+    expect(rows[1].asset_ids).toEqual(["ig-3", "ig-1", "ig-2"]);
+    expect(rows[2].asset_ids).toEqual([]);
+    // Đổi thứ tự ảnh phải đổi content_hash
+    expect(variantContentHash("IG", ["ig-3", "ig-1", "ig-2"], [])).not.toBe(
+      variantContentHash("IG", ["ig-1", "ig-2", "ig-3"], []),
+    );
+  });
+
+  it("nhiều ảnh: saveDraftItem lọc asset thuộc workspace, giữ đúng thứ tự và tương thích ngược socialAssetId đơn", async () => {
+    const { db, calls } = fakeDb2({
+      "select:assets": { data: [{ id: "ig-2" }, { id: "fb-1" }, { id: "ig-1" }], error: null },
+      "insert:content_items": { data: { id: "item-multi" }, error: null },
+      "insert:variants": { data: [{ id: "v-fb" }, { id: "v-ig" }], error: null },
+    });
+    const drafts: VariantDraft[] = [
+      { channel: "facebook", segment_id: null, subject: "", text: "FB", hashtags: [], cta: "", fact_ids_used: [], evidence: [] },
+      { channel: "instagram", segment_id: null, subject: "", text: "IG", hashtags: [], cta: "", fact_ids_used: [], evidence: [] },
+    ];
+
+    await saveDraftItem(
+      db,
+      MEMBER,
+      {
+        sourceId: null,
+        title: "Bài nhiều ảnh",
+        socialAssetIds: ["ig-2", "ig-foreign", "ig-1"],
+        fbAssetIds: ["fb-foreign", "fb-1", ""],
+      },
+      drafts,
+    );
+
+    const variantInsert = calls.find((c) => c.op === "insert" && c.table === "variants");
+    const insertedRows = variantInsert?.payload as { channel: string; asset_ids: string[] }[];
+    // Vị trí 0: fb-foreign không hợp lệ -> fallback ig-2; vị trí 1: fb-1 hợp lệ; vị trí 2: "" -> fallback ig-1
+    expect(insertedRows[0].asset_ids).toEqual(["ig-2", "fb-1", "ig-1"]);
+    expect(insertedRows[1].asset_ids).toEqual(["ig-2", "ig-1"]);
+  });
+
+  it("nhiều ảnh: submitDraftForApproval giữ nguyên thứ tự ảnh, chặn IG > 20, chặn FB > 30, chặn trùng ID", async () => {
+    const makeIds = (n: number) =>
+      Array.from({ length: n }, (_, i) => `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
+
+    // 1. Giữ nguyên thứ tự 3 ảnh
+    const orderedIds = makeIds(3).reverse();
+    const { db: dbOk, calls: callsOk } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [] }],
+      checks: [],
+      assets: orderedIds.map((id) => ({ id })),
+    });
+    const okRes = await submitDraftForApproval(dbOk, MEMBER, {
+      contentItemId: ITEM_ID,
+      variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: orderedIds }],
+      dismissedFlags: [],
+    });
+    expect(okRes.status).toBe("pending_review");
+    const upd = callsOk.find((c) => c.table === "variants" && c.op === "update");
+    expect((upd?.payload as { asset_ids: string[] }).asset_ids).toEqual(orderedIds);
+
+    // 2. Instagram 21 ảnh → chặn rõ bằng tiếng Việt
+    const ig21 = makeIds(21);
+    const { db: dbIg } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "instagram", asset_ids: [] }],
+      checks: [],
+      assets: ig21.map((id) => ({ id })),
+    });
+    await expect(
+      submitDraftForApproval(dbIg, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: ig21 }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/Instagram chỉ nhận tối đa 20 ảnh/);
+
+    // 3. Facebook 30 ảnh được phép, 31 ảnh bị chặn
+    const fb30 = makeIds(30);
+    const { db: dbFb30 } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: fb30.map((id) => ({ id })),
+    });
+    await expect(
+      submitDraftForApproval(dbFb30, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: fb30 }],
+        dismissedFlags: [],
+      }),
+    ).resolves.toMatchObject({ status: "pending_review" });
+
+    const fb31 = makeIds(31);
+    const { db: dbFb31 } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: fb31.map((id) => ({ id })),
+    });
+    await expect(
+      submitDraftForApproval(dbFb31, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: fb31 }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/Facebook chỉ nhận tối đa 30 ảnh/);
+
+    // 4. Trùng ID ảnh → chặn
+    const dupId = orderedIds[0];
+    const { db: dbDup } = fakeSubmitDb({
+      item: { id: ITEM_ID, status: "draft" },
+      variants: [{ ...baseVariant, channel: "facebook", asset_ids: [] }],
+      checks: [],
+      assets: [{ id: dupId }],
+    });
+    await expect(
+      submitDraftForApproval(dbDup, MEMBER, {
+        contentItemId: ITEM_ID,
+        variants: [{ variantId: VAR_ID, body: baseVariant.body, hashtags: baseVariant.hashtags, assetIds: [dupId, dupId] }],
+        dismissedFlags: [],
+      }),
+    ).rejects.toThrow(/trùng lặp/);
+  });
 });
