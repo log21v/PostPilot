@@ -44,6 +44,8 @@ export const ImageAnalysisSchema = z.object({
   /** 0–6 vùng. Rỗng: Ngân cắt giữa. */
   regions: z.array(ImageRegionSchema).max(MAX_IMAGE_REGIONS),
   flags: z.array(ImageFlagSchema),
+  /** Mô tả ngắn gọn (1–3 câu tiếng Việt, khách quan) về cảnh, chủ thể, hoạt động, không khí, màu sắc/đồ vật chính; tuân D26. */
+  description: z.string().optional(),
   /** Model đã cho ra kết quả. */
   model: z.string().min(1),
   /** true khi model rà soát lỗi (404/429/503) và kết quả đến từ model dự phòng (D47, D50). */

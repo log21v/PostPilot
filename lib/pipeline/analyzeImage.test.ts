@@ -165,6 +165,36 @@ describe("MT-P3a analyzeImage (D51)", () => {
     const generate = vi.fn<GenerateFn>(async () => JSON.stringify({ regions: [{ label: "face" }], issues: [] }));
     await expect(analyzeImage(BASE, { ...fast, generate })).rejects.toBeInstanceOf(GeminiError);
   });
+
+  it("hỗ trợ description tùy chọn (tương thích ngược), làm sạch và cắt tối đa 600 ký tự", async () => {
+    expect(
+      ImageAnalysisSchema.safeParse({
+        regions: [],
+        flags: [],
+        model: "gemini-4-hydrogen",
+        usedFallback: false,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ImageAnalysisSchema.safeParse({
+        regions: [],
+        flags: [],
+        description: "Nhóm bạn chụp ảnh hậu trường dưới nắng sân trường với máy ảnh và đạo cụ.",
+        model: "gemini-4-hydrogen",
+        usedFallback: false,
+      }).success,
+    ).toBe(true);
+
+    const longDesc = `  Cảnh hậu trường buổi chụp ngoài trời.\n\t${"a".repeat(700)}  `;
+    const generate = vi.fn<GenerateFn>(async () =>
+      JSON.stringify({ regions: [], issues: [], description: longDesc }),
+    );
+    const r = await analyzeImage(BASE, { ...fast, generate });
+    expect(r.description).toBeDefined();
+    expect(r.description!.length).toBeLessThanOrEqual(600);
+    expect(r.description).toMatch(/^Cảnh hậu trường buổi chụp ngoài trời\. a+$/);
+  });
 });
 
 describe("normalizeRegions", () => {

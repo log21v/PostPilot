@@ -96,4 +96,33 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
     expect(r.ok).toBe(false);
     expect(extractFacts).not.toHaveBeenCalled();
   });
+
+  it("extractFactsAction cắt imageDescription quá dài xuống 600 ký tự và trả imageRelevance/imageRelevanceReason/imageContext", async () => {
+    extractFacts.mockResolvedValueOnce({
+      source: { title: "", publisher: "", published_date: "", url: "" },
+      facts: [],
+      flags: [],
+      inputMode: "idea",
+      imageRelevance: "unrelated",
+      imageRelevanceReason: "Ảnh phòng khách không liên quan tới quảng cáo TikTok.",
+      imageContext: [],
+    } as never);
+    const longDesc = `  ${"x".repeat(800)}  `;
+    const r = await extractFactsAction({
+      workspace: "ecomdy-demo",
+      text: "Viết bài về quảng cáo TikTok.",
+      imageDescription: longDesc,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.imageRelevance).toBe("unrelated");
+      expect(r.imageRelevanceReason).toBe("Ảnh phòng khách không liên quan tới quảng cáo TikTok.");
+      expect(r.imageContext).toEqual([]);
+    }
+    expect(extractFacts).toHaveBeenCalledWith(
+      "Viết bài về quảng cáo TikTok.",
+      expect.objectContaining({ imageDescription: "x".repeat(600) }),
+      expect.anything(),
+    );
+  });
 });

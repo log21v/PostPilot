@@ -3,7 +3,7 @@
 // Chọn tệp -> tải lên & xử lý ngay (bỏ nút "Tải lên và xử lý ảnh"), giữ nút "Hủy",
 // 2 ô đồng ý mặc định đã tick nằm ngay dưới ô chọn tệp, icon khung ảnh có núi & mặt trời,
 // bấm ảnh nhỏ mở lớp phủ xem ảnh lớn (ImageLightbox).
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import { ImageLightbox } from "@/components/preview/ImageLightbox";
 import {
@@ -24,6 +24,8 @@ export interface AttachImagePanelProps {
   initialExpanded?: boolean;
   /** Callback khi người dùng bấm Hủy ở chế độ đổi ảnh nhúng. */
   onCancelEmbedded?: () => void;
+  /** Tăng số này để mở khung chọn/đổi ảnh từ bên ngoài (ví dụ nút "Đổi ảnh" trên cảnh báo T3). */
+  openPickerSignal?: number;
 }
 
 export function AttachImagePanel({
@@ -33,12 +35,21 @@ export function AttachImagePanel({
   embedded = false,
   initialExpanded = false,
   onCancelEmbedded,
+  openPickerSignal = 0,
 }: AttachImagePanelProps) {
   const inputId = useId();
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const thumbButtonRef = useRef<HTMLButtonElement | null>(null);
   const [expanded, setExpanded] = useState(initialExpanded);
+  const [dismissedPickerSignal, setDismissedPickerSignal] = useState(0);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+
+  useEffect(() => {
+    if (openPickerSignal <= 0) return;
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [openPickerSignal]);
 
   const {
     attached,
@@ -71,13 +82,19 @@ export function AttachImagePanel({
     cancelSelection();
     if (fileInputRef.current) fileInputRef.current.value = "";
     setExpanded(false);
+    setDismissedPickerSignal(openPickerSignal);
     onCancelEmbedded?.();
   }
 
-  const showPicker = expanded || busy || Boolean(errorText) || Boolean(rightsWarning);
+  const showPicker =
+    expanded ||
+    openPickerSignal > dismissedPickerSignal ||
+    busy ||
+    Boolean(errorText) ||
+    Boolean(rightsWarning);
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div ref={containerRef} className="flex flex-col gap-1.5">
       {!embedded && (
         <div className="flex items-center justify-between gap-2">
           <span className="text-caption font-semibold text-foreground">Ảnh bài đăng</span>
@@ -235,6 +252,7 @@ export function AttachImagePanel({
                 const file = event.target.files?.[0] ?? null;
                 if (file) {
                   setExpanded(false);
+                  setDismissedPickerSignal(openPickerSignal);
                   onCancelEmbedded?.();
                   selectFile(file);
                   event.target.value = "";
