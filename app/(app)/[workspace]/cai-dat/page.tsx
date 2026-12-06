@@ -1,11 +1,14 @@
 import { Suspense } from "react";
+import { Notice } from "@/components/ui";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { loadStoredBusinessProfile, type StoredBusinessProfile } from "@/lib/pipeline/workspaceBrand";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSettings } from "../_demo/data";
 import { BusinessProfilePanel } from "./_components/BusinessProfilePanel";
+import { MembersPanel, type MemberView } from "./_components/MembersPanel";
 import { SettingsTabs } from "./_components/SettingsTabs";
+import { loadMembers } from "./members";
 
 async function SettingsBody({
   params,
@@ -15,6 +18,17 @@ async function SettingsBody({
   const { workspace } = await params;
   const data = getSettings(workspace);
   const member = await requireWorkspace(workspace);
+
+  // Long 07/12: chỉ Admin vào Cài đặt (Biên tập viên chỉ viết bài và xem kế hoạch).
+  if (member.role !== "admin") {
+    return (
+      <Notice
+        tone="action"
+        title="Chỉ quản trị viên mới vào được Cài đặt"
+        description="Tài khoản của bạn là Biên tập viên: bạn viết bài và xem kế hoạch. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
+      />
+    );
+  }
 
   // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0014) → hồ sơ rỗng.
   // Link xem logo (ký tạm).
@@ -27,6 +41,14 @@ async function SettingsBody({
     confirmedAt: null,
   };
   let imageUrls: Record<string, string> = {};
+  let members: MemberView[] = [];
+  try {
+    members = (await loadMembers(createAdminClient(), member.workspace_id, member.user_id)).map(
+      ({ membershipId, email, role, isSelf }) => ({ membershipId, email, role, isSelf }),
+    );
+  } catch {
+    // Không đọc được thì hiện danh sách rỗng; vẫn thêm được thành viên.
+  }
   try {
     stored = await loadStoredBusinessProfile(createAdminClient(), member.workspace_id);
     const ids = stored.input?.logoAssetId ? [stored.input.logoAssetId] : [];
@@ -51,11 +73,12 @@ async function SettingsBody({
 
       <SettingsTabs
         data={data}
+        membersContent={<MembersPanel workspace={workspace} members={members} />}
         profileContent={
           <BusinessProfilePanel
             workspace={workspace}
             workspaceName={data.workspaceName}
-            canEdit={member.role === "admin" || member.role === "editor"}
+            canEdit={member.role === "admin"}
             initialInput={stored.input}
             initialProfile={stored.ai}
             initialStatus={stored.status}

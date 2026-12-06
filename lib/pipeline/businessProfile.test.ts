@@ -184,3 +184,35 @@ describe("giọng văn 7 lựa chọn, giọng văn tự nhập, chân bài (06/
     expect(profileToBrandDraft("anh-duong", EDU_INPUT, ai).post_footer).toBeUndefined();
   });
 });
+
+import { buildHashtagGuidance } from "./brand";
+
+describe("Long 07/12 — hồ sơ: chân bài không link, khung hashtag, chữ ký email", () => {
+  it("(#2) chân bài có link bị từ chối; không link thì lưu được", () => {
+    const bad = BusinessInputSchema.safeParse({ ...EDU_INPUT, postFooter: "Hotline: 0900 000 111\nWebsite: anhduong.vn" });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues[0].message).toContain("không được có đường dẫn");
+    expect(BusinessInputSchema.safeParse({ ...EDU_INPUT, postFooter: "Hotline: 0900 000 111" }).success).toBe(true);
+  });
+
+  it("(#1) hashtag doanh nghiệp nhập được chuẩn hóa; hồ sơ → Facebook 1–3, có hashtag thương hiệu/chiến dịch/khu vực", () => {
+    const input = BusinessInputSchema.parse({ ...EDU_INPUT, brandHashtag: " Anh Duong ", campaignHashtag: "##HeVui2027", region: "Đà Nẵng", emailSignature: "Cô An\nTrung tâm Ánh Dương" });
+    expect(input.brandHashtag).toBe("#AnhDuong");
+    expect(input.campaignHashtag).toBe("#HeVui2027");
+    const brand = profileToBrandDraft("anh-duong", input, normalizeAiProfile(AiProfileSchema.parse(EDU_AI)));
+    expect(brand.hashtags.facebook).toEqual({ min: 1, max: 3 });
+    expect(brand.hashtags).toMatchObject({ brandTag: "#AnhDuong", campaignTag: "#HeVui2027", region: "Đà Nẵng" });
+    expect(brand.email_signature).toBe("Cô An\nTrung tâm Ánh Dương");
+    const guide = buildHashtagGuidance(brand.hashtags, "instagram");
+    expect(guide).toContain("KHUNG 5 LOẠI HASHTAG");
+    expect(guide).toContain("dùng đúng #AnhDuong");
+    expect(guide).toContain("dùng đúng #HeVui2027");
+    expect(guide).toContain('khu vực "Đà Nẵng"');
+    expect(buildHashtagGuidance(brand.hashtags, "facebook")).toContain("từ 1 đến 3 hashtag");
+  });
+
+  it("hồ sơ cũ (chưa có ô mới) vẫn đọc được, ô mới để trống", () => {
+    const old = BusinessInputSchema.parse({ ...EDU_INPUT, brandHashtag: undefined, campaignHashtag: undefined, emailSignature: undefined });
+    expect(old).toMatchObject({ brandHashtag: "", campaignHashtag: "", emailSignature: "" });
+  });
+});

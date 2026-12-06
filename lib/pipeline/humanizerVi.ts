@@ -16,7 +16,7 @@ export const HUMANIZER_VI_RULES = [
   "- Không liệt kê bộ ba cho đủ nhịp; liệt kê đúng số ý có thật.",
   "- Không mượn uy tín mơ hồ (\"các chuyên gia cho rằng\", \"nhiều nghiên cứu chỉ ra\") khi không có nguồn cụ thể.",
   "- Không câu kiểu chatbot (\"Dưới đây là…\", \"Hy vọng bài viết…\", \"Nếu bạn cần thêm…\").",
-  "- Không dùng emoji, không in đậm trang trí, không gạch ngang (—) nối câu liên tục. Liệt kê thì dùng dấu •.",
+  "- Không dùng emoji, không in đậm trang trí, không gạch ngang (—) nối câu liên tục. Hạn chế gạch đầu dòng: viết câu liền mạch, chỉ liệt kê (dấu •) khi có từ 3 ý song song trở lên.",
   "- Câu dài ngắn xen kẽ; ưu tiên chủ ngữ rõ, động từ cụ thể; dùng đúng cách xưng hô của thương hiệu.",
 ].join("\n");
 
@@ -113,7 +113,7 @@ export function checkEmoji(text: string): CheckFlag[] {
       severity: "review",
       evidence: found.slice(0, 8).join(" "),
       explanation: "Bài có emoji. Thương hiệu đã chọn viết bài không dùng emoji.",
-      suggestion: "Bỏ emoji; liệt kê thì dùng dấu •.",
+      suggestion: "Bỏ emoji.",
       overridable: true,
       detected_by: "code",
     },

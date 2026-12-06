@@ -54,7 +54,7 @@ it("trả 403 trước khi đăng nếu người gọi không phải người du
   requireWorkspace.mockRejectedValue(new ForbiddenError());
   const res = await POST(request(), context);
   expect(res.status).toBe(403);
-  expect(requireWorkspace).toHaveBeenCalledWith(workspace, ["reviewer", "admin"]);
+  expect(requireWorkspace).toHaveBeenCalledWith(workspace, ["admin"]);
   expect(publishApprovedItem).not.toHaveBeenCalled();
   expect(fetchSpy).not.toHaveBeenCalled();
 });

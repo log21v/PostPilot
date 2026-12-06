@@ -462,7 +462,7 @@ export async function publishApprovedItem(
   actorId: string,
   options: PublishItemOptions = {},
 ): Promise<{ status: "success" | "partial" | "failed"; channels: ChannelResult[] }> {
-  await requireMembership(actorId, workspaceId, ["reviewer", "admin"]);
+  await requireMembership(actorId, workspaceId, ["admin"]);
   const db = createAdminClient();
   const { data: item, error: itemError } = await db.from("content_items")
     .select("id,status").eq("id", itemId).eq("workspace_id", workspaceId).maybeSingle();

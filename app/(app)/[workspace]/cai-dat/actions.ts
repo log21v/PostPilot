@@ -1,6 +1,6 @@
 "use server";
 // Hồ sơ doanh nghiệp (Long đồng ý 06/12/2026, Thùy làm). Server Function cho tab "Hồ sơ doanh nghiệp".
-// Kiểm đăng nhập + Membership theo slug (chỉ admin, editor sửa hồ sơ). Không nhận workspace_id từ trình duyệt.
+// Kiểm đăng nhập + Membership theo slug (Long 07/12: chỉ Admin sửa hồ sơ, quản lý thành viên, tạo thương hiệu). Không nhận workspace_id từ trình duyệt.
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { ForbiddenError } from "@/lib/auth/membership";
@@ -14,15 +14,16 @@ import {
   saveBusinessInput,
 } from "@/lib/pipeline/businessProfileServer";
 import { toStepError } from "@/lib/pipeline/errors";
+import { addMember, changeMemberRole, createWorkspace, MemberActionError, removeMember } from "./members";
 
-const FORBIDDEN = "Bạn không có quyền sửa hồ sơ của thương hiệu này.";
+const FORBIDDEN = "Chỉ quản trị viên của thương hiệu mới làm được việc này.";
 
 type Fail = { ok: false; error: string };
 
 async function guard(workspace: unknown): Promise<Membership | string> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) return FORBIDDEN;
   try {
-    return await requireWorkspace(workspace, ["admin", "editor"]);
+    return await requireWorkspace(workspace, ["admin"]);
   } catch (err) {
     if (err instanceof ForbiddenError) return FORBIDDEN;
     throw err;
@@ -88,5 +89,74 @@ export async function confirmBusinessProfileAction(
     return { ok: true, ...saved };
   } catch (err) {
     return { ok: false, error: zodMessage(err) ?? "Chưa xác nhận được hồ sơ. Hãy thử lại." };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Long 07/12/2026 (mục #8, #5): tab "Người trong nhóm" + tạo thương hiệu mới. Chỉ Admin dùng được.
+
+type MemberResult = { ok: true } | Fail;
+
+function memberError(err: unknown): Fail {
+  if (err instanceof MemberActionError) return { ok: false, error: err.message };
+  console.error("[cai-dat] member_action_failed", { message: err instanceof Error ? err.message : "unknown" });
+  return { ok: false, error: "Chưa làm được. Hãy thử lại sau ít phút." };
+}
+
+const ManagedRoleSchema = z.enum(["admin", "editor"]);
+
+export async function addMemberAction(workspace: string, email: unknown, role: unknown): Promise<MemberResult> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  const parsedRole = ManagedRoleSchema.safeParse(role);
+  if (typeof email !== "string" || !parsedRole.success) return { ok: false, error: "Thông tin thành viên chưa hợp lệ." };
+  try {
+    await addMember(createAdminClient(), member.workspace_id, email.slice(0, 200), parsedRole.data);
+    revalidatePath(`/${workspace}/cai-dat`);
+    return { ok: true };
+  } catch (err) {
+    return memberError(err);
+  }
+}
+
+export async function changeMemberRoleAction(workspace: string, membershipId: unknown, role: unknown): Promise<MemberResult> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  const parsedRole = ManagedRoleSchema.safeParse(role);
+  const parsedId = z.uuid().safeParse(membershipId);
+  if (!parsedRole.success || !parsedId.success) return { ok: false, error: "Thông tin thành viên chưa hợp lệ." };
+  try {
+    await changeMemberRole(createAdminClient(), member.workspace_id, parsedId.data, parsedRole.data, member.user_id);
+    revalidatePath(`/${workspace}`, "layout");
+    return { ok: true };
+  } catch (err) {
+    return memberError(err);
+  }
+}
+
+export async function removeMemberAction(workspace: string, membershipId: unknown): Promise<MemberResult> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  const parsedId = z.uuid().safeParse(membershipId);
+  if (!parsedId.success) return { ok: false, error: "Thông tin thành viên chưa hợp lệ." };
+  try {
+    await removeMember(createAdminClient(), member.workspace_id, parsedId.data, member.user_id);
+    revalidatePath(`/${workspace}`, "layout");
+    return { ok: true };
+  } catch (err) {
+    return memberError(err);
+  }
+}
+
+export async function createWorkspaceAction(workspace: string, name: unknown): Promise<{ ok: true; slug: string } | Fail> {
+  const member = await guard(workspace);
+  if (typeof member === "string") return { ok: false, error: member };
+  if (typeof name !== "string") return { ok: false, error: "Hãy nhập tên thương hiệu." };
+  try {
+    const slug = await createWorkspace(createAdminClient(), name.slice(0, 200), member.user_id);
+    revalidatePath("/", "layout");
+    return { ok: true, slug };
+  } catch (err) {
+    return memberError(err);
   }
 }

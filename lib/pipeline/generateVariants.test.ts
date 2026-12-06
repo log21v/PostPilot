@@ -183,10 +183,10 @@ describe("generateVariants (mock Gemini)", () => {
 
     expect(sys).toContain("đoạn ngắn 1–3 câu");
     expect(sys).toContain("dòng riêng");
-    expect(sys).toContain("Instagram luôn đúng 5 hashtag");
-    expect(sys).toContain("Facebook từ 3 đến 7 hashtag");
+    expect(sys).toContain("Hashtag (Instagram): luôn đúng 5 hashtag");
+    expect(sys).toContain("Hashtag (Facebook): từ 1 đến 3 hashtag");
+    expect(sys).toContain("KHUNG 5 LOẠI HASHTAG");
     expect(sys).toContain("Email và tin nhắn KHÔNG dùng hashtag");
-    expect(sys).toContain("tối đa 1–2 hashtag thương hiệu");
     expect(sys).toContain("KHÔNG dùng hashtag chứa từ nhạy cảm");
 
     const fbLine = userPrompt.split("\n").find((l) => l.startsWith("- facebook,")) ?? "";
@@ -196,10 +196,11 @@ describe("generateVariants (mock Gemini)", () => {
     for (const line of [fbLine, igLine]) {
       expect(line).toContain("tối đa 90 ký tự");
       expect(line).toContain("dòng trống");
-      expect(line).toContain("dấu •");
+      expect(line).toContain("HẠN CHẾ gạch đầu dòng"); // Long 07/12
+      expect(line).toContain("KHÔNG chèn link"); // Long 07/12
       expect(line).toContain("KHÔNG dùng emoji"); // Long 06/12/2026
     }
-    expect(fbLine).toContain("3–7 hashtag");
+    expect(fbLine).toContain("1–3 hashtag");
     expect(igLine).toContain("đúng 5 hashtag");
     expect(emailLine).not.toContain("90 ký tự");
     expect(emailLine).toContain("không dùng hashtag");

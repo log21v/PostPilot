@@ -194,7 +194,7 @@ describe("draftEditLogic", () => {
     });
     expect(igExact5.flags.some((f) => f.rule_id === "IG_HASHTAG_MIN" || f.rule_id === "IG_HASHTAG_COUNT")).toBe(false);
 
-    const fbTooFew = recheckEditedDraftClient({ ...FB_DRAFT, text: "Hook mới.", hashtags: ["#Ecomdy"] });
+    const fbTooFew = recheckEditedDraftClient({ ...FB_DRAFT, text: "Hook mới.", hashtags: ["#Ecomdy", "#A", "#B", "#C"] });
     expect(fbTooFew.flags).toContainEqual(
       expect.objectContaining({ rule_id: "FB_HASHTAG_COUNT", severity: "info", overridable: true }),
     );

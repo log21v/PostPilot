@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    await requireMembership(user.id, verifiedState.workspaceId, ["admin", "reviewer"]);
+    await requireMembership(user.id, verifiedState.workspaceId, ["admin"]);
   } catch {
     return buildRedirectWithStatus(origin, verifiedState.returnTo, "error", "forbidden");
   }

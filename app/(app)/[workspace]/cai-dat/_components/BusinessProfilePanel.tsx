@@ -12,6 +12,7 @@ import {
 } from "@/lib/pipeline/businessProfileSchema";
 import { confirmBusinessProfileAction, generateBusinessProfileAction } from "../actions";
 import { findFooterLinks } from "@/lib/checks/linkCaption";
+import { MASS_MEDIA_SEGMENT } from "@/lib/pipeline/businessProfileSchema";
 import {
   emptyBusinessInput,
   linesToList,
@@ -308,6 +309,21 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
             inputProps={{ value: input.region, maxLength: 200, disabled, onChange: (e) => patch({ region: e.target.value }) }}
           />
 
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field
+              id={`${id}-brand-hashtag`}
+              label="Hashtag thương hiệu"
+              hint="Gắn vào mọi bài. Ví dụ: #NangSanTruong."
+              inputProps={{ value: input.brandHashtag, maxLength: 60, disabled, placeholder: "#TenThuongHieu", onChange: (e) => patch({ brandHashtag: e.target.value }) }}
+            />
+            <Field
+              id={`${id}-campaign-hashtag`}
+              label="Hashtag tagline hoặc chiến dịch"
+              hint="Đổi theo từng đợt. Để trống nếu không có."
+              inputProps={{ value: input.campaignHashtag, maxLength: 60, disabled, placeholder: "#KyYeu2027", onChange: (e) => patch({ campaignHashtag: e.target.value }) }}
+            />
+          </div>
+
           <Field id={`${id}-goals`} label="Mục tiêu kinh doanh" hint="Chọn một hoặc nhiều.">
             <div className="flex flex-wrap gap-2">
               {BUSINESS_GOALS.map((g) => (
@@ -399,24 +415,37 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
             id={`${id}-footer`}
             as="textarea"
             label="Chân bài"
-            hint="Đoạn cố định tự gắn vào cuối mọi bài Facebook, Instagram, TikTok. Ví dụ: địa chỉ, hotline, website. Tối đa 6 dòng."
+            hint="Đoạn cố định tự gắn vào cuối mọi bài Facebook, Instagram, TikTok. Ví dụ: địa chỉ, hotline. Không ghi link web. Tối đa 6 dòng."
             textareaProps={{
               value: input.postFooter,
               rows: 3,
               maxLength: 500,
               disabled,
-              placeholder: "Địa chỉ: số nhà, đường, quận, tỉnh/thành\nHotline: số điện thoại liên hệ\nWebsite hoặc Fanpage: đường dẫn",
+              placeholder: "Địa chỉ: số nhà, đường, quận, tỉnh/thành\nHotline: số điện thoại liên hệ",
               onChange: (e) => patch({ postFooter: e.target.value }),
             }}
           />
-          {/* Giấy 2.20 T1: chân bài có link thì nhắc ngay khi nhập (bài vẫn đăng được). */}
+          {/* Long 07/12: chân bài không được có link (server từ chối lưu); báo ngay khi nhập. */}
           {findFooterLinks(input.postFooter).length > 0 && (
-            <p role="status" className="text-caption text-state-waiting">
-              Chân bài đang có đường dẫn ({findFooterLinks(input.postFooter).join(", ")}). Bài Facebook có link ra ngoài
-              thường được hiển thị cho ít người hơn, còn Instagram và TikTok không bấm được link trong bài. Nên bỏ link khỏi
-              chân bài và đăng link ở bình luận đầu tiên.
+            <p role="alert" className="text-caption text-state-action">
+              Chân bài không được có đường dẫn web ({findFooterLinks(input.postFooter).join(", ")}). Hãy bỏ link; nếu cần,
+              đăng link ở bình luận đầu tiên của bài.
             </p>
           )}
+          <Field
+            id={`${id}-email-signature`}
+            as="textarea"
+            label="Chữ ký email"
+            hint="Tự gắn vào cuối mọi bản nháp email. Nên 4–6 dòng: họ tên, chức vụ, công ty, số điện thoại, website."
+            textareaProps={{
+              value: input.emailSignature,
+              rows: 4,
+              maxLength: 500,
+              disabled,
+              placeholder: "Họ tên\nChức vụ, Tên công ty\nĐiện thoại: số liên hệ\nWebsite: tên miền",
+              onChange: (e) => patch({ emailSignature: e.target.value }),
+            }}
+          />
         </div>
       </Card>
 
@@ -538,6 +567,16 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
                     </Button>
                   </div>
                 )}
+                {/* Long 07/12 (#3): nhóm Truyền thông đại chúng, tính năng mở rộng đang cập nhật (chưa chọn được). */}
+                <div aria-disabled="true" className="flex flex-col gap-1 rounded-control border border-dashed border-border bg-background p-3 opacity-80 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-body font-semibold text-foreground">{MASS_MEDIA_SEGMENT.name}</p>
+                    <p className="text-caption text-muted-foreground">{MASS_MEDIA_SEGMENT.description}</p>
+                  </div>
+                  <span className="shrink-0 self-start rounded-full bg-state-waiting-bg px-2 py-0.5 text-caption font-semibold text-state-waiting">
+                    Đang cập nhật
+                  </span>
+                </div>
               </div>
             </Field>
 

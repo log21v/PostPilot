@@ -71,13 +71,20 @@ import { logUsage, toStepError, type StepError } from "@/lib/pipeline/errors";
 import { startStepTimer } from "@/lib/pipeline/gemini";
 import type { StepTiming } from "@/lib/pipeline/timing";
 import { demoWorkspaceBrand, loadWorkspaceBrand, type WorkspaceBrand } from "@/lib/pipeline/workspaceBrand";
-import { addFlagsToReviews, checkCrossPlatformVideo, loadDraftMedia } from "@/lib/checks/crossPlatformVideo";
+import {
+  addFlagsToReviews,
+  checkCrossPlatformVideo,
+  checkInstagramCarouselRatios,
+  loadDraftMedia,
+} from "@/lib/checks/crossPlatformVideo";
 import {
   appendPostFooter,
   channelHasPostFooter,
+  fixedTailFor,
   hasPostFooter,
   normalizePostFooter,
   stripPostFooter,
+  withEmailSignature,
   withPostFooter,
 } from "@/lib/pipeline/postFooter";
 import { STEP1_THINKING_LEVEL, STEP2_THINKING_LEVEL, STEP3_THINKING_LEVEL } from "@/lib/pipeline/thinking";
@@ -135,15 +142,18 @@ export interface TopicOptionItem {
 }
 
 /**
- * D33: kiểm đăng nhập + Membership của workspace (slug trên URL). Mọi vai trò thành viên đều dùng được màn
+ * D33: kiểm đăng nhập + Membership của workspace (slug trên URL). Long 07/12: chỉ Admin và Biên tập viên dùng được màn
  * Tạo nội dung. Chưa đăng nhập: `requireWorkspace` gọi `redirect("/dang-nhap")` — lỗi điều hướng đó được ném
  * tiếp để Next.js chuyển trang. Trả Membership nếu được phép (T3/T4 dùng `workspace_id`, `user_id` để lưu),
  * trả chuỗi lỗi nếu bị từ chối.
  */
+const WRITER_ROLES: MembershipRole[] = ["admin", "editor"];
+
 async function guard(workspace: unknown, roles?: MembershipRole[]): Promise<Membership | string> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) return FORBIDDEN_MESSAGE;
   try {
-    return roles ? await requireWorkspace(workspace, roles) : await requireWorkspace(workspace);
+    // Long 07/12: chỉ Admin và Biên tập viên được viết bài (vai trò khác chỉ xem).
+    return await requireWorkspace(workspace, roles ?? WRITER_ROLES);
   } catch (err) {
     if (err instanceof ForbiddenError) return FORBIDDEN_MESSAGE;
     throw err;
@@ -558,6 +568,8 @@ export type GenerateVariantsActionResult =
       knowledgeSource: "db" | "demo";
       /** Hồ sơ doanh nghiệp: chân bài đã gắn (để trình duyệt gỡ ra khi kiểm lại). */
       postFooter?: string;
+      /** Long 07/12 (#6): chữ ký email đã gắn (để trình duyệt gỡ ra khi kiểm lại). */
+      emailSignature?: string;
       timings: StepTiming[];
     } & GenerateVariantsResult)
   | StepError;
@@ -646,7 +658,8 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       { onUsage: (u) => logUsage("step3", u), budget: timer.budget, onAttempt: timer.onAttempt },
     );
     // Hồ sơ doanh nghiệp: tự gắn chân bài vào cuối bài đăng công khai (sau khi đã kiểm cấu trúc bước 3).
-    const variantsWithFooter = withPostFooter(result.variants, brand.post_footer);
+    // Long 07/12 (#6): chữ ký email (Hồ sơ DN) tự gắn vào cuối bản nháp email, như chân bài với bài công khai.
+    const variantsWithFooter = withEmailSignature(withPostFooter(result.variants, brand.post_footer), brand.email_signature);
     let saved: { variantIds: string[] | null; contentItemId: string | null; saveWarning?: string };
     try {
       const cleanSocialAssetIds =
@@ -690,6 +703,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       ...result,
       variants: variantsWithFooter,
       postFooter: brand.post_footer ?? "",
+      emailSignature: brand.email_signature ?? "",
       ...saved,
       model: configuredGeminiModel(),
       knowledgeUsed,
@@ -750,7 +764,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           segment_id: v.segment_id,
           subject: v.subject,
           // Chân bài do doanh nghiệp tự nhập: gỡ ra trước khi kiểm nội dung (số điện thoại, địa chỉ không phải lỗi nội dung).
-          text: channelHasPostFooter(v.channel) ? stripPostFooter(v.text, brand.post_footer) : v.text,
+          // Chữ ký email cũng gỡ ra trước khi kiểm (Long 07/12).
+          text: stripPostFooter(v.text, fixedTailFor(v.channel, { postFooter: brand.post_footer, emailSignature: brand.email_signature })),
           // Giữ nguyên toàn bộ chuỗi sẽ đăng (gồm cả chân bài) để các luật quy cách nền tảng cứng đếm đúng độ dài/@tag.
           publishText: v.text,
           // Giấy 2.20 T1: chân bài còn nguyên ở cuối bài thì kiểm link trong chân bài.
@@ -785,6 +800,8 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
         variants.map((v, i) => ({ variantId: variantIds[i], ref: slotRef(v), channel: v.channel })),
       );
       reviews = addFlagsToReviews(reviews, checkCrossPlatformVideo(media.drafts, media.videoAssetIds));
+      // Long 07/12 (#4): bộ nhiều ảnh Instagram trộn tỉ lệ ngang/dọc/vuông.
+      reviews = addFlagsToReviews(reviews, checkInstagramCarouselRatios(media.drafts, media.dims));
     }
     let saveWarning: string | undefined;
     if (variantIds && variantIds.length === variants.length) {
@@ -862,7 +879,8 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
   const ws = await brandFor(member, workspace);
   if (!ws) return NO_BRAND;
   const brand = ws.brand;
-  const footerChannel = channelHasPostFooter(channel);
+  // Chân bài (FB/IG/TikTok) hoặc chữ ký email (Long 07/12): AI không sửa phần này.
+  const fixedTail = fixedTailFor(channel, { postFooter: brand.post_footer, emailSignature: brand.email_signature });
 
   const knowledge = source?.title ? (await knowledgeFor(member, workspace, source.title)).result : undefined;
   try {
@@ -874,7 +892,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
         segmentId: segmentId ?? null,
         contentMode,
         // Chân bài: AI không sửa phần này; gỡ ra trước, gắn lại sau khi viết lại cả bài.
-        currentText: footerChannel ? stripPostFooter(currentText, brand.post_footer) : currentText,
+        currentText: stripPostFooter(currentText, fixedTail),
         currentHashtags,
         selection,
         instruction: sanitizeEditInstruction(instruction) || undefined,
@@ -899,7 +917,7 @@ export async function aiEditDraftAction(input: unknown): Promise<AiEditDraftActi
     return {
       ok: true,
       mode: "full",
-      text: footerChannel ? appendPostFooter(result.text, brand.post_footer) : result.text,
+      text: appendPostFooter(result.text, fixedTail),
       hashtags: result.hashtags,
       model: configuredGeminiModel(),
       timings: timer.timings,
@@ -1030,14 +1048,14 @@ export type UpdateAndResubmitActionResult =
  * Sửa bài từ màn Bản nháp (?edit=itemId) và gửi duyệt lại:
  * - Cập nhật CHÍNH bài đó (không tạo bài mới), tính lại content_hash, ghi approval_events 'edited'.
  * - Nếu bài đang approved/scheduled: hủy lịch hẹn pending và đưa về pending_review.
- * - Cho phép reviewer, admin, hoặc editor (chỉ bài của chính mình khi còn chờ duyệt — kiểm ở server).
+ * - Cho phép admin, hoặc editor (chỉ bài của chính mình khi còn chờ duyệt — kiểm ở server).
  */
 export async function updateAndResubmitAction(
   input: unknown,
 ): Promise<UpdateAndResubmitActionResult> {
   const member = await guard(
     (input as { workspace?: unknown } | null)?.workspace,
-    ["editor", "reviewer", "admin"],
+    ["editor", "admin"],
   );
   if (typeof member === "string") return { ok: false, error: member };
 
@@ -1160,7 +1178,7 @@ export async function reanalyzeAttachedImageAction(
 > {
   const member = await guard(
     (input as { workspace?: unknown } | null)?.workspace,
-    ["editor", "reviewer", "admin"],
+    ["editor", "admin"],
   );
   if (typeof member === "string") return { ok: false, error: member };
   const parsed = ReanalyzeAttachedImageSchema.safeParse(input);

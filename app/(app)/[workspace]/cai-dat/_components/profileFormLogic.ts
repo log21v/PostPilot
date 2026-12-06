@@ -18,6 +18,9 @@ export function emptyBusinessInput(brandName = ""): BusinessInput {
     voiceNotes: "",
     sampleUrls: [],
     postFooter: "",
+    brandHashtag: "",
+    campaignHashtag: "",
+    emailSignature: "",
   };
 }
 

@@ -82,3 +82,49 @@ export function checkSocialLayout(channel: Channel, text: string): CheckFlag[] {
 
   return flags;
 }
+
+/** Dòng bắt đầu bằng ký hiệu gạch đầu dòng (•, -, *, +, ▪, ✓) hoặc số thứ tự "1." / "1)". */
+const BULLET_LINE_RE = /^\s*(?:[•\-*+▪◦✓✔]|\d{1,2}[.)])\s+\S/u;
+
+/**
+ * LAYOUT_BULLET_LIST (Long 07/12/2026, mục #2): hạn chế gạch đầu dòng vì dễ trông như AI viết.
+ * - TikTok: có dòng gạch đầu dòng là báo.
+ * - Facebook, Instagram: chỉ cho 1 danh sách 3–5 ý; nhiều danh sách, danh sách dưới 3 ý hoặc trên 5 ý thì báo.
+ * Mức Thông tin, không chặn.
+ */
+export function checkBulletLists(channel: Channel, text: string): CheckFlag[] {
+  if (channel !== "facebook" && channel !== "instagram" && channel !== "tiktok") return [];
+  const lines = text.normalize("NFC").split(/\r?\n/);
+  const lists: string[][] = [];
+  let current: string[] | null = null;
+  for (const line of lines) {
+    if (BULLET_LINE_RE.test(line)) {
+      if (!current) {
+        current = [];
+        lists.push(current);
+      }
+      current.push(line.trim());
+    } else if (line.trim()) {
+      current = null;
+    }
+  }
+  const bulletCount = lists.reduce((n, l) => n + l.length, 0);
+  if (bulletCount === 0) return [];
+  const ok = channel !== "tiktok" && lists.length === 1 && lists[0].length >= 3 && lists[0].length <= 5;
+  if (ok) return [];
+  return [
+    {
+      rule_id: "LAYOUT_BULLET_LIST",
+      category: "structure",
+      severity: "info",
+      evidence: lists.flat()[0],
+      explanation:
+        channel === "tiktok"
+          ? "Mô tả video TikTok có gạch đầu dòng. Nên viết thành câu ngắn liền mạch."
+          : "Bài dùng gạch đầu dòng nhiều hoặc không cần thiết, dễ trông như AI viết.",
+      suggestion: "Viết thành câu văn liền mạch; chỉ liệt kê khi có từ 3 ý song song, tối đa 1 danh sách 3–5 ý.",
+      overridable: true,
+      detected_by: "code",
+    },
+  ];
+}

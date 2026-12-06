@@ -39,7 +39,7 @@ describe("permanentlyDeleteContentItem", () => {
     } as unknown as SupabaseClient;
 
     await expect(
-      permanentlyDeleteContentItem(db, makeMember("reviewer"), ITEM_ID),
+      permanentlyDeleteContentItem(db, makeMember("admin"), ITEM_ID),
     ).rejects.toBeInstanceOf(DeleteItemError);
     expect(remove).not.toHaveBeenCalled();
   });
@@ -70,7 +70,7 @@ describe("permanentlyDeleteContentItem", () => {
       storage: { from: () => ({ remove }) },
     } as unknown as SupabaseClient;
 
-    const res = await permanentlyDeleteContentItem(db, makeMember("reviewer"), ITEM_ID);
+    const res = await permanentlyDeleteContentItem(db, makeMember("admin"), ITEM_ID);
     expect(res.deletedPaths).toEqual([]);
     expect(remove).not.toHaveBeenCalled();
   });

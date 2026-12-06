@@ -52,8 +52,8 @@ export async function POST(request: Request, context: Context) {
 
   const allowedRoles =
     parsed.data.action === "delete" || parsed.data.action === "delete_published"
-      ? (["reviewer", "admin"] as const)
-      : (["editor", "reviewer", "admin"] as const);
+      ? (["admin"] as const)
+      : (["editor", "admin"] as const);
 
   let member;
   try {
@@ -62,9 +62,9 @@ export async function POST(request: Request, context: Context) {
     if (error instanceof ForbiddenError) {
       return failure(
         parsed.data.action === "delete_published"
-          ? "Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng."
+          ? "Chỉ quản trị viên mới được xóa bài đã đăng."
           : parsed.data.action === "delete"
-            ? "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài."
+            ? "Chỉ quản trị viên mới được xóa vĩnh viễn bài."
             : "Bạn không có quyền hủy bài viết này.",
         403,
       );

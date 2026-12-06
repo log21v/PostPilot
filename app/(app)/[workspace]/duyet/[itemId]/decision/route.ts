@@ -21,7 +21,7 @@ async function decide(request: Request, context: Context, approving: boolean) {
   const { workspace, itemId } = await context.params;
   let member;
   try {
-    member = await requireWorkspace(workspace, approving ? ["reviewer", "admin"] : ["editor", "admin"]);
+    member = await requireWorkspace(workspace, approving ? ["admin"] : ["editor", "admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) return failure("Bạn không có quyền thực hiện thao tác này.", 403);
     throw error;

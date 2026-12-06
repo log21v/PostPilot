@@ -18,7 +18,7 @@ export async function POST(request: Request, context: Context) {
   const { workspace, itemId } = await context.params;
   let member;
   try {
-    member = await requireWorkspace(workspace, ["editor", "reviewer", "admin"]);
+    member = await requireWorkspace(workspace, ["editor", "admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return failure("Bạn không có quyền hủy bài viết này.", 403);

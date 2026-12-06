@@ -23,12 +23,12 @@ describe("runBulkDraftAction", () => {
     const db = { rpc: vi.fn() } as unknown as SupabaseClient;
 
     await expect(
-      runBulkDraftAction(db, makeMember("reviewer"), { action: "cancel", itemIds: [] }),
+      runBulkDraftAction(db, makeMember("admin"), { action: "cancel", itemIds: [] }),
     ).rejects.toMatchObject({ status: 400 });
 
     const tooMany = Array.from({ length: BULK_ACTION_MAX_ITEMS + 1 }, (_, i) => `id-${i}`);
     await expect(
-      runBulkDraftAction(db, makeMember("reviewer"), { action: "delete", itemIds: tooMany }),
+      runBulkDraftAction(db, makeMember("admin"), { action: "delete", itemIds: tooMany }),
     ).rejects.toBeInstanceOf(BulkActionError);
   });
 
@@ -51,7 +51,7 @@ describe("runBulkDraftAction", () => {
     });
     const db = { rpc } as unknown as SupabaseClient;
 
-    const summary = await runBulkDraftAction(db, makeMember("reviewer"), {
+    const summary = await runBulkDraftAction(db, makeMember("admin"), {
       action: "cancel",
       itemIds: [ITEM_1, ITEM_2, ITEM_3, ITEM_1],
       reason: "Đổi chiến dịch",

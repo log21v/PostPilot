@@ -8,7 +8,7 @@ import { checkAiTone, checkEmoji } from "@/lib/pipeline/humanizerVi";
 import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
 import { checkContent } from "./content";
-import { checkSocialLayout } from "./layout";
+import { checkBulletLists, checkSocialLayout } from "./layout";
 import { checkFooterLinks } from "./linkCaption";
 import { checkConversationalOpening } from "./opening";
 import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "./platform";
@@ -122,6 +122,8 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
   // Giấy 2.20 T1, T3: link trong chân bài (Nên xem lại); câu viết HOA, dãy "!!!" (Thông tin).
   flags.push(...checkFooterLinks(draft.channel, draft.postFooter));
   flags.push(...checkShoutingStyle(draft.channel, draft.text));
+  // Long 07/12 (#2): hạn chế gạch đầu dòng.
+  flags.push(...checkBulletLists(draft.channel, draft.text));
 
   const unknown = findUnknownNumbers(text, ctx.allowedNumbers);
   if (unknown.length) {

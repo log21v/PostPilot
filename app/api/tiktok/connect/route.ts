@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
 
   let member;
   try {
-    member = await requireWorkspace(workspaceSlug, ["admin", "reviewer"]);
+    member = await requireWorkspace(workspaceSlug, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json(

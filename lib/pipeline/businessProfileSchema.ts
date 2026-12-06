@@ -1,5 +1,6 @@
 // Người giữ: Thùy. Hồ sơ doanh nghiệp: phần dùng chung cho trình duyệt và server (không gọi Gemini, không đọc DB).
 // Danh sách ngành, lược đồ thông tin nhập và hồ sơ AI, chuyển hồ sơ đã xác nhận sang dạng pipeline viết bài.
+import { findFooterLinks } from "@/lib/checks/linkCaption";
 import { z } from "zod";
 import type { BrandProfileDraft } from "./brand";
 import type { AudienceSegmentDraft } from "./segments";
@@ -63,6 +64,19 @@ const VOICE_TRAIT_SET = new Set<string>(VOICE_TRAITS);
 
 const short = (max: number) => z.string().trim().max(max);
 
+/** Hashtag doanh nghiệp tự nhập: bỏ # và khoảng trắng thừa, chỉ giữ chữ, số, gạch dưới; lưu dạng "#TenThuongHieu". */
+const hashtagField = () =>
+  z
+    .string()
+    .trim()
+    .max(60)
+    .optional()
+    .default("")
+    .transform((v) => {
+      const core = v.replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, "");
+      return core ? `#${core}` : "";
+    });
+
 /** Thông tin doanh nghiệp tự nhập (Phần A). */
 export const BusinessInputSchema = z.object({
   brandName: short(120).min(1, "Hãy nhập tên thương hiệu."),
@@ -84,10 +98,30 @@ export const BusinessInputSchema = z.object({
   readerName: short(60).optional().default(""),
   voiceNotes: short(1000).optional().default(""),
   sampleUrls: z.array(z.url().max(2048)).max(5).default([]),
-  /** Chân bài: đoạn cố định tự gắn vào cuối mọi bài đăng công khai (địa chỉ, hotline, website…). */
-  postFooter: short(500).optional().default(""),
+  /** Chân bài: đoạn cố định tự gắn vào cuối mọi bài đăng công khai (địa chỉ, hotline…). Long 07/12: không có link. */
+  postFooter: short(500)
+    .optional()
+    .default("")
+    .refine((v) => findFooterLinks(v).length === 0, {
+      message: "Chân bài không được có đường dẫn web. Bỏ link khỏi chân bài; nếu cần, đăng link ở bình luận đầu tiên.",
+    }),
+  /** Long 07/12 (khung 5 loại hashtag): hashtag thương hiệu cố định mọi bài, ví dụ #NangSanTruong. */
+  brandHashtag: hashtagField(),
+  /** Hashtag tagline hoặc chiến dịch đang chạy (đổi theo đợt), để trống nếu không có. */
+  campaignHashtag: hashtagField(),
+  /** Long 07/12 (cách A): chữ ký tự gắn vào cuối mọi bản nháp email (họ tên, chức vụ, công ty, liên hệ). */
+  emailSignature: short(500).optional().default(""),
 });
 export type BusinessInput = z.infer<typeof BusinessInputSchema>;
+
+/**
+ * Long 07/12/2026 (mục #3): phân loại nhóm khách "Truyền thông đại chúng" (Mass media). Hiện là tính năng mở rộng
+ * đang cập nhật (chưa áp dụng phễu khách hàng): chỉ hiển thị, chưa chọn được, chưa đưa vào bước phân nhóm.
+ */
+export const MASS_MEDIA_SEGMENT = {
+  name: "Truyền thông đại chúng (Mass media)",
+  description: "Bài cho đông đảo công chúng, không chia theo nhóm khách. Tính năng mở rộng, đang cập nhật.",
+} as const;
 
 // ---------------------------------------------------------------------------------------------
 // Hồ sơ do AI suy ra (Phần B). Người dùng sửa được mọi trường trước khi xác nhận.
@@ -201,11 +235,16 @@ export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput,
     ],
     hashtags: {
       instagram: { min: 5, max: 5 },
-      facebook: { min: 3, max: 7 },
+      // Long 07/12: Facebook 1–3 hashtag (thương hiệu + chủ đề); khung 5 loại cho Instagram, TikTok.
+      facebook: { min: 1, max: 3 },
       suggested: ai.suggestedHashtags,
+      ...(input.brandHashtag ? { brandTag: input.brandHashtag } : {}),
+      ...(input.campaignHashtag ? { campaignTag: input.campaignHashtag } : {}),
+      ...(input.region.trim() ? { region: input.region.trim() } : {}),
     },
     word_limits: { facebook: ai.wordLimits.facebook, instagram: { max: ai.wordLimits.instagram.max } },
     ...(input.postFooter.trim() ? { post_footer: input.postFooter } : {}),
+    ...(input.emailSignature.trim() ? { email_signature: input.emailSignature } : {}),
   };
 }
 

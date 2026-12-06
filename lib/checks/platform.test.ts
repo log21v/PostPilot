@@ -129,17 +129,17 @@ describe("checkChannelHashtags (03/12/2026: số hashtag theo kênh, mức info,
     ]);
   });
 
-  it("Facebook 3–7 hashtag → không cờ; < 3 hoặc > 7 → info FB_HASHTAG_COUNT, không chặn cứng", () => {
+  it("Long 07/12: Facebook 1–3 hashtag → không cờ; 0 hoặc > 3 → info FB_HASHTAG_COUNT, không chặn cứng", () => {
+    expect(checkChannelHashtags("facebook", tags(1), ECOMDY_DEMO_BRAND.hashtags)).toEqual([]);
     expect(checkChannelHashtags("facebook", tags(3), ECOMDY_DEMO_BRAND.hashtags)).toEqual([]);
-    expect(checkChannelHashtags("facebook", tags(7), ECOMDY_DEMO_BRAND.hashtags)).toEqual([]);
 
-    const tooFew = checkChannelHashtags("facebook", tags(2), ECOMDY_DEMO_BRAND.hashtags);
+    const tooFew = checkChannelHashtags("facebook", tags(4), ECOMDY_DEMO_BRAND.hashtags);
     expect(tooFew).toHaveLength(1);
     expect(tooFew[0]).toMatchObject({
       rule_id: "FB_HASHTAG_COUNT",
       severity: "info",
       overridable: true,
-      evidence: "2 hashtag",
+      evidence: "4 hashtag",
     });
     expect(isHardPlatformSpecRuleId("FB_HASHTAG_COUNT")).toBe(false);
     expect(isHardPlatformSpecFlag(tooFew[0])).toBe(false);
@@ -164,7 +164,7 @@ describe("checkChannelHashtags (03/12/2026: số hashtag theo kênh, mức info,
     ]);
 
     expect(resolveChannelHashtagRange(undefined, "instagram")).toEqual({ min: 5, max: 5 });
-    expect(resolveChannelHashtagRange(undefined, "facebook")).toEqual({ min: 3, max: 7 });
+    expect(resolveChannelHashtagRange(undefined, "facebook")).toEqual({ min: 1, max: 3 });
   });
 });
 

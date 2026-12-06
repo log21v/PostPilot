@@ -8,6 +8,8 @@ interface SettingsTabsProps {
   data: DemoSettings;
   /** Hồ sơ doanh nghiệp (thay 2 tab Giọng văn và Nhóm khách, Long đồng ý 06/12/2026). */
   profileContent: ReactNode;
+  /** Long 07/12 (#8): tab Người trong nhóm làm thật (thay dữ liệu mẫu). */
+  membersContent: ReactNode;
 }
 
 type SettingsTabKey = "profile" | "channels" | "members";
@@ -18,7 +20,7 @@ const TABS: readonly { key: SettingsTabKey; label: string }[] = [
   { key: "members", label: "Người trong nhóm" },
 ];
 
-export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
+export function SettingsTabs({ data, profileContent, membersContent }: SettingsTabsProps) {
   const [activeTab, setActiveTab] = useState<SettingsTabKey>("profile");
   const [reconnectedIds, setReconnectedIds] = useState<Record<string, boolean>>(
     {},
@@ -116,35 +118,10 @@ export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
         </Card>
       )}
 
-      {activeTab === "members" && (
-        <Card title="Người trong nhóm">
-          <div className="flex flex-col gap-3">
-            {data.members.map((member) => (
-              <div
-                key={member.id}
-                className="flex flex-col gap-3 rounded-control border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="text-body font-semibold text-foreground">
-                    {member.name}
-                  </p>
-                  <p className="mt-1 text-caption text-muted-foreground">
-                    {member.note}
-                  </p>
-                </div>
-                <Badge
-                  tone={member.role === "Người duyệt" ? "ok" : "draft"}
-                  icon={member.role === "Người duyệt" ? "✓" : "✎"}
-                  label={member.role}
-                />
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
+      {activeTab === "members" && membersContent}
 
-      {/* Tab Hồ sơ doanh nghiệp có nút lưu/xác nhận riêng; nút này chỉ cho các tab còn lại. */}
-      {activeTab !== "profile" && saved && (
+      {/* Hồ sơ DN và Người trong nhóm có nút lưu riêng; nút này chỉ cho tab kênh đăng (còn dữ liệu mẫu). */}
+      {activeTab === "channels" && saved && (
         <Notice
           tone="ok"
           title="Đã lưu thay đổi"
@@ -152,7 +129,7 @@ export function SettingsTabs({ data, profileContent }: SettingsTabsProps) {
         />
       )}
 
-      {activeTab !== "profile" && (
+      {activeTab === "channels" && (
         <div className="flex justify-end">
           <Button variant="primary" onClick={handleSave}>
             Lưu thay đổi

@@ -69,7 +69,7 @@ describe("API hẹn/hủy giờ đăng /[workspace]/duyet/[itemId]/schedule", ()
     requireWorkspace.mockRejectedValue(new ForbiddenError());
     const res = await POST(makeRequest("POST", { body: { scheduledAt: "2026-12-07T09:00" } }), context);
     expect(res.status).toBe(403);
-    expect(requireWorkspace).toHaveBeenCalledWith(workspace, ["reviewer", "admin"]);
+    expect(requireWorkspace).toHaveBeenCalledWith(workspace, ["admin"]);
     expect(scheduleItem).not.toHaveBeenCalled();
   });
 

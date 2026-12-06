@@ -46,3 +46,21 @@ describe("checkSocialLayout", () => {
     expect(checkSocialLayout("message", text)).toEqual([]);
   });
 });
+
+import { checkBulletLists } from "./layout";
+
+describe("Long 07/12 (#2) — hạn chế gạch đầu dòng", () => {
+  it("Facebook/Instagram: 1 danh sách 3–5 ý thì cho qua; 2 ý, 6 ý hoặc 2 danh sách thì báo Thông tin", () => {
+    expect(checkBulletLists("facebook", "Mở đầu.\n• Ý 1\n• Ý 2\n• Ý 3\nKết.")).toEqual([]);
+    expect(checkBulletLists("facebook", "Mở đầu.\n• Ý 1\n• Ý 2\nKết.")[0]).toMatchObject({ rule_id: "LAYOUT_BULLET_LIST", severity: "info" });
+    expect(checkBulletLists("instagram", ["• 1", "• 2", "• 3", "• 4", "• 5", "• 6"].join("\n"))).toHaveLength(1);
+    expect(checkBulletLists("facebook", "A.\n- 1\n- 2\n- 3\nB.\n- 4\n- 5\n- 6")).toHaveLength(1);
+    expect(checkBulletLists("facebook", "Câu văn liền mạch, không liệt kê.")).toEqual([]);
+  });
+
+  it("TikTok: có gạch đầu dòng là báo; email, tin nhắn không chạy", () => {
+    expect(checkBulletLists("tiktok", "Hook.\n• 1\n• 2\n• 3")[0].explanation).toContain("TikTok");
+    expect(checkBulletLists("email", "• 1\n• 2")).toEqual([]);
+    expect(checkBulletLists("message", "• 1\n• 2")).toEqual([]);
+  });
+});

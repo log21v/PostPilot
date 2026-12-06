@@ -181,7 +181,7 @@ export function checkHardCaptionLengthError(
  * Kiểm số lượng hashtag theo kênh (mức `info`, bỏ qua được, KHÔNG nằm trong `HARD_PLATFORM_SPEC_RULE_IDS`):
  * - Instagram < min (mặc định 5) → `IG_HASHTAG_MIN` ("Instagram nên có đủ 5 hashtag đúng chủ đề.").
  *   (Trường hợp > 5 giữ nguyên `IG_HASHTAG_COUNT` mức `review` trong `checkInstagramCaption`.)
- * - Facebook ngoài [min, max] (mặc định 3–7) → `FB_HASHTAG_COUNT` (mức `info`).
+ * - Facebook ngoài [min, max] (mặc định 1–3, Long 07/12) → `FB_HASHTAG_COUNT` (mức `info`).
  */
 export function checkChannelHashtags(
   channel: SocialHashtagChannel,

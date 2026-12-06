@@ -13,9 +13,9 @@ describe("Giấy 2.20 T1 — chân bài có link", () => {
     expect(findFooterLinks(undefined)).toEqual([]);
   });
 
-  it("FB/IG/TikTok có link → 1 cờ Nên xem lại, bỏ qua được, gợi ý bình luận đầu; email, tin nhắn không có", () => {
+  it("FB/IG/TikTok có link → 1 cờ Phải sửa (Long 07/12), bỏ qua được, gợi ý bình luận đầu; email, tin nhắn không có", () => {
     const [fb] = checkFooterLinks("facebook", "Website: nangsantruong.vn");
-    expect(fb).toMatchObject({ rule_id: "FOOTER_LINK", severity: "review", overridable: true, evidence: '"nangsantruong.vn"' });
+    expect(fb).toMatchObject({ rule_id: "FOOTER_LINK", severity: "block", overridable: true, evidence: '"nangsantruong.vn"' });
     expect(fb.suggestion).toContain("bình luận đầu tiên");
     expect(fb.policy_source).toContain("GIC_01 §3");
     expect(checkFooterLinks("instagram", "Web: a.vn")[0].explanation).toContain("không bấm được");

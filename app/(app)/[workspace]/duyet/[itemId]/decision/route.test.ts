@@ -41,7 +41,7 @@ it("trả 403 trước khi ghi DB nếu người viết gọi trực tiếp", as
   requireWorkspace.mockRejectedValue(new ForbiddenError());
   const res = await POST(request({ expectedHashes }), context);
   expect(res.status).toBe(403);
-  expect(requireWorkspace).toHaveBeenCalledWith("ecomdy-demo", ["reviewer", "admin"]);
+  expect(requireWorkspace).toHaveBeenCalledWith("ecomdy-demo", ["admin"]);
   expect(rpc).not.toHaveBeenCalled();
 });
 

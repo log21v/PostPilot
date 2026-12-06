@@ -53,3 +53,32 @@ export function withPostFooter<T extends { channel: string; text: string }>(draf
   if (!f) return [...drafts];
   return drafts.map((d) => (channelHasPostFooter(d.channel) ? { ...d, text: appendPostFooter(d.text, f) } : d));
 }
+
+// Long 07/12/2026 (mục #6, cách A): chữ ký email do doanh nghiệp nhập trong Hồ sơ DN, tự gắn vào cuối mọi bản nháp
+// email (cách 1 dòng trống), gỡ ra trước khi kiểm (số điện thoại, website trong chữ ký không phải lỗi nội dung).
+// Dùng chung cách chuẩn hóa và so khớp với chân bài.
+
+/** Kênh được gắn chữ ký: chỉ email. */
+export function channelHasEmailSignature(channel: string): boolean {
+  return channel === "email";
+}
+
+/** Gắn chữ ký vào các bản email trong danh sách bản nháp. */
+export function withEmailSignature<T extends { channel: string; text: string }>(
+  drafts: readonly T[],
+  signature: string | null | undefined,
+): T[] {
+  const s = normalizePostFooter(signature);
+  if (!s) return [...drafts];
+  return drafts.map((d) => (channelHasEmailSignature(d.channel) ? { ...d, text: appendPostFooter(d.text, s) } : d));
+}
+
+/** Đoạn cố định cuối bài theo kênh: chân bài (FB/IG/TikTok) hoặc chữ ký (email). */
+export function fixedTailFor(
+  channel: string,
+  tails: { postFooter?: string | null; emailSignature?: string | null },
+): string | undefined {
+  if (channelHasPostFooter(channel)) return tails.postFooter ?? undefined;
+  if (channelHasEmailSignature(channel)) return tails.emailSignature ?? undefined;
+  return undefined;
+}

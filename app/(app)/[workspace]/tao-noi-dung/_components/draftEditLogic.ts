@@ -1,6 +1,6 @@
 // Logic thuần cho chỉnh sửa caption từng bản nháp và chạy lại các kiểm tra xác định phía client (không gọi Gemini).
 import { checkContent } from "@/lib/checks/content";
-import { checkSocialLayout } from "@/lib/checks/layout";
+import { checkBulletLists, checkSocialLayout } from "@/lib/checks/layout";
 import { checkFooterLinks } from "@/lib/checks/linkCaption";
 import { checkConversationalOpening } from "@/lib/checks/opening";
 import { checkChannelHashtags, checkInstagramCaption, checkTikTokCaption } from "@/lib/checks/platform";
@@ -9,7 +9,7 @@ import { checkShoutingStyle } from "@/lib/checks/shoutingStyle";
 import { groupFlagsBySentence, locateFlagSentence } from "@/lib/checks/sentence";
 import type { CheckFlag } from "@/lib/checks/types";
 import type { VariantDraft } from "@/lib/pipeline/generateVariants";
-import { channelHasPostFooter, hasPostFooter, normalizePostFooter, stripPostFooter } from "@/lib/pipeline/postFooter";
+import { channelHasPostFooter, fixedTailFor, hasPostFooter, normalizePostFooter, stripPostFooter } from "@/lib/pipeline/postFooter";
 import { locateFlags } from "./flagHighlightLogic";
 
 /** Bản chỉnh sửa tay theo ref bản nháp (ví dụ "facebook:public", "email:S1"). */
@@ -36,6 +36,7 @@ const CLIENT_RECHECK_RULE_IDS = new Set<string>([
   "FOOTER_LINK",
   "SOCIAL_SHOUTING_CAPS",
   "SOCIAL_EXCLAIM_RUN",
+  "LAYOUT_BULLET_LIST",
 ]);
 
 const HASHTAG_ONLY_LINE_RE = /^(?:#[\p{L}\p{N}_]+(?:\s+|$))+$/u;
@@ -151,6 +152,7 @@ const TEXT_EXCERPT_RULE_IDS = new Set<string>([
   "POL_OFFPLATFORM_REDIRECT",
   "POL_OTHER_PLATFORM_MENTION",
   "IG_LINK_IN_CAPTION",
+  "POST_LINK",
   "EMAIL_SPAM_TRIGGER",
 ]);
 
@@ -178,12 +180,14 @@ export function recheckEditedDraftClient(
   previousCombinedText?: string,
   /** Hồ sơ doanh nghiệp: chân bài tự gắn cuối bài; gỡ ra trước khi kiểm nội dung (hotline, địa chỉ không phải lỗi). */
   postFooter?: string,
+  /** Long 07/12 (#6): chữ ký email tự gắn cuối bản email; gỡ ra trước khi kiểm như chân bài. */
+  emailSignature?: string,
 ): DraftReview {
   const ref = draftRefOf(draft);
   const combined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
   // Độ dài caption Instagram/TikTok tính cả chân bài (đó là độ dài thật khi đăng).
   const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
-  const bodyText = channelHasPostFooter(draft.channel) ? stripPostFooter(draft.text, postFooter) : draft.text;
+  const bodyText = stripPostFooter(draft.text, fixedTailFor(draft.channel, { postFooter, emailSignature }));
   const bodyCombined = [draft.subject, bodyText, draft.hashtags.join(" ")].filter(Boolean).join("\n");
 
   const freshFlags: CheckFlag[] = [
@@ -198,6 +202,7 @@ export function recheckEditedDraftClient(
       : []),
     ...checkContent(bodyCombined).map((f) => ({ ...f, detected_by: "code" as const })),
     ...checkShoutingStyle(draft.channel, bodyText),
+    ...checkBulletLists(draft.channel, bodyText),
     ...(channelHasPostFooter(draft.channel) && hasPostFooter(draft.text, postFooter)
       ? checkFooterLinks(draft.channel, normalizePostFooter(postFooter))
       : []),
@@ -233,6 +238,7 @@ export function applyClientRechecks(
   edits: DraftEditsMap,
   baseReviews: readonly DraftReview[] | null,
   postFooter?: string,
+  emailSignature?: string,
 ): DraftReview[] | null {
   if (!baseReviews) return null;
   const originalByRef = new Map(originals.map((d) => [draftRefOf(d), d]));
@@ -253,7 +259,7 @@ export function applyClientRechecks(
       );
     }
     const prevCombined = [original.subject, original.text, original.hashtags.join(" ")].filter(Boolean).join("\n");
-    return recheckEditedDraftClient(draft, base, prevCombined, postFooter);
+    return recheckEditedDraftClient(draft, base, prevCombined, postFooter, emailSignature);
   });
 }
 

@@ -12,6 +12,48 @@ export interface DraftMedia {
   assetIds: readonly string[];
 }
 
+/** Tỉ lệ Instagram sau khi xử lý: ảnh dọc hơn 4:5 bị cắt về 4:5, ngang hơn 1.91:1 bị cắt về 1.91:1 (lib/image/channel.ts). */
+export function instagramProcessedRatio(width: number, height: number): number {
+  return Math.min(1.91, Math.max(0.8, width / height));
+}
+
+/**
+ * IG_CAROUSEL_MIXED_RATIO (Long 07/12/2026, mục #4: để ý kỹ Instagram, ngang/dọc/vuông):
+ * Instagram cắt mọi ảnh trong bộ nhiều ảnh theo tỉ lệ của ảnh đầu tiên. Bộ ảnh trộn ngang với dọc/vuông thì
+ * ảnh sau bị cắt mất nội dung → cảnh báo "Nên xem lại", bỏ qua được. Lệch dưới 3% coi như cùng tỉ lệ.
+ */
+export function checkInstagramCarouselRatios(
+  drafts: readonly DraftMedia[],
+  dims: ReadonlyMap<string, { width: number; height: number }>,
+): Map<string, CheckFlag[]> {
+  const out = new Map<string, CheckFlag[]>();
+  for (const d of drafts) {
+    if (d.channel !== "instagram" || d.assetIds.length < 2) continue;
+    const ratios = d.assetIds
+      .map((id) => dims.get(id))
+      .filter((v): v is { width: number; height: number } => Boolean(v && v.width > 0 && v.height > 0))
+      .map((v) => instagramProcessedRatio(v.width, v.height));
+    if (ratios.length < 2) continue;
+    const first = ratios[0];
+    if (ratios.every((r) => Math.abs(r - first) / first < 0.03)) continue;
+    out.set(d.ref, [
+      {
+        rule_id: "IG_CAROUSEL_MIXED_RATIO",
+        category: "platform_spec",
+        severity: "review",
+        evidence: `Bộ ${d.assetIds.length} ảnh có tỉ lệ khác nhau`,
+        explanation:
+          "Instagram cắt mọi ảnh trong bộ nhiều ảnh theo tỉ lệ của ảnh đầu tiên, nên ảnh ngang lẫn ảnh dọc hoặc vuông sẽ bị cắt mất nội dung.",
+        suggestion: "Dùng cùng một tỉ lệ cho mọi ảnh trong bộ (ví dụ cùng 4:5 hoặc cùng 1:1), hoặc đưa ảnh quan trọng nhất lên đầu.",
+        overridable: true,
+        detected_by: "code",
+        policy_source: formatPolicySource(POLICY_SOURCES.igLimits),
+      },
+    ]);
+  }
+  return out;
+}
+
 /** IG_CROSSPOST_VIDEO: trả cờ theo ref bản Instagram có video trùng với bản TikTok. */
 export function checkCrossPlatformVideo(
   drafts: readonly DraftMedia[],
@@ -71,10 +113,19 @@ export async function loadDraftMedia(
   db: SupabaseClient,
   workspaceId: string,
   variants: readonly { variantId: string; ref: string; channel: string }[],
-): Promise<{ drafts: DraftMedia[]; videoAssetIds: Set<string> }> {
-  const empty = { drafts: [] as DraftMedia[], videoAssetIds: new Set<string>() };
+): Promise<{
+  drafts: DraftMedia[];
+  videoAssetIds: Set<string>;
+  dims: Map<string, { width: number; height: number }>;
+}> {
+  const empty = {
+    drafts: [] as DraftMedia[],
+    videoAssetIds: new Set<string>(),
+    dims: new Map<string, { width: number; height: number }>(),
+  };
   const relevant = variants.filter((v) => v.channel === "tiktok" || v.channel === "instagram");
-  if (!relevant.some((v) => v.channel === "tiktok") || !relevant.some((v) => v.channel === "instagram")) return empty;
+  // Cần bản Instagram (T4 so với TikTok; mục #4 kiểm bộ nhiều ảnh Instagram).
+  if (!relevant.some((v) => v.channel === "instagram")) return empty;
   try {
     const { data: rows, error } = await db
       .from("variants")
@@ -91,16 +142,20 @@ export async function loadDraftMedia(
     if (allIds.length === 0) return empty;
     const { data: assets, error: assetError } = await db
       .from("assets")
-      .select("id,kind,mime_type")
+      .select("id,kind,mime_type,width,height")
       .eq("workspace_id", workspaceId)
       .in("id", allIds);
     if (assetError || !assets) return empty;
+    const assetRows = assets as { id: string; kind: string | null; mime_type: string | null; width: number | null; height: number | null }[];
     const videoAssetIds = new Set(
-      (assets as { id: string; kind: string | null; mime_type: string | null }[])
-        .filter((a) => a.kind === "video" || (a.mime_type ?? "").startsWith("video/"))
-        .map((a) => a.id),
+      assetRows.filter((a) => a.kind === "video" || (a.mime_type ?? "").startsWith("video/")).map((a) => a.id),
     );
-    return { drafts, videoAssetIds };
+    const dims = new Map(
+      assetRows
+        .filter((a) => typeof a.width === "number" && typeof a.height === "number")
+        .map((a) => [a.id, { width: a.width as number, height: a.height as number }] as const),
+    );
+    return { drafts, videoAssetIds, dims };
   } catch {
     return empty;
   }
