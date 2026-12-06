@@ -519,7 +519,8 @@ export function checkOffplatformRedirect(channel: Channel, text: string): CheckF
     flags.push({
       rule_id: "POL_OFFPLATFORM_REDIRECT",
       category: "platform_spec",
-      severity: "review",
+      // Long 07/12: bài không được kéo sang nền tảng khác → Phải sửa (vẫn bỏ qua được kèm lý do, D53).
+      severity: "block",
       evidence: unique.map((h) => `"${h}"`).join(", "),
       explanation:
         "Bài có lời kêu gọi hoặc đường dẫn kéo người xem sang nền tảng khác, dễ bị giảm hiển thị.",
@@ -534,11 +535,17 @@ export function checkOffplatformRedirect(channel: Channel, text: string): CheckF
 }
 
 /**
- * IG_LINK_IN_CAPTION (quy tắc kinh nghiệm đội 06/12/2026, không phải quy định Meta):
- * Instagram có URL trong caption → cảnh báo review, bỏ qua được, gợi ý xóa link.
+ * Link trong bài (Long 07/12: bài không được gắn link, kể cả chân bài → Phải sửa, bỏ qua được kèm lý do theo D53).
+ * Instagram giữ mã IG_LINK_IN_CAPTION; Facebook, TikTok dùng POST_LINK.
  */
+const LINK_EXPLANATION: Record<"facebook" | "instagram" | "tiktok", string> = {
+  facebook: "Bài có link dẫn ra ngoài. Bài Facebook có link ra ngoài thường được hiển thị cho ít người hơn.",
+  instagram: "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng.",
+  tiktok: "Link trong mô tả video TikTok không bấm được.",
+};
+
 export function checkInstagramLinkInCaption(channel: Channel, text: string): CheckFlag[] {
-  if (channel !== "instagram") return [];
+  if (channel !== "facebook" && channel !== "instagram" && channel !== "tiktok") return [];
   const flags: CheckFlag[] = [];
   for (const sentence of sentenceUnitsOf(text)) {
     const rawHits = [...sentence.matchAll(IG_CAPTION_URL_RE)]
@@ -547,13 +554,12 @@ export function checkInstagramLinkInCaption(channel: Channel, text: string): Che
     const unique = [...new Set(rawHits)];
     if (unique.length === 0) continue;
     flags.push({
-      rule_id: "IG_LINK_IN_CAPTION",
+      rule_id: channel === "instagram" ? "IG_LINK_IN_CAPTION" : "POST_LINK",
       category: "platform_spec",
-      severity: "review",
+      severity: "block",
       evidence: unique.map((h) => `"${h}"`).join(", "),
-      explanation:
-        "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng. Nên xóa link.",
-      suggestion: "Xóa link khỏi caption Instagram.",
+      explanation: LINK_EXPLANATION[channel],
+      suggestion: "Xóa link khỏi bài; nếu cần, đăng link ở bình luận đầu tiên.",
       overridable: true,
       detected_by: "code",
       policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
@@ -630,7 +636,8 @@ export function checkOtherPlatformMentions(channel: Channel, text: string): Chec
     flags.push({
       rule_id: "POL_OTHER_PLATFORM_MENTION",
       category: "platform_spec",
-      severity: "review",
+      // Long 07/12: bài không được nhắc nền tảng khác → Phải sửa (bỏ qua được kèm lý do, D53).
+      severity: "block",
       evidence: sentence,
       explanation:
         "Thân bài đang nhắc tên nền tảng khác; chỉ nên nhắc tối đa một lần ở dòng tiêu đề để tránh giảm hiển thị.",
@@ -672,7 +679,7 @@ export function checkChannelPolicies(draft: {
     flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
   }
 
-  if (draft.channel === "instagram") {
+  if (draft.channel === "facebook" || draft.channel === "instagram" || draft.channel === "tiktok") {
     flags.push(...checkInstagramLinkInCaption(draft.channel, draft.text));
   }
 

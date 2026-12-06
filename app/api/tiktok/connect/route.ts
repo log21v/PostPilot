@@ -18,11 +18,11 @@ export async function GET(request: NextRequest) {
 
   let member;
   try {
-    member = await requireWorkspace(workspaceSlug, ["admin", "reviewer"]);
+    member = await requireWorkspace(workspaceSlug, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json(
-        { message: "Chỉ quản trị hoặc người duyệt mới có quyền kết nối kênh TikTok." },
+        { message: "Chỉ quản trị viên mới có quyền kết nối kênh TikTok." },
         { status: 403 },
       );
     }

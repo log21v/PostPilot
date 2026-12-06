@@ -40,7 +40,7 @@ beforeEach(() => {
     id: "m-1",
     user_id: "u-1",
     workspace_id: "ws-1",
-    role: "reviewer",
+    role: "admin",
     created_at: "",
   });
 });
@@ -59,7 +59,7 @@ describe("POST /[workspace]/duyet/bulk", () => {
     requireWorkspace.mockRejectedValue(new ForbiddenError());
     const res = await POST(makeReq({ action: "delete", itemIds: [ITEM_1] }), CONTEXT);
     expect(res.status).toBe(403);
-    expect(requireWorkspace).toHaveBeenCalledWith("brand-a", ["reviewer", "admin"]);
+    expect(requireWorkspace).toHaveBeenCalledWith("brand-a", ["admin"]);
     expect(runBulkDraftAction).not.toHaveBeenCalled();
   });
 

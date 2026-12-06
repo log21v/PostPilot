@@ -1,5 +1,6 @@
 // Người giữ: Thùy. Giấy 2.20 T1 (Long 06/12/2026): chân bài có link → cảnh báo, gợi ý để link ở bình luận đầu.
-// Mức "Nên xem lại" (review), bỏ qua được. Nguồn theo giấy: GIC_01 §3 và Instagram §2.3.
+// Long 07/12: bài không được gắn link, kể cả chân bài → mức "Phải sửa" (block), bỏ qua được kèm lý do (D53).
+// Nguồn theo giấy: GIC_01 §3 và Instagram §2.3. Hồ sơ DN cũng từ chối lưu chân bài có link.
 // Chân bài do doanh nghiệp nhập 1 lần (Hồ sơ DN) và bị gỡ ra trước khi kiểm nội dung, nên các luật link trong
 // caption (IG_LINK_IN_CAPTION) không thấy link nằm trong chân bài. Luật này kiểm riêng chân bài.
 // Thuần code, dùng được ở server và client (màn Hồ sơ DN hiện cảnh báo ngay khi nhập).
@@ -42,7 +43,7 @@ export function checkFooterLinks(channel: string, footer: string | null | undefi
     {
       rule_id: "FOOTER_LINK",
       category: "platform_spec",
-      severity: "review",
+      severity: "block",
       evidence: links.map((l) => `"${l}"`).join(", "),
       explanation: EXPLANATION[channel],
       suggestion: SUGGESTION[channel],

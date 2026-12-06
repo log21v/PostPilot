@@ -165,7 +165,7 @@ function summarizeOutcomes(outcomes: readonly ChannelDeleteOutcome[]): string {
 
 /**
  * Xóa bài đã đăng:
- * - Chỉ reviewer / admin được xóa (giống quyền đăng).
+ * - Chỉ admin được xóa (giống quyền đăng, Long 07/12).
  * - Facebook: gọi DELETE /{version}/{post-id} bằng Page access token; coi lỗi "không tồn tại" là đã xóa.
  * - Instagram & TikTok: không giả vờ xóa, đánh dấu `manual_required`, trả permalink + hướng dẫn.
  * - Nếu tất cả các kênh đã đăng thành công đều đã ở trạng thái `deleted`: xóa hẳn bản ghi DB bằng RPC
@@ -177,7 +177,7 @@ export async function deletePublishedContentItem(
   itemId: string,
   deps: DeletePublishedDeps = {},
 ): Promise<DeletePublishedItemResult> {
-  if (membership.role !== "reviewer" && membership.role !== "admin") {
+  if (membership.role !== "admin") {
     throw new DeleteItemError("Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng.", 403);
   }
 
@@ -399,7 +399,7 @@ export async function confirmManualDeleteChannel(
   deletedFiles: number;
   warning?: string;
 }> {
-  if (membership.role !== "reviewer" && membership.role !== "admin") {
+  if (membership.role !== "admin") {
     throw new DeleteItemError("Chỉ người duyệt hoặc quản trị viên mới được xác nhận xóa bài.", 403);
   }
 

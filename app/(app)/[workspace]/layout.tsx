@@ -53,6 +53,7 @@ async function WorkspaceShell({
         workspace={workspace}
         workspaces={workspaces}
         pendingApprovalCount={pendingApprovalCount}
+        isAdmin={membership.role === "admin"}
       />
       <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-3 sm:px-5 has-[[data-full-bleed-workspace]]:max-w-none has-[[data-full-bleed-workspace]]:p-0">
         {children}

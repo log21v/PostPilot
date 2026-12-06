@@ -167,18 +167,16 @@ export async function runBulkDraftAction(
   }
 
   if (input.action === "delete" || input.action === "delete_published") {
-    if (membership.role !== "reviewer" && membership.role !== "admin") {
+    if (membership.role !== "admin") {
       throw new BulkActionError(
         input.action === "delete_published"
-          ? "Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng."
-          : "Chỉ người duyệt hoặc quản trị viên mới được xóa vĩnh viễn bài.",
+          ? "Chỉ quản trị viên mới được xóa bài đã đăng."
+          : "Chỉ quản trị viên mới được xóa vĩnh viễn bài.",
         403,
       );
     }
   } else if (
-    membership.role !== "editor" &&
-    membership.role !== "reviewer" &&
-    membership.role !== "admin"
+    membership.role !== "editor" && membership.role !== "admin"
   ) {
     throw new BulkActionError("Bạn không có quyền hủy bài viết.", 403);
   }

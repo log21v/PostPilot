@@ -108,7 +108,7 @@ function mapRpcError(error: { code?: string; message?: string } | null, fallback
 
 /**
  * Tạo lịch đăng (hoặc đổi giờ nếu bài đang ở trạng thái 'scheduled').
- * Luôn kiểm quyền reviewer/admin, kiểm thời gian tương lai (>= 2 phút) và gọi RPC nguyên tử.
+ * Luôn kiểm quyền admin (Long 07/12: chỉ Admin duyệt, đăng, lên lịch), kiểm thời gian tương lai (>= 2 phút) và gọi RPC nguyên tử.
  */
 export async function scheduleItem(
   workspaceId: string,
@@ -118,7 +118,7 @@ export async function scheduleItem(
   now: Date = new Date(),
 ): Promise<ScheduleItemResult> {
   try {
-    await requireMembership(actorId, workspaceId, ["reviewer", "admin"]);
+    await requireMembership(actorId, workspaceId, ["admin"]);
   } catch (err) {
     if (err instanceof ForbiddenError) {
       throw new ScheduleError(403, "Chỉ người duyệt hoặc quản trị mới có thể hẹn giờ đăng bài.");
@@ -222,7 +222,7 @@ export async function cancelItemSchedule(
   actorId: string,
 ): Promise<{ cancelledCount: number }> {
   try {
-    await requireMembership(actorId, workspaceId, ["reviewer", "admin"]);
+    await requireMembership(actorId, workspaceId, ["admin"]);
   } catch (err) {
     if (err instanceof ForbiddenError) {
       throw new ScheduleError(403, "Chỉ người duyệt hoặc quản trị mới có thể hủy lịch đăng.");

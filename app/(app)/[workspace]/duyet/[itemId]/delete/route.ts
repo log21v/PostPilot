@@ -24,10 +24,10 @@ export async function DELETE(_request: Request, context: Context) {
   const { workspace, itemId } = await context.params;
   let member;
   try {
-    member = await requireWorkspace(workspace, ["reviewer", "admin"]);
+    member = await requireWorkspace(workspace, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return failure("Chỉ người duyệt hoặc quản trị viên mới được xóa bài.", 403);
+      return failure("Chỉ quản trị viên mới được xóa bài.", 403);
     }
     throw error;
   }
@@ -59,7 +59,7 @@ export async function POST(request: Request, context: Context) {
   const { workspace, itemId } = await context.params;
   let member;
   try {
-    member = await requireWorkspace(workspace, ["reviewer", "admin"]);
+    member = await requireWorkspace(workspace, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return failure("Chỉ người duyệt hoặc quản trị viên mới được xác nhận xóa bài.", 403);

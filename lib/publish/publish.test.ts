@@ -330,7 +330,7 @@ function setupApproved(variants: Row[]): Row[] {
 
 beforeEach(() => {
   mockRequireMembership.mockReset();
-  mockRequireMembership.mockResolvedValue({ role: "reviewer" });
+  mockRequireMembership.mockResolvedValue({ role: "admin" });
   mockDecryptToken.mockReset();
   mockDecryptToken.mockImplementation((value: string) => `token-${value}`);
   mockValidateInstagramImage.mockReset();
@@ -383,10 +383,7 @@ describe("publishApprovedItem — quyền và cổng chặn", () => {
       "không đủ quyền"
     );
 
-    expect(mockRequireMembership).toHaveBeenCalledWith("u-editor", WORKSPACE, [
-      "reviewer",
-      "admin",
-    ]);
+    expect(mockRequireMembership).toHaveBeenCalledWith("u-editor", WORKSPACE, ["admin"]);
     expect(scenario.queries).toEqual([]);
     expect(scenario.claimArgs).toEqual([]);
     expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
@@ -514,7 +511,7 @@ describe("publishApprovedItem — đăng thật qua connector giả", () => {
       ["facebook", "success", "fb_post_1"],
       ["instagram", "success", "ig_media_1"],
     ]);
-    expect(mockRequireMembership).toHaveBeenCalledWith(ACTOR, WORKSPACE, ["reviewer", "admin"]);
+    expect(mockRequireMembership).toHaveBeenCalledWith(ACTOR, WORKSPACE, ["admin"]);
     expect(mockPublishFacebookPhoto).toHaveBeenCalledWith(
       expect.objectContaining({
         pageId: "1010",
@@ -876,10 +873,7 @@ describe("publishApprovedItem — rẽ nhánh video (Facebook video & Instagram 
       tiktokPrivacyLevel: "SELF_ONLY",
     });
 
-    expect(mockRequireMembership).toHaveBeenCalledWith(SECOND_REVIEWER, WORKSPACE, [
-      "reviewer",
-      "admin",
-    ]);
+    expect(mockRequireMembership).toHaveBeenCalledWith(SECOND_REVIEWER, WORKSPACE, ["admin"]);
     expect(mockEnsureValidTikTokAccessToken).toHaveBeenCalledWith(
       db,
       WORKSPACE,

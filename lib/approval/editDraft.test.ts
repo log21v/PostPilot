@@ -131,7 +131,7 @@ describe("updateAndResubmitItem (sửa bài và gửi duyệt lại)", () => {
       pendingJobsToCancel: [{ id: "job-1" }],
     });
 
-    const result = await updateAndResubmitItem(fake.db, makeMember("reviewer", "u-rev"), {
+    const result = await updateAndResubmitItem(fake.db, makeMember("admin", "u-rev"), {
       contentItemId: ITEM_ID,
       title: "Bài đã sửa",
       variants: [

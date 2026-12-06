@@ -78,12 +78,12 @@ async function hasReviewerOrAdminRole(
     .eq("user_id", userId)
     .maybeSingle();
   if (error || !data) return false;
-  return data.role === "reviewer" || data.role === "admin";
+  return data.role === "admin";
 }
 
 /**
  * Xác định actor hợp lệ khi cron chạy:
- * 1) Ưu tiên người hẹn (scheduled_by, fallback created_by) nếu vẫn còn quyền reviewer/admin.
+ * 1) Ưu tiên người hẹn (scheduled_by, fallback created_by) nếu vẫn còn quyền admin.
  * 2) Nếu không, tìm người duyệt hợp lệ gần nhất trong approval_events (action='approve').
  * 3) Nếu không có ai còn quyền -> trả null (job chuyển failed, không đăng).
  */

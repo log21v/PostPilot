@@ -488,7 +488,7 @@ describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng kh�
     expect(ctaFlags).toHaveLength(1);
     expect(ctaFlags[0]).toMatchObject({
       rule_id: "POL_OFFPLATFORM_REDIRECT",
-      severity: "review",
+      severity: "block",
       overridable: true,
     });
     expect(ctaFlags[0].policy_source).toContain("06/12/2026");
@@ -516,7 +516,7 @@ describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng kh�
     ).toHaveLength(0);
   });
 
-  it("B2 IG_LINK_IN_CAPTION: bắt URL trong caption Instagram, không áp cho Facebook", () => {
+  it("B2 IG_LINK_IN_CAPTION: bắt URL trong caption Instagram (Long 07/12: Phải sửa; Facebook, TikTok dùng POST_LINK)", () => {
     const igFlags = checkChannelPolicies({
       channel: "instagram",
       text: "Ưu đãi cuối tuần.\nĐăng ký tại https://example.com/uu-dai để nhận quà.",
@@ -524,9 +524,9 @@ describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng kh�
     expect(igFlags).toHaveLength(1);
     expect(igFlags[0]).toMatchObject({
       rule_id: "IG_LINK_IN_CAPTION",
-      severity: "review",
+      severity: "block",
       overridable: true,
-      explanation: "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng. Nên xóa link.",
+      explanation: "Link trong caption Instagram không bấm được và có thể bị xem là điều hướng.",
     });
     expect(igFlags[0].suggestion.toLowerCase()).toContain("xóa link");
 
@@ -571,7 +571,7 @@ describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng kh�
     expect(bodyMention).toHaveLength(2);
     expect(bodyMention[0]).toMatchObject({
       rule_id: "POL_OTHER_PLATFORM_MENTION",
-      severity: "review",
+      severity: "block",
       overridable: true,
     });
     expect(bodyMention[0].suggestion).toContain("nền tảng");
@@ -596,3 +596,16 @@ describe("Phần B (06/12/2026): quy tắc kinh nghiệm nhắc nền tảng kh�
     }
   });
 });
+
+describe("Long 07/12 (#2) — bài không được gắn link (Phải sửa, bỏ qua được)", () => {
+  it("Facebook, TikTok có link → POST_LINK mức Phải sửa; Instagram vẫn IG_LINK_IN_CAPTION", () => {
+    const fb = checkChannelPolicies({ channel: "facebook", text: "Ưu đãi mới.\nXem chi tiết tại nangsantruong.vn nhé." });
+    expect(fb.filter((f) => f.rule_id === "POST_LINK")[0]).toMatchObject({ severity: "block", overridable: true });
+    const tt = checkChannelPolicies({ channel: "tiktok", text: "Video mới. Web: https://example.com" });
+    expect(tt.some((f) => f.rule_id === "POST_LINK" && f.severity === "block")).toBe(true);
+    const ig = checkChannelPolicies({ channel: "instagram", text: "Ưu đãi. Web: example.com" });
+    expect(ig.some((f) => f.rule_id === "IG_LINK_IN_CAPTION" && f.severity === "block")).toBe(true);
+    expect(checkChannelPolicies({ channel: "facebook", text: "Không có link nào." }).some((f) => f.rule_id === "POST_LINK")).toBe(false);
+  });
+});
+

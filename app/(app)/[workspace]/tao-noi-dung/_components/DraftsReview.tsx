@@ -215,6 +215,7 @@ export interface DraftsReviewProps {
   workspace: string;
   /** Hồ sơ doanh nghiệp: chân bài (gỡ ra khi kiểm lại phía trình duyệt). */
   postFooter?: string;
+  emailSignature?: string;
   /** Hồ sơ doanh nghiệp: tên nhóm khách theo hồ sơ của workspace (mặc định bộ mẫu). */
   segmentNames?: ReadonlyMap<string, string>;
   workspaceName?: string;
@@ -657,8 +658,10 @@ function DraftCard({
   onLiveCaptionChange,
   onFocusPreview,
   postFooter,
+  emailSignature,
 }: {
   postFooter?: string;
+  emailSignature?: string;
   draft: VariantDraft;
   workspaceName?: string;
   review?: DraftReview;
@@ -896,7 +899,7 @@ function DraftCard({
             hashtags: parsedPreview.hashtags,
           };
           const prevCombined = [draft.subject, draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
-          return recheckEditedDraftClient(previewDraft, review, prevCombined, postFooter);
+          return recheckEditedDraftClient(previewDraft, review, prevCombined, postFooter, emailSignature);
         })()
       : review;
 
@@ -1919,6 +1922,7 @@ function DraftCard({
 export function DraftsReview({
   workspace,
   postFooter,
+  emailSignature,
   segmentNames,
   workspaceName,
   drafts,
@@ -2214,6 +2218,7 @@ export function DraftsReview({
             <DraftCard
               key={ref}
               postFooter={postFooter}
+              emailSignature={emailSignature}
               draft={d}
               workspaceName={workspaceName}
               review={reviewByRef.get(ref)}

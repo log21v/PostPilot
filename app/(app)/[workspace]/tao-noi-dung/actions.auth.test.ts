@@ -112,7 +112,7 @@ describe("D33: khóa Server Function bằng đăng nhập + Membership", () => {
     const results = await callAll("ecomdy-demo");
     expect(results.every((r) => r.ok)).toBe(true);
     expect(mocks.requireWorkspace).toHaveBeenCalledTimes(6);
-    expect(mocks.requireWorkspace).toHaveBeenCalledWith("ecomdy-demo");
+    expect(mocks.requireWorkspace).toHaveBeenCalledWith("ecomdy-demo", ["admin", "editor"]);
   });
 
   it("không phải thành viên (ForbiddenError) → cả 5 hàm báo lỗi, không tải link, không gọi Gemini", async () => {

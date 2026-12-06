@@ -186,12 +186,12 @@ describe("aiEditDraft", () => {
     const igSys = buildAiEditSystemInstruction({ ...BASE_INPUT, channel: "instagram" });
     expect(igSys).toContain("Instagram");
     expect(igSys).toContain("đúng 5 hashtag");
-    expect(igSys).toContain("tối đa 1–2 hashtag thương hiệu");
+    expect(igSys).toContain("KHUNG 5 LOẠI HASHTAG");
     expect(igSys).toContain("KHÔNG dùng hashtag chứa từ nhạy cảm");
 
     const fbSys = buildAiEditSystemInstruction({ ...BASE_INPUT, channel: "facebook" });
     expect(fbSys).toContain("Facebook");
-    expect(fbSys).toContain("từ 3 đến 7 hashtag");
+    expect(fbSys).toContain("từ 1 đến 3 hashtag");
     expect(fbSys).toContain("không thêm cho đủ số");
 
     const emailSys = buildAiEditSystemInstruction({ ...BASE_INPUT, channel: "email" });

@@ -15,7 +15,7 @@ export async function POST(request: Request, context: RouteContext<"/[workspace]
   const { workspace } = await context.params;
   let member;
   try {
-    member = await requireWorkspace(workspace, ["editor", "reviewer", "admin"]);
+    member = await requireWorkspace(workspace, ["editor", "admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) return Response.json({ message: "Không có quyền tải ảnh lên." }, { status: 403 });
     throw error;

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addFlagsToReviews, checkCrossPlatformVideo, loadDraftMedia } from "./crossPlatformVideo";
+import {
+  addFlagsToReviews,
+  checkCrossPlatformVideo,
+  checkInstagramCarouselRatios,
+  instagramProcessedRatio,
+  loadDraftMedia,
+} from "./crossPlatformVideo";
 
 const VID = "11111111-1111-4111-8111-111111111111";
 const IMG = "22222222-2222-4222-8222-222222222222";
@@ -61,7 +67,7 @@ describe("Giấy 2.20 T4 — dùng chung video cho TikTok và Instagram", () => 
     expect(addFlagsToReviews(once, flag)[0].flags).toHaveLength(1);
   });
 
-  it("loadDraftMedia đọc theo workspace; thiếu TikTok hoặc Instagram thì không đọc DB", async () => {
+  it("loadDraftMedia đọc theo workspace; không có bản Instagram thì không đọc DB", async () => {
     const calls: string[] = [];
     const db = {
       from(table: string) {
@@ -85,8 +91,33 @@ describe("Giấy 2.20 T4 — dùng chung video cho TikTok và Instagram", () => 
     expect(calls).toEqual(["variants", "assets"]);
 
     calls.length = 0;
-    const none = await loadDraftMedia(db, "ws-1", [{ variantId: "v-ig", ref: "instagram:public", channel: "instagram" }]);
+    const none = await loadDraftMedia(db, "ws-1", [{ variantId: "v-tt", ref: "tiktok:public", channel: "tiktok" }]);
     expect(none.drafts).toEqual([]);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("Long 07/12 (#4) — bộ nhiều ảnh Instagram lẫn tỉ lệ ngang/dọc/vuông", () => {
+  const A = "a", B = "b", C = "c";
+  it("tỉ lệ sau xử lý: dọc hơn 4:5 về 0,8; ngang hơn 1,91 về 1,91; vuông giữ 1", () => {
+    expect(instagramProcessedRatio(1080, 1920)).toBe(0.8);
+    expect(instagramProcessedRatio(3000, 1000)).toBe(1.91);
+    expect(instagramProcessedRatio(1000, 1000)).toBe(1);
+  });
+
+  it("ảnh dọc 4:5 lẫn ảnh ngang 16:9 → 1 cờ Nên xem lại; cùng tỉ lệ (kể cả 3:4 và 9:16 đều về 4:5) → không cờ", () => {
+    const dims = new Map([
+      [A, { width: 1080, height: 1350 }],
+      [B, { width: 1920, height: 1080 }],
+      [C, { width: 1080, height: 1920 }],
+    ]);
+    const mixed = checkInstagramCarouselRatios([{ ref: "instagram:public", channel: "instagram", assetIds: [A, B] }], dims);
+    expect(mixed.get("instagram:public")?.[0]).toMatchObject({ rule_id: "IG_CAROUSEL_MIXED_RATIO", severity: "review", overridable: true });
+    const same = checkInstagramCarouselRatios([{ ref: "instagram:public", channel: "instagram", assetIds: [A, C] }], dims);
+    expect(same.size).toBe(0);
+    const single = checkInstagramCarouselRatios([{ ref: "instagram:public", channel: "instagram", assetIds: [B] }], dims);
+    expect(single.size).toBe(0);
+    const fb = checkInstagramCarouselRatios([{ ref: "facebook:public", channel: "facebook", assetIds: [A, B] }], dims);
+    expect(fb.size).toBe(0);
   });
 });

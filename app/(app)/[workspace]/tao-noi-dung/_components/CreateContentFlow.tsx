@@ -65,6 +65,7 @@ import {
   type ChannelSelection,
 } from "./channelListBoxLogic";
 import type { AiEditRequestPayload, LivePreviewSnapshot } from "./DraftsReview";
+import { MASS_MEDIA_SEGMENT } from "@/lib/pipeline/businessProfileSchema";
 import {
   combineCaptionWithHashtags,
   resolveFacebookPageName,
@@ -513,6 +514,7 @@ export function CreateContentFlow({
   const [knowledgeSource, setKnowledgeSource] = useState<"db" | "demo">("demo");
   // Hồ sơ doanh nghiệp: chân bài server đã gắn vào bài (để kiểm lại phía trình duyệt gỡ ra đúng).
   const [postFooter, setPostFooter] = useState<string>("");
+  const [emailSignature, setEmailSignature] = useState<string>("");
   const [usedModel, setUsedModel] = useState<string>("");
   const [reviewModel, setReviewModel] = useState<string>("");
   const [reviewUsedFallback, setReviewUsedFallback] = useState<boolean>(false);
@@ -1032,6 +1034,7 @@ export function CreateContentFlow({
     setKnowledgeUsed(writeRes.knowledgeUsed);
     setKnowledgeSource(writeRes.knowledgeSource);
     setPostFooter(writeRes.postFooter ?? "");
+    setEmailSignature(writeRes.emailSignature ?? "");
     setUsedModel(writeRes.model);
     savedVariantIds.current = writeRes.variantIds;
     setSavedContentItemId(writeRes.contentItemId);
@@ -1882,7 +1885,7 @@ export function CreateContentFlow({
   );
   const clientRecheckedReviews =
     drafts && effectiveDrafts
-      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews, postFooter)
+      ? applyClientRechecks(effectiveDrafts, drafts, draftEdits, reviews, postFooter, emailSignature)
       : reviews;
   const effectiveReviews = applyFlagStatesToReviews(clientRecheckedReviews, flagStatesByRef);
 
@@ -2382,6 +2385,7 @@ export function CreateContentFlow({
             <DraftsReview
               segmentNames={segmentNames}
               postFooter={postFooter}
+              emailSignature={emailSignature}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}
@@ -2904,6 +2908,17 @@ export function CreateContentFlow({
                 onSaveExpertNote={handleSaveExpertNote}
               />
 
+              {/* Long 07/12 (#3): nhóm Truyền thông đại chúng, tính năng mở rộng đang cập nhật (chưa chọn được). */}
+              <div aria-disabled="true" className="flex flex-col gap-1 rounded-control border border-dashed border-border bg-background p-3 opacity-80 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-body font-semibold text-foreground">{MASS_MEDIA_SEGMENT.name}</p>
+                <p className="text-caption text-muted-foreground">{MASS_MEDIA_SEGMENT.description}</p>
+              </div>
+              <span className="shrink-0 self-start rounded-full bg-state-waiting-bg px-2 py-0.5 text-caption font-semibold text-state-waiting">
+                Đang cập nhật
+              </span>
+            </div>
+
               {unclearSegmentCount > 0 && (
                 <p className="text-caption text-muted-foreground">
                   Bạn có thể đổi trạng thái hoặc cứ tiếp tục, người duyệt sẽ xem lại.
@@ -2949,6 +2964,7 @@ export function CreateContentFlow({
             <DraftsReview
               segmentNames={segmentNames}
               postFooter={postFooter}
+              emailSignature={emailSignature}
               workspace={workspace}
               workspaceName={data.workspaceName}
               drafts={effectiveDrafts}

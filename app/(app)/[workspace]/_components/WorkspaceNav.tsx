@@ -8,6 +8,8 @@ interface WorkspaceNavProps {
   workspace: string;
   workspaces: { slug: string; name: string }[];
   pendingApprovalCount?: number;
+  /** Long 07/12: Biên tập viên chỉ viết bài và xem kế hoạch; Cài đặt, Kết quả chỉ Admin thấy. */
+  isAdmin?: boolean;
 }
 
 interface NavItem {
@@ -20,6 +22,7 @@ export function WorkspaceNav({
   workspace,
   workspaces,
   pendingApprovalCount = 0,
+  isAdmin = false,
 }: WorkspaceNavProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -32,8 +35,12 @@ export function WorkspaceNav({
       badgeCount: pendingApprovalCount,
     },
     { label: "Kế hoạch", href: `/${workspace}/lich` },
-    { label: "Kết quả", href: `/${workspace}/so-lieu` },
-    { label: "Cài đặt", href: `/${workspace}/cai-dat` },
+    ...(isAdmin
+      ? [
+          { label: "Kết quả", href: `/${workspace}/so-lieu` },
+          { label: "Cài đặt", href: `/${workspace}/cai-dat` },
+        ]
+      : []),
   ];
 
   function handleWorkspaceChange(nextSlug: string) {

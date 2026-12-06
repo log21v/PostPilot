@@ -1,11 +1,15 @@
 import { Suspense } from "react";
-import { requireWorkspace } from "@/lib/auth/workspaces";
+import { Notice } from "@/components/ui";
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { loadStoredBusinessProfile, type StoredBusinessProfile } from "@/lib/pipeline/workspaceBrand";
 import { createAdminClient } from "@/lib/supabase/server";
 import { getSettings } from "../_demo/data";
 import { BusinessProfilePanel } from "./_components/BusinessProfilePanel";
+import { ChannelsPanel, type ChannelStatusView } from "./_components/ChannelsPanel";
+import { MembersPanel, type MemberView } from "./_components/MembersPanel";
 import { SettingsTabs } from "./_components/SettingsTabs";
+import { loadChannelStatuses, loadMembers } from "./members";
 
 async function SettingsBody({
   params,
@@ -15,6 +19,20 @@ async function SettingsBody({
   const { workspace } = await params;
   const data = getSettings(workspace);
   const member = await requireWorkspace(workspace);
+
+  // Long 07/12: chỉ Admin vào Cài đặt (Biên tập viên chỉ viết bài và xem kế hoạch).
+  // Tên thật của thương hiệu (thương hiệu mới tạo không có trong dữ liệu mẫu).
+  const workspaceName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name ?? data.workspaceName;
+
+  if (member.role !== "admin") {
+    return (
+      <Notice
+        tone="action"
+        title="Chỉ quản trị viên mới vào được Cài đặt"
+        description="Tài khoản của bạn là Biên tập viên: bạn viết bài và xem kế hoạch. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
+      />
+    );
+  }
 
   // Hồ sơ doanh nghiệp: đọc theo workspace_id của Membership. Lỗi đọc (vd chưa chạy migration 0014) → hồ sơ rỗng.
   // Link xem logo (ký tạm).
@@ -27,6 +45,26 @@ async function SettingsBody({
     confirmedAt: null,
   };
   let imageUrls: Record<string, string> = {};
+  // Kết nối nền tảng: trạng thái thật từ channel_connections (Facebook, Instagram, TikTok).
+  let channels: ChannelStatusView[] = (["facebook", "instagram", "tiktok"] as const).map((channel) => ({
+    channel,
+    connected: false,
+    accountName: null,
+    expired: false,
+  }));
+  try {
+    channels = await loadChannelStatuses(createAdminClient(), member.workspace_id);
+  } catch {
+    // Không đọc được thì hiện "Chưa kết nối".
+  }
+  let members: MemberView[] = [];
+  try {
+    members = (await loadMembers(createAdminClient(), member.workspace_id, member.user_id)).map(
+      ({ membershipId, email, role, isSelf }) => ({ membershipId, email, role, isSelf }),
+    );
+  } catch {
+    // Không đọc được thì hiện danh sách rỗng; vẫn thêm được thành viên.
+  }
   try {
     stored = await loadStoredBusinessProfile(createAdminClient(), member.workspace_id);
     const ids = stored.input?.logoAssetId ? [stored.input.logoAssetId] : [];
@@ -45,17 +83,18 @@ async function SettingsBody({
         </h1>
         <p className="mt-2 text-body text-muted-foreground">
           Hồ sơ doanh nghiệp, kênh đăng và thành viên cho{" "}
-          {data.workspaceName}.
+          {workspaceName}.
         </p>
       </header>
 
       <SettingsTabs
-        data={data}
+        channelsContent={<ChannelsPanel workspace={workspace} channels={channels} />}
+        membersContent={<MembersPanel workspace={workspace} members={members} />}
         profileContent={
           <BusinessProfilePanel
             workspace={workspace}
-            workspaceName={data.workspaceName}
-            canEdit={member.role === "admin" || member.role === "editor"}
+            workspaceName={workspaceName}
+            canEdit={member.role === "admin"}
             initialInput={stored.input}
             initialProfile={stored.ai}
             initialStatus={stored.status}

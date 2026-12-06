@@ -211,7 +211,7 @@ function baseState(): FakeDbState {
     jobs: [makeJob()],
     variants: [makeVariant()],
     contentItems: [{ id: ITEM, workspace_id: WS, status: "scheduled" }],
-    memberships: [{ workspace_id: WS, user_id: "user-reviewer", role: "reviewer" }],
+    memberships: [{ workspace_id: WS, user_id: "user-reviewer", role: "admin" }],
     approvalEvents: [
       {
         workspace_id: WS,

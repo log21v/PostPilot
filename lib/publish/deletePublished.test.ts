@@ -49,7 +49,7 @@ const REVIEWER: Membership = {
   id: "m-rev",
   user_id: "u-rev",
   workspace_id: "ws-1",
-  role: "reviewer",
+  role: "admin",
   created_at: "",
 };
 

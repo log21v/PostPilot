@@ -48,7 +48,7 @@ it("TC-APR-02: nội dung xuất bản xác định hash, kể cả thứ tự �
 describe("TC-AUTH-02: quyền theo vai trò", () => {
   it.each([
     ["editor", true, false],
-    ["reviewer", false, true],
+    ["reviewer", false, false],
     ["specialist", false, false],
     ["admin", true, true],
   ] as const)("%s — sửa: %s, duyệt: %s", (role, edit, approve) => {
@@ -58,8 +58,10 @@ describe("TC-AUTH-02: quyền theo vai trò", () => {
 });
 
 describe("Quyền Bản nháp (sửa, hủy, khôi phục, xóa vĩnh viễn)", () => {
-  it("reviewer và admin sửa/hủy được bài chưa đăng, không sửa/hủy/xóa được bài đã đăng", () => {
-    for (const role of ["reviewer", "admin"] as const) {
+  it("Long 07/12: chỉ admin sửa/hủy được mọi bài chưa đăng (reviewer cũ không còn quyền), không sửa/hủy/xóa được bài đã đăng", () => {
+    expect(canEditItem("reviewer", "pending_review", false)).toBe(false);
+    expect(canRestoreItem("reviewer", "cancelled")).toBe(false);
+    for (const role of ["admin"] as const) {
       expect(canEditItem(role, "pending_review", false)).toBe(true);
       expect(canEditItem(role, "approved", false)).toBe(true);
       expect(canEditItem(role, "scheduled", false)).toBe(true);

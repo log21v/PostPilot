@@ -5,8 +5,8 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { loadDraftForEdit, type EditableDraftPayload } from "@/lib/approval/editDraft";
 import { ForbiddenError } from "@/lib/auth/membership";
-import { requireWorkspace } from "@/lib/auth/workspaces";
-import { getCreateFlow } from "../_demo/data";
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
+import { getCreateFlow, isDemoWorkspace } from "../_demo/data";
 import { CreateContentFlow } from "./_components/CreateContentFlow";
 
 async function CreateContentBody({
@@ -14,7 +14,20 @@ async function CreateContentBody({
   searchParams,
 }: PageProps<"/[workspace]/tao-noi-dung">) {
   const [{ workspace }, resolvedSearch] = await Promise.all([params, searchParams]);
-  const data = getCreateFlow(workspace);
+  const demo = getCreateFlow(workspace);
+  // Thương hiệu tạo mới (Long 07/12, #8) không có trong dữ liệu mẫu: dùng tên thật, không điền sẵn nội dung mẫu của Ecomdy.
+  await connection();
+  const realName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name;
+  const data = isDemoWorkspace(workspace)
+    ? { ...demo, workspaceName: realName ?? demo.workspaceName }
+    : {
+        ...demo,
+        workspaceName: realName ?? "Thương hiệu",
+        defaultSourceValue: "",
+        sourcePlaceholder: "Dán link bài gốc, nội dung, hoặc mô tả ý tưởng bài viết.",
+        keyPoints: [],
+        customerGroups: [],
+      };
 
   const rawEdit = resolvedSearch.edit;
   const editItemId =

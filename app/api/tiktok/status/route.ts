@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     throw error;
   }
 
-  const canConnect = member.role === "admin" || member.role === "reviewer";
+  const canConnect = member.role === "admin";
   const includeCreatorInfo = request.nextUrl.searchParams.get("creatorInfo") === "1";
   const db = createAdminClient();
   const baseSelect =
