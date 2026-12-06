@@ -86,7 +86,11 @@ import {
   useTextareaSelectionRect,
 } from "./useTextareaSelectionRect";
 import { WritingPenAnimation } from "./WritingPenAnimation";
-import { isImageFlag, isSocialImageChannel } from "./attachImageLogic";
+import {
+  isImageFlag,
+  previewUrlForChannel,
+  type InstagramCropAction,
+} from "./attachImageLogic";
 
 const SensitiveFixModal = dynamic(
   () => import("./SensitiveFixModal").then((m) => m.SensitiveFixModal),
@@ -199,11 +203,13 @@ export interface DraftsReviewProps {
   onEditingStateChange?: (ref: string, active: boolean) => void;
   /** Nút mở drawer tóm tắt bài gốc đặt cùng hàng với các tab nền tảng, căn phải. */
   onOpenSummary?: () => void;
-  /** MT-P3: ảnh 4:5 đính kèm để hiện thumbnail cạnh bản nháp FB/IG. */
+  /** MT-P3: ảnh đính kèm theo từng kênh (FB tỷ lệ gốc, IG bản đã xử lý) để hiện thumbnail cạnh bản nháp FB/IG. */
   attachedImage?: {
     previewUrl: string | null;
+    fbPreviewUrl?: string | null;
     fileName: string;
     padded: boolean;
+    igAction?: InstagramCropAction;
   } | null;
 }
 
@@ -602,8 +608,10 @@ function DraftCard({
   onEditingStateChange?: (ref: string, active: boolean) => void;
   attachedImage?: {
     previewUrl: string | null;
+    fbPreviewUrl?: string | null;
     fileName: string;
     padded: boolean;
+    igAction?: InstagramCropAction;
   } | null;
 }) {
   const ref = refOf(draft);
@@ -1202,29 +1210,43 @@ function DraftCard({
           <p className="mt-2 text-body font-semibold text-foreground">{draft.subject}</p>
         )}
 
-        {!editing && isSocialImageChannel(draft.channel) && attachedImage?.previewUrl && (
-          <div className="mt-2 flex items-center gap-2.5 rounded-control border border-border bg-background/60 p-2">
-            <Image
-              src={attachedImage.previewUrl}
-              alt="Ảnh đính kèm tỷ lệ 4:5"
-              width={56}
-              height={70}
-              unoptimized
-              className="h-[70px] w-14 shrink-0 rounded-control border border-border object-cover"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-caption font-medium text-foreground">Ảnh đính kèm (bản 4:5)</p>
-              <p className="truncate text-[12px] text-muted-foreground" title={attachedImage.fileName}>
-                {attachedImage.fileName}
-              </p>
-              {attachedImage.padded && (
-                <p className="text-[12px] text-muted-foreground">
-                  Đã thêm viền trắng để giữ trọn phần quan trọng.
+        {(() => {
+          const channelPreviewUrl = previewUrlForChannel(draft.channel, attachedImage);
+          if (editing || !channelPreviewUrl || !attachedImage) return null;
+          const isInstagram = draft.channel === "instagram";
+          const igCropNote =
+            isInstagram && attachedImage.igAction === "crop_4x5"
+              ? "Instagram: đã cắt 4:5"
+              : isInstagram && attachedImage.igAction === "crop_191"
+                ? "Instagram: đã cắt 1.91:1"
+                : null;
+          return (
+            <div className="mt-2 flex items-center gap-2.5 rounded-control border border-border bg-background/60 p-2">
+              <Image
+                src={channelPreviewUrl}
+                alt={`Ảnh đính kèm cho ${CHANNEL_LABELS[draft.channel]}`}
+                width={96}
+                height={96}
+                unoptimized
+                className="max-h-24 w-auto max-w-[120px] shrink-0 rounded-control border border-border object-contain"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-caption font-medium text-foreground">Ảnh đính kèm</p>
+                <p className="truncate text-[12px] text-muted-foreground" title={attachedImage.fileName}>
+                  {attachedImage.fileName}
                 </p>
-              )}
+                {igCropNote && (
+                  <p className="text-[12px] text-muted-foreground">{igCropNote}</p>
+                )}
+                {isInstagram && attachedImage.padded && (
+                  <p className="text-[12px] text-muted-foreground">
+                    Đã thêm viền trắng để giữ trọn phần quan trọng.
+                  </p>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {editing ? (
           <div className="flex flex-col gap-2">

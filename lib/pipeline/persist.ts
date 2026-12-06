@@ -133,8 +133,10 @@ export interface DraftItemInput {
   /** Source của bước 1 (T3); chỉ gắn nếu thuộc đúng workspace. */
   sourceId: string | null;
   title: string;
-  /** MT-P3: assetId bản 4:5 dùng chung cho Facebook và Instagram; email/tin nhắn không gắn ảnh. */
+  /** MT-P3: assetId bản Instagram (hoặc bản dùng chung cho ảnh cũ); email/tin nhắn không gắn ảnh. */
   socialAssetId?: string | null;
+  /** assetId bản Facebook (tỷ lệ gốc); nếu bỏ trống thì Facebook dùng chung socialAssetId. */
+  fbAssetId?: string | null;
 }
 
 export const MISSING_SOCIAL_IMAGE_ERROR =
@@ -171,9 +173,16 @@ export function toVariantRows(
   variants: readonly VariantDraft[],
   segmentIdByCode: ReadonlyMap<string, string>,
   socialAssetId: string | null = null,
+  fbAssetId: string | null = null,
 ): VariantInsert[] {
   return variants.map((v) => {
-    const assetIds = socialAssetId && isSocialChannel(v.channel) ? [socialAssetId] : [];
+    const channelAssetId =
+      v.channel === "facebook"
+        ? (fbAssetId ?? socialAssetId)
+        : v.channel === "instagram"
+          ? socialAssetId
+          : null;
+    const assetIds = channelAssetId && isSocialChannel(v.channel) ? [channelAssetId] : [];
     return {
       workspace_id: membership.workspace_id,
       content_item_id: contentItemId,
@@ -216,14 +225,17 @@ export async function saveDraftItem(
   }
 
   let verifiedAssetId: string | null = null;
-  if (item.socialAssetId) {
+  let verifiedFbAssetId: string | null = null;
+  const candidateAssetIds = [...new Set([item.socialAssetId, item.fbAssetId].filter((id): id is string => Boolean(id)))];
+  if (candidateAssetIds.length > 0) {
     const { data } = await db
       .from("assets")
       .select("id")
-      .eq("id", item.socialAssetId)
-      .eq("workspace_id", ws)
-      .maybeSingle();
-    verifiedAssetId = data ? item.socialAssetId : null;
+      .in("id", candidateAssetIds)
+      .eq("workspace_id", ws);
+    const found = new Set(((data ?? []) as { id: string }[]).map((row) => row.id));
+    if (item.socialAssetId && found.has(item.socialAssetId)) verifiedAssetId = item.socialAssetId;
+    if (item.fbAssetId && found.has(item.fbAssetId)) verifiedFbAssetId = item.fbAssetId;
   }
 
   const codes = [...new Set(variants.map((v) => v.segment_id).filter((c): c is string => !!c))];
@@ -242,7 +254,7 @@ export async function saveDraftItem(
   const contentItemId = (created as { id: string }).id;
 
   if (variants.length === 0) return { contentItemId, variantIds: [] };
-  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode, verifiedAssetId);
+  const rows = toVariantRows(membership, contentItemId, variants, segmentIdByCode, verifiedAssetId, verifiedFbAssetId);
   // RETURNING của một lệnh INSERT nhiều dòng trả theo thứ tự VALUES; vẫn kiểm số dòng để chắc.
   const { data: inserted, error: vErr } = await db.from("variants").insert(rows).select("id");
   const ids = ((inserted ?? []) as { id: string }[]).map((r) => r.id);

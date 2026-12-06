@@ -314,8 +314,10 @@ const WriteInputSchema = z.object({
   sourceUrls: z.array(z.string().max(2048)).max(MAX_INPUT_URLS).optional(),
   /** T6: id Source của bước 1 (có thể null nếu bước 1 lưu lỗi). Server kiểm lại thuộc workspace. */
   sourceId: z.string().uuid().nullable().optional(),
-  /** MT-P3: assetId bản 4:5 dùng chung cho FB/IG; email/tin nhắn không gắn ảnh. */
+  /** MT-P3: assetId bản Instagram (hoặc bản dùng chung cho ảnh cũ); email/tin nhắn không gắn ảnh. */
   socialAssetId: z.string().uuid().nullable().optional(),
+  /** assetId bản Facebook (tỷ lệ gốc); nếu bỏ trống thì Facebook dùng chung socialAssetId. */
+  fbAssetId: z.string().uuid().nullable().optional(),
 });
 
 const VariantDraftSchema = z.object({
@@ -374,6 +376,7 @@ const ReviewInputSchema = WriteInputSchema.omit({
   expertNote: true,
   topic: true,
   socialAssetId: true,
+  fbAssetId: true,
 }).extend({
   variants: z.array(VariantDraftSchema).min(1).max(20),
   variantFlags: z.array(VariantFlagSchema).max(100),
@@ -471,6 +474,7 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
     sourceUrls,
     sourceId,
     socialAssetId,
+    fbAssetId,
   } = parsed.data;
   const brand = DEMO_BRANDS[workspace];
   if (!brand) return { ok: false, retryable: false, error: "Không tìm thấy hồ sơ của thương hiệu này." };
@@ -518,7 +522,12 @@ export async function generateVariantsAction(input: unknown): Promise<GenerateVa
       const r = await saveDraftItem(
         createAdminClient(),
         member,
-        { sourceId: sourceId ?? null, title: source.title, ...(socialAssetId ? { socialAssetId } : {}) },
+        {
+          sourceId: sourceId ?? null,
+          title: source.title,
+          ...(socialAssetId ? { socialAssetId } : {}),
+          ...(fbAssetId ? { fbAssetId } : {}),
+        },
         result.variants,
       );
       saved = r;

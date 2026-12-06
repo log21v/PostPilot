@@ -11,7 +11,7 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
   const member = await requireWorkspace(slug);
   const db = createAdminClient();
   const { data: assets, error } = await db.from("assets")
-    .select("id,mime_type,kind,created_at")
+    .select("id,mime_type,kind,storage_path,created_at")
     .eq("workspace_id", member.workspace_id)
     .order("created_at", { ascending: false }).limit(30);
   if (error) {
@@ -55,7 +55,11 @@ async function MediaBody({ params }: { params: Promise<{ workspace: string }> })
               <Image src={p.signedUrl} alt="Ảnh trong kho riêng" width={400} height={400}
                 unoptimized className="h-48 w-full object-cover" />
               <p className="px-4 py-3 text-caption text-muted-foreground">
-                {p.kind === "edited" ? "Bản đã cắt cho Instagram" : "Ảnh gốc"}
+                {p.kind !== "edited"
+                  ? "Ảnh gốc"
+                  : String(p.storage_path ?? "").endsWith("-fb.jpg")
+                    ? "Bản cho Facebook"
+                    : "Bản cho Instagram"}
               </p>
             </div>
           ))}
