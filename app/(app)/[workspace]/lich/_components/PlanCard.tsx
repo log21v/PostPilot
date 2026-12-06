@@ -3,6 +3,7 @@
 import { PlatformIcon } from "@/components/ui";
 import { sanitizePlatformPermalink } from "@/lib/platform-feed/permalink";
 import type { PlanItem, PlanItemStatus, PlatformFeedKind } from "@/lib/platform-feed/types";
+import { formatPlanCardHeadline, getPlanSourceShortLabel } from "./planLayoutLogic";
 
 export const PLATFORM_LABELS: Record<PlanItem["platform"], string> = {
   facebook: "Facebook",
@@ -16,11 +17,11 @@ export const KIND_LABELS: Record<PlatformFeedKind, string> = {
   video: "Video / Reels",
 };
 
-/** Màu thẻ theo yêu cầu: Đã đăng = xanh lá, Đã lên lịch = vàng, Lỗi = đỏ nhạt. */
+/** Màu thẻ: Đã đăng = xanh lá nhạt viền xanh, Đã lên lịch = vàng nhạt viền vàng, Lỗi = đỏ nhạt. */
 export function getPlanStatusCardClasses(status: PlanItemStatus): string {
   switch (status) {
     case "published":
-      return "border-state-ok/35 bg-state-ok-bg/70 text-foreground hover:border-state-ok";
+      return "border-state-ok/40 bg-state-ok-bg/70 text-foreground hover:border-state-ok";
     case "failed":
       return "border-state-action-border bg-state-action-bg/80 text-foreground hover:border-state-action";
     case "running":
@@ -43,7 +44,13 @@ export function getPlanStatusDotClasses(status: PlanItemStatus): string {
   }
 }
 
-export function ContentKindIcon({ kind, className = "h-3.5 w-3.5" }: { kind: PlatformFeedKind; className?: string }) {
+export function ContentKindIcon({
+  kind,
+  className = "h-3.5 w-3.5",
+}: {
+  kind: PlatformFeedKind;
+  className?: string;
+}) {
   if (kind === "video") {
     return (
       <svg
@@ -119,7 +126,7 @@ interface PlanCardProps {
   item: PlanItem;
   selected: boolean;
   variant: "week" | "month";
-  onSelect: (item: PlanItem) => void;
+  onSelect: (item: PlanItem, trigger?: HTMLElement | null) => void;
 }
 
 export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
@@ -127,12 +134,14 @@ export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
   const selectedClasses = selected ? "ring-2 ring-ring ring-offset-1" : "";
   const safePermalink = sanitizePlatformPermalink(item.permalink);
   const platformLabel = PLATFORM_LABELS[item.platform];
+  const headline = formatPlanCardHeadline(item);
+  const sourceLabel = getPlanSourceShortLabel(item.source);
 
   if (variant === "month") {
     return (
       <div
         className={[
-          "flex w-full items-center gap-0.5 rounded-control border transition-colors",
+          "flex w-full min-w-0 items-center gap-0.5 rounded-control border transition-colors",
           statusClasses,
           selectedClasses,
         ].join(" ")}
@@ -141,21 +150,22 @@ export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
           type="button"
           onClick={(event) => {
             event.stopPropagation();
-            onSelect(item);
+            onSelect(item, event.currentTarget);
           }}
           aria-pressed={selected}
-          title={`${item.timeLabel} · ${platformLabel} · ${item.title}`}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-control px-1.5 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          title={`${item.timeLabel} · ${platformLabel} · ${headline}`}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 rounded-control px-1.5 py-0.5 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
-          <PlatformIcon platform={item.platform} tone="brand" size={14} />
-          <span className="shrink-0 text-caption font-semibold tabular-nums">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${getPlanStatusDotClasses(item.status)}`}
+          />
+          <span className="shrink-0 text-[11px] font-semibold tabular-nums text-foreground">
             {item.timeLabel}
           </span>
-          <span className="min-w-0 flex-1 truncate text-caption">
-            {item.title}
-          </span>
-          <span className="shrink-0 text-muted-foreground" title={KIND_LABELS[item.kind]}>
-            <ContentKindIcon kind={item.kind} className="h-3.5 w-3.5" />
+          <PlatformIcon platform={item.platform} tone="brand" size={13} />
+          <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-foreground">
+            {headline}
           </span>
         </button>
         {safePermalink && (
@@ -166,9 +176,9 @@ export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
             onClick={(event) => event.stopPropagation()}
             aria-label={`Mở trên ${platformLabel}`}
             title={`Mở trên ${platformLabel}`}
-            className="mr-0.5 inline-flex shrink-0 items-center justify-center rounded p-1 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            className="mr-0.5 inline-flex shrink-0 items-center justify-center rounded p-0.5 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           >
-            <ExternalLinkIcon className="h-3.5 w-3.5" />
+            <ExternalLinkIcon className="h-3 w-3" />
           </a>
         )}
       </div>
@@ -178,75 +188,78 @@ export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
   return (
     <div
       className={[
-        "relative flex w-full flex-col rounded-control border transition-colors",
+        "relative flex w-full min-w-0 flex-col rounded-control border transition-colors",
         statusClasses,
         selectedClasses,
       ].join(" ")}
     >
       <button
         type="button"
-        onClick={() => onSelect(item)}
+        onClick={(event) => onSelect(item, event.currentTarget)}
         aria-pressed={selected}
-        className="flex w-full cursor-pointer flex-col gap-1.5 rounded-control p-2 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+        className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 rounded-control p-2 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
       >
-        {/* Hàng trên: giờ + biểu tượng nền tảng & loại nội dung */}
-        <div className="flex items-center justify-between gap-1.5">
-          <span className="inline-flex items-center gap-1 text-caption font-semibold tabular-nums text-foreground">
+        {/* Hàng 1: giờ (HH:mm) + biểu tượng nền tảng + loại nội dung (+ chừa chỗ icon mở bài bên phải) */}
+        <div
+          className={[
+            "flex min-w-0 items-center justify-between gap-1",
+            safePermalink ? "pr-6" : "",
+          ].join(" ")}
+        >
+          <span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold tabular-nums text-foreground">
             <span
               aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${getPlanStatusDotClasses(item.status)}`}
+              className={`h-2 w-2 shrink-0 rounded-full ${getPlanStatusDotClasses(item.status)}`}
             />
             {item.timeLabel}
           </span>
-          <span className="inline-flex items-center gap-1 text-muted-foreground">
-            <span title={KIND_LABELS[item.kind]}>
-              <ContentKindIcon kind={item.kind} className="h-3.5 w-3.5" />
-            </span>
+          <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
             <span title={platformLabel}>
               <PlatformIcon platform={item.platform} tone="brand" size={15} />
+            </span>
+            <span title={KIND_LABELS[item.kind]}>
+              <ContentKindIcon kind={item.kind} className="h-3.5 w-3.5" />
             </span>
           </span>
         </div>
 
-        {/* Ảnh thu nhỏ / khung bìa nếu có */}
+        {/* Hàng 2: ảnh / khung hình bìa nhỏ giữ nguyên tỷ lệ, cao tối đa 72px, bo góc */}
         {item.thumbnailUrl ? (
-          <div className="relative aspect-[16/10] w-full overflow-hidden rounded border border-border/70 bg-surface">
+          <div className="relative flex max-h-[72px] w-full items-center justify-center overflow-hidden rounded border border-border/60 bg-surface/85">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={item.thumbnailUrl}
               alt={item.title}
               loading="lazy"
-              className="h-full w-full object-cover"
+              className="max-h-[72px] w-auto max-w-full rounded object-contain"
             />
             {item.kind === "video" && (
-              <span className="absolute bottom-1 right-1 rounded bg-foreground/75 px-1.5 py-0.5 text-[11px] font-medium text-surface">
+              <span className="absolute bottom-1 right-1 rounded bg-foreground/75 px-1.5 py-0.5 text-[11px] font-medium leading-none text-surface">
                 Video
               </span>
             )}
           </div>
         ) : (
-          <div className="flex h-10 items-center justify-center gap-1 rounded border border-dashed border-border bg-surface/70 text-caption text-muted-foreground">
+          <div className="flex h-11 items-center justify-center gap-1.5 rounded border border-dashed border-border bg-surface/75 px-2 text-[11px] text-muted-foreground">
             <ContentKindIcon kind={item.kind} className="h-3.5 w-3.5" />
-            <span>{KIND_LABELS[item.kind]}</span>
+            <span className="truncate">{KIND_LABELS[item.kind]}</span>
           </div>
         )}
 
-        {/* Tiêu đề / caption ngắn */}
-        <p className="line-clamp-2 text-caption font-medium leading-snug text-foreground">
-          {item.captionExcerpt || item.title}
+        {/* Hàng 3: tiêu đề / caption tối đa 2 dòng */}
+        <p className="line-clamp-2 break-words text-caption font-medium leading-snug text-foreground">
+          {headline}
         </p>
 
-        {/* Nhãn nguồn */}
-        <div
-          className={[
-            "flex items-center justify-between gap-1 text-[11px] text-muted-foreground",
-            safePermalink ? "pr-6" : "",
-          ].join(" ")}
-        >
-          <span>{item.source === "postpilot" ? "Từ PostPilot" : "Từ nền tảng"}</span>
+        {/* Hàng 4: chip nguồn ngắn gọn, không xuống dòng */}
+        <div className="flex items-center">
+          <span className="inline-flex max-w-full items-center whitespace-nowrap rounded-full border border-border/70 bg-surface/85 px-2 py-0.5 text-[11px] font-medium leading-tight text-muted-foreground">
+            {sourceLabel}
+          </span>
         </div>
       </button>
 
+      {/* Biểu tượng mở bài tách riêng khỏi nút thẻ (stopPropagation), nằm trên hàng 1 góc phải */}
       {safePermalink && (
         <a
           href={safePermalink}
@@ -255,7 +268,7 @@ export function PlanCard({ item, selected, variant, onSelect }: PlanCardProps) {
           onClick={(event) => event.stopPropagation()}
           aria-label={`Mở trên ${platformLabel}`}
           title={`Mở trên ${platformLabel}`}
-          className="absolute bottom-1.5 right-1.5 inline-flex items-center justify-center rounded p-1 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+          className="absolute right-1.5 top-1.5 inline-flex items-center justify-center rounded p-1 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-brand-dark focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
           <ExternalLinkIcon className="h-3.5 w-3.5" />
         </a>

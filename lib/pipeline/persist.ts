@@ -10,7 +10,12 @@ import {
   selfResponsibilityErrorFor,
   selfResponsibilityReasonFor,
 } from "@/lib/checks/circumvention";
-import { checkChannelImageCount, isHardPlatformSpecFlag, isHardPlatformSpecRuleId } from "@/lib/checks/platform";
+import {
+  checkChannelImageCount,
+  checkHardCaptionLengthError,
+  isHardPlatformSpecFlag,
+  isHardPlatformSpecRuleId,
+} from "@/lib/checks/platform";
 import type { CheckFlag } from "@/lib/checks/types";
 import { canTransition } from "@/lib/approval/status";
 import type {
@@ -786,6 +791,10 @@ export async function submitDraftForApproval(
       const countFlags = checkChannelImageCount(socialChannel, nextAssetIds.length);
       if (countFlags.length > 0) {
         throw new SubmitValidationError(countFlags[0].explanation);
+      }
+      const captionLengthErr = checkHardCaptionLengthError(socialChannel, v.body, v.hashtags);
+      if (captionLengthErr) {
+        throw new SubmitValidationError(captionLengthErr);
       }
     }
     const nextHashtags = [...v.hashtags];

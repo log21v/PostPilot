@@ -80,17 +80,20 @@ async function PlanBody({
   });
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div
+      data-full-bleed-workspace
+      className="flex w-full max-w-none flex-col gap-3 px-4 py-4 sm:px-6"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
           <h1 className="text-page font-semibold text-foreground">Kế hoạch</h1>
-          <p className="mt-1 text-body text-muted-foreground">
+          <p className="mt-0.5 text-caption text-muted-foreground">
             Xem trước các bài đã lên lịch và đã đăng của {workspaceName} trên Facebook, Instagram và TikTok.
           </p>
         </div>
         <Link
           href={`/${encodeURIComponent(workspace)}/duyet`}
-          className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-4 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-touch shrink-0 items-center justify-center rounded-control border border-input bg-surface px-3.5 text-body font-semibold text-brand-dark transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           Mở Chờ duyệt để hẹn giờ bài mới
         </Link>
@@ -113,8 +116,13 @@ export default function PlanPage(props: PageProps<"/[workspace]/lich">) {
   return (
     <Suspense
       fallback={
-        <div className="min-h-[240px] rounded-card border border-border bg-surface p-5 text-body text-muted-foreground">
-          Đang tải kế hoạch…
+        <div
+          data-full-bleed-workspace
+          className="w-full max-w-none px-4 py-4 sm:px-6"
+        >
+          <div className="min-h-[240px] rounded-card border border-border bg-surface p-5 text-body text-muted-foreground">
+            Đang tải kế hoạch…
+          </div>
         </div>
       }
     >

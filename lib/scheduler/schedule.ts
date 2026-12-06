@@ -1,5 +1,6 @@
 import "server-only";
 import { ForbiddenError, requireMembership } from "@/lib/auth/membership";
+import { checkHardCaptionLengthError } from "@/lib/checks/platform";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { ChannelType, ScheduleJob, ScheduleJobStatus } from "@/lib/types/db";
 import {
@@ -148,6 +149,30 @@ export async function scheduleItem(
         ? "Bài này đã được đăng rồi."
         : "Chỉ có thể hẹn giờ đăng cho bài đã được duyệt.",
     );
+  }
+
+  const { data: variantRows, error: variantsError } = await db
+    .from("variants")
+    .select("id,channel,body,hashtags")
+    .eq("workspace_id", workspaceId)
+    .eq("content_item_id", itemId);
+  if (variantsError) {
+    throw new ScheduleError(500, "Không kiểm tra được nội dung phiên bản trước khi hẹn giờ.");
+  }
+  for (const variant of (variantRows ?? []) as {
+    id: string;
+    channel: string;
+    body: string | null;
+    hashtags: string[] | null;
+  }[]) {
+    const captionLengthErr = checkHardCaptionLengthError(
+      variant.channel,
+      variant.body ?? "",
+      variant.hashtags ?? [],
+    );
+    if (captionLengthErr) {
+      throw new ScheduleError(400, captionLengthErr);
+    }
   }
 
   const rpcName = item.status === "scheduled" ? "reschedule_content_item" : "schedule_content_item";

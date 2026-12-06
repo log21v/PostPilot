@@ -738,8 +738,10 @@ export async function reviewDraftsAction(input: unknown): Promise<ReviewDraftsAc
           channel: v.channel,
           segment_id: v.segment_id,
           subject: v.subject,
-          // Chân bài do doanh nghiệp tự nhập: gỡ ra trước khi kiểm (số điện thoại, địa chỉ không phải lỗi nội dung).
+          // Chân bài do doanh nghiệp tự nhập: gỡ ra trước khi kiểm nội dung (số điện thoại, địa chỉ không phải lỗi nội dung).
           text: channelHasPostFooter(v.channel) ? stripPostFooter(v.text, brand.post_footer) : v.text,
+          // Giữ nguyên toàn bộ chuỗi sẽ đăng (gồm cả chân bài) để các luật quy cách nền tảng cứng đếm đúng độ dài/@tag.
+          publishText: v.text,
           hashtags: v.hashtags,
         })),
         brand,

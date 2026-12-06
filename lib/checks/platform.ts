@@ -141,6 +141,42 @@ export function checkTikTokCaption(caption: string): CheckFlag[] {
   return [];
 }
 
+const HARD_CAPTION_LIMIT_BY_CHANNEL: Partial<Record<string, { limit: number; label: string }>> = {
+  instagram: { limit: IG_LIMITS.captionChars, label: "Instagram" },
+  tiktok: { limit: TIKTOK_LIMITS.captionChars, label: "TikTok" },
+};
+
+function formatViInteger(n: number): string {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/**
+ * Chốt chặn cuối cho giới hạn độ dài caption cứng theo API nền tảng (Instagram 2.200, TikTok 2.200).
+ * Đếm trên toàn bộ chuỗi sẽ đăng (gồm cả chân bài; kèm hashtags nếu chưa nằm trong body).
+ * Kênh không có giới hạn cứng trong code (Facebook, email, tin nhắn) trả `null`.
+ */
+export function checkHardCaptionLengthError(
+  channel: string | null | undefined,
+  body: string,
+  hashtags?: readonly string[],
+): string | null {
+  if (!channel) return null;
+  const spec = HARD_CAPTION_LIMIT_BY_CHANNEL[channel];
+  if (!spec) return null;
+
+  const tagLine = (hashtags ?? [])
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join(" ");
+  const fullCaption =
+    tagLine && !body.includes(tagLine) ? [body, tagLine].filter(Boolean).join("\n") : body;
+
+  const chars = countChars(fullCaption);
+  if (chars <= spec.limit) return null;
+
+  return `Bài + chân bài dài ${formatViInteger(chars)}/${formatViInteger(spec.limit)} ký tự trên ${spec.label}: hãy rút gọn bài hoặc chân bài`;
+}
+
 /**
  * Kiểm số lượng hashtag theo kênh (mức `info`, bỏ qua được, KHÔNG nằm trong `HARD_PLATFORM_SPEC_RULE_IDS`):
  * - Instagram < min (mặc định 5) → `IG_HASHTAG_MIN` ("Instagram nên có đủ 5 hashtag đúng chủ đề.").

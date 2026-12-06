@@ -23,6 +23,12 @@ export interface DraftToCheck {
   subject?: string;
   text: string;
   hashtags: string[];
+  /**
+   * Toàn bộ nội dung sẽ đăng (gồm cả chân bài nếu có) dùng cho các luật quy cách nền tảng
+   * (IG_CAPTION_LENGTH, IG_MENTION_COUNT, TIKTOK_CAPTION_LENGTH, hashtag...).
+   * Nếu không truyền sẽ dùng `text`.
+   */
+  publishText?: string;
 }
 
 export interface DraftCheckContext {
@@ -91,17 +97,20 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
     flags.push({ ...f, detected_by: "code" });
   }
 
-  const captionWithTags = [draft.text, draft.hashtags.join(" ")].filter(Boolean).join("\n");
+  // Luật quy cách nền tảng (độ dài caption, @tag, hashtag) tính trên toàn bộ chuỗi sẽ đăng gồm cả chân bài.
+  const publishCaptionWithTags = [draft.publishText ?? draft.text, draft.hashtags.join(" ")]
+    .filter(Boolean)
+    .join("\n");
   if (draft.channel === "instagram") {
-    for (const f of checkInstagramCaption(captionWithTags)) {
+    for (const f of checkInstagramCaption(publishCaptionWithTags)) {
       flags.push({ ...f, detected_by: "code" });
     }
   }
   if (draft.channel === "tiktok") {
-    flags.push(...checkTikTokCaption(captionWithTags));
+    flags.push(...checkTikTokCaption(publishCaptionWithTags));
   }
   if (draft.channel === "facebook" || draft.channel === "instagram") {
-    flags.push(...checkChannelHashtags(draft.channel, captionWithTags, ctx.brand.hashtags));
+    flags.push(...checkChannelHashtags(draft.channel, publishCaptionWithTags, ctx.brand.hashtags));
   }
 
   // Luật chính sách đa kênh (chung, Facebook/Instagram, Email; tin nhắn chỉ chạy luật chung).
