@@ -5,7 +5,7 @@ import type { BrandProfileDraft } from "./brand";
 import { DEMO_BRANDS } from "./brand";
 import {
   AiProfileSchema,
-  BusinessInputSchema,
+  StoredBusinessInputSchema,
   profileToBrandDraft,
   profileToSegments,
   type AiProfile,
@@ -49,7 +49,7 @@ export async function loadStoredBusinessProfile(db: SupabaseClient, workspaceId:
       .maybeSingle();
     if (error || !data) return EMPTY;
     const row = data as Record<string, unknown>;
-    const input = BusinessInputSchema.safeParse(row.business_input);
+    const input = StoredBusinessInputSchema.safeParse(row.business_input);
     const ai = AiProfileSchema.safeParse(row.ai_profile);
     const status = row.profile_status === "draft" || row.profile_status === "confirmed" ? row.profile_status : "none";
     return {

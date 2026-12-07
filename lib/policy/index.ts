@@ -14,6 +14,7 @@ import {
   SENSITIVE_TERM_GROUPS,
   TEAM_EXPERIENCE_SOURCE_NOTE,
   TIER1_EUPHEMISM_GROUPS,
+  TIKTOK_POLICY_SOURCE_NOTE,
 } from "./data";
 import type {
   PolicyChannel,
@@ -37,6 +38,7 @@ export {
   SENSITIVE_TERM_GROUPS,
   TEAM_EXPERIENCE_SOURCE_NOTE,
   TIER1_EUPHEMISM_GROUPS,
+  TIKTOK_POLICY_SOURCE_NOTE,
 };
 export type {
   ChannelPolicySummary,
@@ -175,16 +177,18 @@ export const POLICY_RESTRICTED_GOODS_TERMS: readonly string[] = [
 export function buildChannelPolicyPromptBlock(channels: readonly Channel[]): string {
   const present = new Set<PolicyChannel>(["general"]);
   for (const ch of channels) {
-    if (ch === "facebook" || ch === "instagram" || ch === "email") {
+    if (ch === "facebook" || ch === "instagram" || ch === "tiktok" || ch === "email") {
       present.add(ch);
     }
   }
-  const ordered: PolicyChannel[] = ["general", "facebook", "instagram", "email"].filter((c): c is PolicyChannel =>
+  const ordered: PolicyChannel[] = ["general", "facebook", "instagram", "tiktok", "email"].filter((c): c is PolicyChannel =>
     present.has(c as PolicyChannel),
   );
 
   const lines: string[] = [
-    "<<<QUY TẮC NỀN TẢNG — DỮ LIỆU THAM CHIẾU (tổng hợp đội 03/12/2026, nguồn chính thức Meta/FTC/Google xem ngày 04/12/2026)",
+    present.has("tiktok")
+      ? `<<<QUY TẮC NỀN TẢNG — DỮ LIỆU THAM CHIẾU (tổng hợp đội 03/12/2026, nguồn chính thức Meta/FTC/Google xem ngày 04/12/2026; TikTok: ${TIKTOK_POLICY_SOURCE_NOTE})`
+      : "<<<QUY TẮC NỀN TẢNG — DỮ LIỆU THAM CHIẾU (tổng hợp đội 03/12/2026, nguồn chính thức Meta/FTC/Google xem ngày 04/12/2026)",
   ];
   for (const ch of ordered) {
     const summary = CHANNEL_POLICY_SUMMARIES[ch];
@@ -279,4 +283,13 @@ export const CROSS_PLATFORM_WRITING_GUIDANCE = [
   '- Tên nền tảng khác (TikTok, YouTube, Shopee, Lazada, Zalo, Threads, X/Twitter; và Instagram khi viết cho Facebook, Facebook khi viết cho Instagram) chỉ được nhắc tối đa 1 lần ở dòng tiêu đề (dòng đầu tiên). Trong toàn bộ thân bài sau dòng đầu, KHÔNG lặp lại tên nền tảng khác mà thay bằng từ tương đương như "nền tảng", "kênh video ngắn", "sàn thương mại điện tử". Hashtag (như #TikTokAds) vẫn dùng bình thường.',
   "- KHÔNG kêu gọi người xem sang nền tảng khác (không viết kiểu theo dõi/xem/tải/ghé trên TikTok, YouTube, Shopee, Lazada, Zalo, Threads, X/Twitter; không viết \"link in bio\"; không chèn link tới tiktok.com, youtube.com, youtu.be, shopee.vn, lazada.vn, zalo.me).",
   "- Riêng Instagram: KHÔNG chèn bất kỳ đường dẫn (URL) nào trong caption vì không bấm được và dễ bị xem là điều hướng.",
+].join("\n");
+
+/**
+ * Quy tắc viết/sửa bài cho kênh TikTok (nguồn: docs/chinh-sach/CHINH_SACH_TIKTOK_2026.md, Long cung cấp 07/12/2026).
+ * Dùng trong prompt bước 3 (`generateVariants`) khi lô có bài TikTok và trong `aiEditDraft` khi sửa bài TikTok.
+ */
+export const TIKTOK_WRITING_GUIDANCE = [
+  `Quy tắc bài TikTok (nguồn: ${TIKTOK_POLICY_SOURCE_NOTE}):`,
+  ...CHANNEL_POLICY_SUMMARIES.tiktok.bullets.map((b) => `- ${b}`),
 ].join("\n");

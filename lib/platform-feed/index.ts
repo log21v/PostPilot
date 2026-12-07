@@ -1,4 +1,8 @@
 import "server-only";
+import {
+  resolveAllChannelConnections,
+  type ResolvedChannelConnection,
+} from "@/lib/connections/sharedConnections";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { mapWithConcurrency } from "@/lib/publish/facebook";
 import { ensureValidTikTokAccessToken, TikTokOAuthError } from "@/lib/publish/tiktokOAuth";
@@ -35,21 +39,6 @@ export * from "./types";
 export * from "./merge";
 export * from "./permalink";
 export { invalidateWorkspacePlanFeedCache } from "./cache";
-
-type ConnectionRow = {
-  id: string;
-  channel: ChannelType;
-  page_id: string | null;
-  ig_id: string | null;
-  open_id: string | null;
-  account_name: string | null;
-  token_encrypted: string;
-  token_expires_at: string | null;
-  refresh_token_encrypted?: string | null;
-  refresh_token_expires_at?: string | null;
-  granted_scope?: string | null;
-  status: string;
-};
 
 type ScheduleJobRow = {
   id: string;
@@ -178,48 +167,32 @@ function mapJobStatusToPlanStatus(status: ScheduleJobStatus): PlanItemStatus {
 async function fetchActiveConnections(
   db: ReturnType<typeof createAdminClient>,
   workspaceId: string,
-): Promise<ConnectionRow[]> {
-  const baseSelect =
-    "id,channel,page_id,ig_id,open_id,account_name,token_encrypted,token_expires_at,refresh_token_encrypted,refresh_token_expires_at,status";
-
-  const first = await db
-    .from("channel_connections")
-    .select(`${baseSelect},granted_scope`)
-    .eq("workspace_id", workspaceId)
-    .eq("status", "active");
-
-  if (
-    first.error &&
-    (first.error.code === "42703" || first.error.message?.includes("granted_scope"))
-  ) {
-    const fallback = await db
-      .from("channel_connections")
-      .select(baseSelect)
-      .eq("workspace_id", workspaceId)
-      .eq("status", "active");
-    return ((fallback.data ?? []) as ConnectionRow[]).filter((row) => isSocialChannel(row.channel));
+): Promise<ResolvedChannelConnection[]> {
+  try {
+    const resolved = await resolveAllChannelConnections(db, workspaceId);
+    return [...resolved.values()];
+  } catch {
+    return [];
   }
-
-  return ((first.data ?? []) as ConnectionRow[]).filter((row) => isSocialChannel(row.channel));
 }
 
 async function fetchExternalPlatformFeeds(
   db: ReturnType<typeof createAdminClient>,
-  workspaceId: string,
-  connections: ConnectionRow[],
+  connections: ResolvedChannelConnection[],
   startUtcIso: string,
   endUtcIso: string,
 ): Promise<{ items: PlatformFeedItem[]; issues: PlatformFeedPermissionIssue[] }> {
-  const byChannel = new Map<ChannelType, ConnectionRow>();
-  for (const conn of connections) {
-    if (!byChannel.has(conn.channel)) {
-      byChannel.set(conn.channel, conn);
+  const byChannel = new Map<ChannelType, ResolvedChannelConnection>();
+  for (const resolved of connections) {
+    if (!byChannel.has(resolved.connection.channel)) {
+      byChannel.set(resolved.connection.channel, resolved);
     }
   }
 
   const tasks: Array<Promise<{ items: PlatformFeedItem[]; issue: PlatformFeedPermissionIssue | null }>> = [];
 
-  const fbConn = byChannel.get("facebook");
+  const fbResolved = byChannel.get("facebook");
+  const fbConn = fbResolved?.connection;
   if (fbConn && fbConn.page_id) {
     tasks.push(
       (async () => {
@@ -263,7 +236,8 @@ async function fetchExternalPlatformFeeds(
     );
   }
 
-  const igConn = byChannel.get("instagram");
+  const igResolved = byChannel.get("instagram");
+  const igConn = igResolved?.connection;
   if (igConn && igConn.ig_id) {
     tasks.push(
       (async () => {
@@ -307,13 +281,18 @@ async function fetchExternalPlatformFeeds(
     );
   }
 
-  const ttConn = byChannel.get("tiktok");
-  if (ttConn) {
+  const ttResolved = byChannel.get("tiktok");
+  const ttConn = ttResolved?.connection;
+  if (ttResolved && ttConn) {
     tasks.push(
       (async () => {
         let accessToken: string;
         try {
-          const ensured = await ensureValidTikTokAccessToken(db, workspaceId, ttConn);
+          const ensured = await ensureValidTikTokAccessToken(
+            db,
+            ttResolved.sourceWorkspaceId,
+            ttConn,
+          );
           accessToken = ensured.accessToken;
         } catch (err) {
           return {
@@ -324,18 +303,26 @@ async function fetchExternalPlatformFeeds(
                 err instanceof TikTokOAuthError && (err.code === "expired" || err.code === "refresh")
                   ? ("token_expired" as const)
                   : ("error" as const),
-              message:
-                "Chưa đọc được bài trên TikTok: phiên kết nối đã hết hạn. Kết nối lại để cấp quyền.",
-              canReconnectViaOAuth: true,
+              message: ttResolved.shared
+                ? "Chưa đọc được bài trên TikTok: phiên kết nối dùng chung của hệ thống đã hết hạn. Nhờ quản trị hệ thống kết nối lại."
+                : "Chưa đọc được bài trên TikTok: phiên kết nối đã hết hạn. Kết nối lại để cấp quyền.",
+              canReconnectViaOAuth: !ttResolved.shared,
             },
           };
         }
-        return fetchTikTokVideoFeed({
+        const feedResult = await fetchTikTokVideoFeed({
           accessToken,
           grantedScope: ttConn.granted_scope ?? null,
           startUtcIso,
           endUtcIso,
         });
+        if (feedResult.issue && ttResolved.shared) {
+          return {
+            items: feedResult.items,
+            issue: { ...feedResult.issue, canReconnectViaOAuth: false },
+          };
+        }
+        return feedResult;
       })(),
     );
   }
@@ -416,7 +403,8 @@ export async function loadWorkspacePlanFeed(params: {
   const rangePublishRecords = (recordsRes.data ?? []) as PublishRecordRow[];
 
   const accountNameByChannel = new Map<ChannelType, string>();
-  for (const conn of connections) {
+  for (const resolved of connections) {
+    const conn = resolved.connection;
     if (conn.account_name?.trim() && !accountNameByChannel.has(conn.channel)) {
       accountNameByChannel.set(conn.channel, conn.account_name.trim());
     }
@@ -425,7 +413,6 @@ export async function loadWorkspacePlanFeed(params: {
   // Bắt đầu đọc feed nền tảng song song với việc bổ sung dữ liệu DB nội bộ
   const externalFeedPromise = fetchExternalPlatformFeeds(
     db,
-    params.workspaceId,
     connections,
     params.startUtcIso,
     params.endUtcIso,
@@ -700,7 +687,7 @@ export async function loadWorkspacePlanFeed(params: {
     .slice(0, 20);
 
   if (missingIgPermalinkItems.length > 0) {
-    const igConn = connections.find((c) => c.channel === "instagram");
+    const igConn = connections.find((c) => c.connection.channel === "instagram")?.connection;
     if (igConn) {
       const notExpired =
         !igConn.token_expires_at ||
@@ -737,7 +724,7 @@ export async function loadWorkspacePlanFeed(params: {
     endUtcIso: params.endUtcIso,
     items: mergedItems,
     issues: externalFeed.issues,
-    connectedPlatforms: [...new Set(connections.map((c) => c.channel))],
+    connectedPlatforms: [...new Set(connections.map((c) => c.connection.channel))],
     fetchedAt: new Date().toISOString(),
     fromCache: false,
   };

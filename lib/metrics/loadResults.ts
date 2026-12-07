@@ -2,6 +2,10 @@
 // + trạng thái đồng bộ định kỳ cho tab Kết quả. Hàm gọi phải kiểm Membership trước. Chỉ đọc DB, không gọi mạng.
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  resolveAllChannelConnections,
+  type ResolvedChannelConnection,
+} from "@/lib/connections/sharedConnections";
 import type { AccountDailyRow, PublishedPost, ResultChannel, SnapshotRow } from "./summary";
 import { parseScopeList } from "./tiktokMetrics";
 
@@ -125,30 +129,59 @@ export async function loadStoredResults(db: SupabaseClient, workspaceId: string)
     permalink: typeof s.permalink === "string" ? s.permalink : null,
   }));
 
+  // Phân giải kết nối 3 kênh (ưu tiên kênh riêng, rơi về kênh dùng chung)
+  let resolvedConns = new Map<ResultChannel, ResolvedChannelConnection>();
+  try {
+    resolvedConns = await resolveAllChannelConnections(db, workspaceId);
+  } catch {
+    // Không chặn tải trang nếu lỗi đọc kết nối
+  }
+
+  // Gom các kênh theo workspace sở hữu kết nối gốc để đọc account_metric_daily đúng nguồn (không nhân bản)
+  const channelsByAccountOwner = new Map<string, Set<ResultChannel>>();
+  const sharedOwnerIds = new Set<string>();
+  for (const ch of CHANNELS) {
+    const resolved = resolvedConns.get(ch);
+    const ownerId = resolved?.sourceWorkspaceId ?? workspaceId;
+    if (resolved?.shared && ownerId !== workspaceId) {
+      sharedOwnerIds.add(ownerId);
+    }
+    let set = channelsByAccountOwner.get(ownerId);
+    if (!set) {
+      set = new Set<ResultChannel>();
+      channelsByAccountOwner.set(ownerId, set);
+    }
+    set.add(ch);
+  }
+
   // Đọc chuỗi ngày cấp tài khoản (180 ngày gần nhất để đủ so sánh 90 ngày với 90 ngày trước)
   const cutoffDay = new Date(Date.now() - 185 * 86_400_000).toISOString().slice(0, 10);
-  let accountDaily: AccountDailyRow[] = [];
-  try {
-    const accRes = await db
-      .from("account_metric_daily")
-      .select("platform,metric,day,value,fetched_at")
-      .eq("workspace_id", workspaceId)
-      .gte("day", cutoffDay)
-      .order("day", { ascending: true })
-      .limit(ACCOUNT_DAILY_LIMIT);
-    if (!accRes.error && Array.isArray(accRes.data)) {
-      accountDaily = (accRes.data as Record<string, unknown>[])
-        .filter((r) => (CHANNELS as readonly string[]).includes(String(r.platform)))
-        .map((r) => ({
-          platform: r.platform as ResultChannel,
-          metric: String(r.metric),
-          day: String(r.day).slice(0, 10),
-          value: n(r.value),
-          fetchedAt: typeof r.fetched_at === "string" ? r.fetched_at : undefined,
-        }));
+  const accountDaily: AccountDailyRow[] = [];
+  for (const [ownerId, ownerChannels] of channelsByAccountOwner.entries()) {
+    try {
+      const accRes = await db
+        .from("account_metric_daily")
+        .select("platform,metric,day,value,fetched_at")
+        .eq("workspace_id", ownerId)
+        .gte("day", cutoffDay)
+        .order("day", { ascending: true })
+        .limit(ACCOUNT_DAILY_LIMIT);
+      if (!accRes.error && Array.isArray(accRes.data)) {
+        for (const r of accRes.data as Record<string, unknown>[]) {
+          const platform = String(r.platform) as ResultChannel;
+          if (!ownerChannels.has(platform)) continue;
+          accountDaily.push({
+            platform,
+            metric: String(r.metric),
+            day: String(r.day).slice(0, 10),
+            value: n(r.value),
+            fetchedAt: typeof r.fetched_at === "string" ? r.fetched_at : undefined,
+          });
+        }
+      }
+    } catch {
+      // Bỏ qua nếu chưa chạy migration 0018
     }
-  } catch {
-    // Bỏ qua nếu chưa chạy migration 0018
   }
 
   // Đọc trạng thái đồng bộ định kỳ & danh sách kênh thật sự bị từ chối quyền
@@ -157,57 +190,63 @@ export async function loadStoredResults(db: SupabaseClient, workspaceId: string)
     lastError: null,
     permissionDeniedChannels: [],
   };
-  try {
-    const syncRes = await db
-      .from("workspace_metrics_sync")
-      .select("last_synced_at,last_error,permission_denied_channels")
-      .eq("workspace_id", workspaceId)
-      .maybeSingle();
-    if (!syncRes.error && syncRes.data) {
-      const d = syncRes.data as {
-        last_synced_at?: string | null;
-        last_error?: string | null;
-        permission_denied_channels?: unknown;
-      };
-      const denied = Array.isArray(d.permission_denied_channels)
-        ? d.permission_denied_channels.filter((c): c is ResultChannel =>
-            (CHANNELS as readonly string[]).includes(String(c)),
-          )
-        : [];
-      syncInfo = {
-        lastSyncedAt: d.last_synced_at ?? null,
-        lastError: d.last_error ?? null,
-        permissionDeniedChannels: denied,
-      };
-    } else if (syncRes.error && !isMissingTableOrColumn(syncRes.error)) {
-      console.warn("[so-lieu] sync_info_read_failed", { code: syncRes.error.code });
+  const readSyncState = async (targetWorkspaceId: string): Promise<WorkspaceSyncInfo | null> => {
+    try {
+      const syncRes = await db
+        .from("workspace_metrics_sync")
+        .select("last_synced_at,last_error,permission_denied_channels")
+        .eq("workspace_id", targetWorkspaceId)
+        .maybeSingle();
+      if (!syncRes.error && syncRes.data) {
+        const d = syncRes.data as {
+          last_synced_at?: string | null;
+          last_error?: string | null;
+          permission_denied_channels?: unknown;
+        };
+        const denied = Array.isArray(d.permission_denied_channels)
+          ? d.permission_denied_channels.filter((c): c is ResultChannel =>
+              (CHANNELS as readonly string[]).includes(String(c)),
+            )
+          : [];
+        return {
+          lastSyncedAt: d.last_synced_at ?? null,
+          lastError: d.last_error ?? null,
+          permissionDeniedChannels: denied,
+        };
+      }
+      if (syncRes.error && !isMissingTableOrColumn(syncRes.error)) {
+        console.warn("[so-lieu] sync_info_read_failed", { code: syncRes.error.code });
+      }
+    } catch {
+      // Bỏ qua nếu chưa chạy migration 0018
     }
-  } catch {
-    // Bỏ qua nếu chưa chạy migration 0018
+    return null;
+  };
+
+  const ownSync = await readSyncState(workspaceId);
+  if (ownSync) {
+    syncInfo = ownSync;
+  }
+  if (!syncInfo.lastSyncedAt && sharedOwnerIds.size > 0) {
+    const firstSharedOwnerId = [...sharedOwnerIds][0];
+    const sharedSync = await readSyncState(firstSharedOwnerId);
+    if (sharedSync) {
+      syncInfo = sharedSync;
+    }
   }
 
   // Kiểm tra scope TikTok hiện có để hiện ghi chú rõ ràng nếu thiếu user.info.stats hoặc video.list
   let tiktokStatsMissing = false;
   let tiktokVideoScopeMissing = false;
-  try {
-    const ttConn = await db
-      .from("channel_connections")
-      .select("granted_scope")
-      .eq("workspace_id", workspaceId)
-      .eq("channel", "tiktok")
-      .eq("status", "active")
-      .maybeSingle();
-    if (!ttConn.error && ttConn.data) {
-      const scopes = parseScopeList((ttConn.data as { granted_scope?: string | null }).granted_scope);
-      if (scopes.size > 0) {
-        tiktokStatsMissing = !scopes.has("user.info.stats");
-        tiktokVideoScopeMissing = !scopes.has("video.list");
-      } else {
-        tiktokStatsMissing = true;
-      }
+  const ttConn = resolvedConns.get("tiktok")?.connection;
+  if (ttConn) {
+    const scopes = parseScopeList(ttConn.granted_scope);
+    if (scopes.size > 0) {
+      tiktokStatsMissing = !scopes.has("user.info.stats");
+      tiktokVideoScopeMissing = !scopes.has("video.list");
+    } else {
+      tiktokStatsMissing = true;
     }
-  } catch {
-    // Không chặn tải trang
   }
 
   return {

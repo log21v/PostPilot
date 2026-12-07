@@ -4,6 +4,7 @@ import { contentHash } from "@/lib/approval/hash";
 import { requireMembership } from "@/lib/auth/membership";
 import { createAdminClient } from "@/lib/supabase/server";
 import { decryptToken } from "@/lib/supabase/crypto";
+import { resolveChannelConnection } from "@/lib/connections/sharedConnections";
 import { serverEnv } from "@/lib/env";
 import {
   signedImageForPublish,
@@ -130,15 +131,12 @@ export async function runChannel(
 
   let externalCallStarted = false;
   try {
-    const { data: connection, error: connectionError } = await db.from("channel_connections")
-      .select("id,page_id,ig_id,open_id,token_encrypted,token_expires_at,refresh_token_encrypted,refresh_token_expires_at,status")
-      .eq("workspace_id", variant.workspace_id).eq("channel", channel).eq("status", "active")
-      .limit(1).maybeSingle();
-    if (connectionError || !connection) {
+    const resolvedConn = await resolveChannelConnection(db, variant.workspace_id, channel);
+    const connection = resolvedConn?.connection ?? null;
+    if (!resolvedConn || !connection) {
       if (channel === "tiktok") {
         console.warn("[tiktok][publish] connection_missing", {
           workspaceId: variant.workspace_id,
-          hasDbError: Boolean(connectionError),
         });
       }
       throw new PublishPreflightError(
@@ -151,7 +149,7 @@ export async function runChannel(
     let token: string;
     if (channel === "tiktok") {
       try {
-        const ensured = await ensureValidTikTokAccessToken(db, variant.workspace_id, connection);
+        const ensured = await ensureValidTikTokAccessToken(db, resolvedConn.sourceWorkspaceId, connection);
         token = ensured.accessToken;
       } catch (err) {
         console.warn("[tiktok][publish] ensure_token_failed", {

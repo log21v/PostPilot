@@ -35,6 +35,9 @@ const ServerEnv = z.object({
   TOKEN_ENCRYPTION_KEY: z.string().min(1),
   CRON_SECRET: z.string().min(1),
   APP_TIMEZONE: z.string().default("Asia/Ho_Chi_Minh"),
+  // Slug thương hiệu giữ 3 kết nối nền tảng dùng chung cho các thương hiệu chưa có kết nối riêng.
+  SHARED_CONNECTIONS_WORKSPACE_SLUG: z
+    .preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : undefined), z.string().default("ecomdy-demo")),
 });
 
 export type ServerEnv = z.infer<typeof ServerEnv>;

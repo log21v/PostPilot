@@ -37,9 +37,20 @@ const IG_CAPTION_URL_RE =
 const INLINE_HASHTAG_RE = /(?<![\p{L}\p{N}_&])#[\p{L}\p{N}_]+/gu;
 
 const OFFPLATFORM_REDIRECT_FOR_TIKTOK_PATTERNS: readonly RegExp[] = [
-  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+video|\s+chi\s+tiết|\s+ngay)?|tải(?:\s+app|\s+ứng\s+dụng)?|ghé(?:\s+thăm|\s+ngay|\s+shop)?|sang|qua|đăng\s+ký|subscribe|mua(?:\s+ngay|\s+hàng)?|đặt\s+mua|chốt\s+đơn|nhắn(?:\s+tin)?|liên\s+hệ|truy\s+cập|tìm(?:\s+kiếm)?)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:(?:trên|tại|ở|qua|sang|vào)\s+)?(?:kênh\s+|trang\s+|shop\s+|gian\s+hàng\s+|tài\s+khoản\s+)?(?:facebook|instagram|youtube|shopee|lazada|zalo|threads|x\/twitter|twitter\/x|twitter)(?=$|[^\p{L}\p{N}_])/giu,
+  /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+video|\s+chi\s+tiết|\s+ngay)?|tải(?:\s+app|\s+ứng\s+dụng)?|ghé(?:\s+thăm|\s+ngay|\s+shop)?|sang|qua|đăng\s+ký|subscribe|mua(?:\s+ngay|\s+hàng)?|đặt\s+(?:mua|hàng)|chốt\s+đơn|nhắn(?:\s+tin)?|liên\s+hệ|truy\s+cập|tìm(?:\s+kiếm)?)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:(?:trên|tại|ở|qua|sang|vào)\s+)?(?:kênh\s+|trang\s+|shop\s+|gian\s+hàng\s+|tài\s+khoản\s+)?(?:facebook|instagram|youtube|shopee|lazada|zalo|threads|x\/twitter|twitter\/x|twitter)(?=$|[^\p{L}\p{N}_])/giu,
   /\b(?:theo\s+dõi|follow|xem(?:\s+thêm|\s+ngay)?|ghé|sang|qua|đăng\s+ký|nhắn|liên\s+hệ|truy\s+cập)(?:\s+[\p{L}\p{N}_-]+){0,4}\s+(?:trên|tại|ở|qua|sang)\s+(?:nền\s+tảng\s+|mạng\s+xã\s+hội\s+)?X(?=$|[^\p{L}\p{N}_])/gu,
+  /\blink\s+(?:in|ở|trên|trong|tại)\s+bio\b/giu,
   /(?<![@\w.-])(?:https?:\/\/)?(?:www\.|m\.)?(?:facebook\.com|fb\.com|instagram\.com|youtube\.com|youtu\.be|shopee\.vn|lazada\.vn|zalo\.me)(?:\/[^\s"'“”‘’<>)\],;!?]*)?/gi,
+  // CHINH_SACH_TIKTOK_2026.md §2.3: số điện thoại, mã QR, điều hướng sang website ngoài.
+  /(?<!\d)(?:\+?84|0)(?:3|5|7|8|9)\d(?:[\s.-]?\d){7}(?!\d)/g,
+  /(?<!\d)(?:1800|1900)[\s.-]?\d{4,6}(?!\d)/g,
+  /\b(?:quét\s+)?mã\s+qr\b/giu,
+  /\b(?:truy\s+cập|vào|ghé|xem(?:\s+(?:thêm|tại|ở|trên))?|đặt(?:\s+(?:hàng|mua))?(?:\s+(?:tại|ở|trên))?|mua(?:\s+(?:ngay|hàng))?(?:\s+(?:tại|ở|trên))?)\s+(?:website|trang\s+web)\b|\b(?:website|trang\s+web)\s+(?:chính\s+thức|của\s+(?:shop|mình|chúng\s+tôi|chúng\s+mình|thương\s+hiệu)|bên\s+ngoài)\b/giu,
+];
+
+const TIKTOK_COMMERCIAL_SIGNAL_PATTERNS: readonly RegExp[] = [
+  /(?<![\p{L}\p{N}_])(?:giá(?:\s+(?:chỉ|ưu\s+đãi|tốt|sốc|bán|gốc|niêm\s+yết|hạt\s+dẻ))?|khuyến\s+mã?i|ưu\s+đãi|giảm\s+giá|mua(?:\s+(?:ngay|hàng|sắm|online))?|đặt\s+(?:hàng|mua|lịch|chỗ)|chốt\s+đơn|giỏ\s+hàng|voucher|mã\s+giảm|tặng\s+kèm|sale|freeship|miễn\s+phí\s+vận\s+chuyển)(?=$|[^\p{L}\p{N}_])/giu,
+  /(?<!\d)\d+(?:[.,]\d+)?\s*(?:đ|₫|vnđ|vnd)(?=$|[^\p{L}\p{N}_])/giu,
 ];
 
 const OTHER_PLATFORMS_FOR_FB_RE =
@@ -528,7 +539,9 @@ export function checkOffplatformRedirect(channel: Channel, text: string): CheckF
         "Bỏ lời kêu gọi và đường dẫn sang nền tảng khác; giữ người xem tương tác trực tiếp tại bài đăng.",
       overridable: true,
       detected_by: "code",
-      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+      policy_source: formatPolicySource(
+        channel === "tiktok" ? POLICY_SOURCES.tiktokOffplatform : POLICY_SOURCES.teamCrossPlatform,
+      ),
     });
   }
   return flags;
@@ -620,7 +633,9 @@ export function checkOtherPlatformMentions(channel: Channel, text: string): Chec
         'Chỉ giữ tối đa một lần nhắc ở dòng tiêu đề; các chỗ khác đổi sang từ tương đương như "nền tảng", "kênh video ngắn" hoặc "sàn thương mại điện tử".',
       overridable: true,
       detected_by: "code",
-      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+      policy_source: formatPolicySource(
+        channel === "tiktok" ? POLICY_SOURCES.tiktokOffplatform : POLICY_SOURCES.teamCrossPlatform,
+      ),
     });
   }
 
@@ -645,11 +660,38 @@ export function checkOtherPlatformMentions(channel: Channel, text: string): Chec
         'Đổi sang từ tương đương như "nền tảng", "kênh video ngắn" hoặc "sàn thương mại điện tử".',
       overridable: true,
       detected_by: "code",
-      policy_source: formatPolicySource(POLICY_SOURCES.teamCrossPlatform),
+      policy_source: formatPolicySource(
+        channel === "tiktok" ? POLICY_SOURCES.tiktokOffplatform : POLICY_SOURCES.teamCrossPlatform,
+      ),
     });
   }
 
   return flags;
+}
+
+/**
+ * TIKTOK_COMMERCIAL_DISCLOSURE (mức info, bỏ qua được, KHÔNG vào nhóm cứng D53):
+ * Bài TikTok có dấu hiệu quảng bá sản phẩm/dịch vụ (giá, khuyến mãi, mua, đặt hàng, ưu đãi...)
+ * → nhắc bật "Công bố nội dung thương mại" khi đăng (CHINH_SACH_TIKTOK_2026.md §1.3).
+ */
+export function checkTikTokCommercialDisclosure(channel: Channel, text: string): CheckFlag[] {
+  if (channel !== "tiktok") return [];
+  const hits = collectRegexMatches(text, TIKTOK_COMMERCIAL_SIGNAL_PATTERNS);
+  if (hits.length === 0) return [];
+  return [
+    {
+      rule_id: "TIKTOK_COMMERCIAL_DISCLOSURE",
+      category: "platform_spec",
+      severity: "info",
+      evidence: hits.slice(0, 4).map((h) => `"${h}"`).join(", "),
+      explanation:
+        "Bài TikTok có dấu hiệu quảng bá sản phẩm/dịch vụ. Nhớ bật Công bố nội dung thương mại khi đăng để tránh bị giảm phân phối.",
+      suggestion: "Nhớ bật Công bố nội dung thương mại khi đăng trên TikTok.",
+      overridable: true,
+      detected_by: "code",
+      policy_source: formatPolicySource(POLICY_SOURCES.tiktokCommercialDisclosure),
+    },
+  ];
 }
 
 /** Chạy toàn bộ luật chính sách theo kênh cho một bản nháp (tin nhắn chỉ chạy luật chung). */
@@ -674,12 +716,21 @@ export function checkChannelPolicies(draft: {
   }
 
   if (draft.channel === "tiktok") {
+    const redirectFlags = checkOffplatformRedirect(draft.channel, draft.text);
     flags.push(...checkEngagementBait(draft.channel, full));
-    flags.push(...checkOffplatformRedirect(draft.channel, draft.text));
+    flags.push(...redirectFlags);
     flags.push(...checkOtherPlatformMentions(draft.channel, draft.text));
+    flags.push(...checkTikTokCommercialDisclosure(draft.channel, draft.text));
+    // Tránh trùng cờ giữa POST_LINK và POL_OFFPLATFORM_REDIRECT trên cùng URL đối thủ (vd shopee.vn).
+    const redirectEv = redirectFlags.map((f) => f.evidence.toLocaleLowerCase("vi"));
+    for (const linkFlag of checkInstagramLinkInCaption(draft.channel, draft.text)) {
+      const linkEv = linkFlag.evidence.toLocaleLowerCase("vi");
+      if (redirectEv.some((ev) => ev.includes(linkEv))) continue;
+      flags.push(linkFlag);
+    }
   }
 
-  if (draft.channel === "facebook" || draft.channel === "instagram" || draft.channel === "tiktok") {
+  if (draft.channel === "facebook" || draft.channel === "instagram") {
     flags.push(...checkInstagramLinkInCaption(draft.channel, draft.text));
   }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveChannelConnection } from "@/lib/connections/sharedConnections";
 import type { Membership, PublishDeleteStatus } from "@/lib/types/db";
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import { fetchInstagramMediaPermalink } from "@/lib/platform-feed/instagram";
@@ -364,21 +365,15 @@ export async function readReview(membership: Membership, requestedItemId?: strin
   const hasPublishedChannel = pubRows.some((row) => row.status === "success");
   const isPublished = String(item.status) === "published" || hasPublishedChannel;
 
-  // Tra cứu permalink Instagram (nếu có bài IG đã đăng thành công và còn kết nối active)
+  // Tra cứu permalink Instagram (nếu có bài IG đã đăng thành công và còn kết nối active — ưu tiên riêng, rơi về dùng chung)
   const igSuccessRows = pubRows.filter(
     (row) => row.channel === "instagram" && row.status === "success" && row.platform_post_id,
   );
   const igPermalinkByPostId = new Map<string, string>();
   if (igSuccessRows.length > 0) {
     try {
-      const { data: igConn } = await db
-        .from("channel_connections")
-        .select("token_encrypted,token_expires_at,status")
-        .eq("workspace_id", workspace_id)
-        .eq("channel", "instagram")
-        .eq("status", "active")
-        .limit(1)
-        .maybeSingle();
+      const resolvedIg = await resolveChannelConnection(db, workspace_id, "instagram");
+      const igConn = resolvedIg?.connection ?? null;
       if (igConn?.token_encrypted) {
         const exp = igConn.token_expires_at ? Date.parse(String(igConn.token_expires_at)) : null;
         if (!exp || (Number.isFinite(exp) && exp > Date.now())) {

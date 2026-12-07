@@ -123,6 +123,25 @@ export function buildHashtagGuidance(
   ].join(" ");
 }
 
+/** Chỉ dẫn giới hạn số chữ theo hồ sơ thương hiệu cho prompt viết/sửa bài. */
+export function buildWordLimitsGuidance(
+  wordLimits: BrandProfileDraft["word_limits"],
+  channel?: "facebook" | "instagram" | "tiktok" | "email" | "message",
+): string {
+  if (!wordLimits) return "";
+  const parts: string[] = [];
+  const fmt = (label: string, lim?: { min?: number; max?: number }) => {
+    if (!lim) return;
+    if (lim.min !== undefined && lim.max !== undefined) parts.push(`${label} ${lim.min}–${lim.max} chữ`);
+    else if (lim.min !== undefined) parts.push(`${label} tối thiểu ${lim.min} chữ`);
+    else if (lim.max !== undefined) parts.push(`${label} tối đa ${lim.max} chữ`);
+  };
+  if (!channel || channel === "facebook") fmt("Facebook", wordLimits.facebook);
+  if (!channel || channel === "instagram") fmt("Instagram", wordLimits.instagram);
+  if (parts.length === 0) return "";
+  return `Giới hạn độ dài theo hồ sơ thương hiệu: ${parts.join("; ")}.`;
+}
+
 export interface BrandProfileDraft {
   workspace_id: string;
   name: string;
@@ -145,6 +164,22 @@ export interface BrandProfileDraft {
   industry?: string;
   /** QC 07/12: mục tiêu kinh doanh (Hồ sơ DN) để chọn lời kêu gọi theo tầng phễu. */
   goals?: string[];
+  /** Ghi chú mục tiêu kinh doanh (Hồ sơ DN). */
+  goals_note?: string;
+  /** Cách thương hiệu tự xưng (Hồ sơ DN), dùng cho prompt và luật BRAND_PRONOUN. */
+  self_name?: string;
+  /** Cách gọi người đọc (Hồ sơ DN), dùng cho prompt và đối chiếu giọng. */
+  reader_name?: string;
+  /** Các tính chất giọng văn đã chọn trong Hồ sơ DN (7 lựa chọn). */
+  voice_traits?: string[];
+  /** Giọng văn doanh nghiệp tự nhập thêm. */
+  voice_custom?: string;
+  /** Ghi chú giọng văn doanh nghiệp nhập thêm. */
+  voice_notes?: string;
+  /** Tính cách thương hiệu từ Hồ sơ DN. */
+  personality?: string[];
+  /** Điều cấm hứa / lưu ý tuân thủ riêng của ngành từ Hồ sơ DN. */
+  industry_cautions?: string[];
 }
 
 /** GIC_02 mục 4.1 (Ecomdy demo). */

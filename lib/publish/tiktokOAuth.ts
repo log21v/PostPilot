@@ -415,6 +415,8 @@ export async function fetchTikTokDisplayName(
 
 export interface StoredTikTokConnection {
   id?: string;
+  /** ID workspace sở hữu dòng channel_connections gốc (khi dùng kết nối chung, luôn ghi refresh về dòng này). */
+  workspace_id?: string | null;
   open_id?: string | null;
   account_name?: string | null;
   token_encrypted: string;
@@ -521,11 +523,16 @@ export async function ensureValidTikTokAccessToken(
         }
       : baseUpdatePayload;
 
+  const targetWorkspaceId =
+    typeof connection.workspace_id === "string" && connection.workspace_id.trim()
+      ? connection.workspace_id
+      : workspaceId;
+
   const runUpdate = async (payload: Record<string, unknown>) => {
     const query = db
       .from("channel_connections")
       .update(payload)
-      .eq("workspace_id", workspaceId)
+      .eq("workspace_id", targetWorkspaceId)
       .eq("channel", "tiktok");
     return connection.id ? await query.eq("id", connection.id) : await query;
   };

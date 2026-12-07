@@ -7,6 +7,7 @@ import { formatDateVi } from "@/lib/pipeline/generateVariants";
 import { checkAiTone, checkEmoji } from "@/lib/pipeline/humanizerVi";
 import { findUnknownNumbers } from "@/lib/pipeline/numbers";
 import type { Channel } from "@/lib/pipeline/variantMatrix";
+import { checkBrandHashtagMissing, checkBrandPronoun } from "./brandChecks";
 import { checkContent } from "./content";
 import { checkBulletLists, checkSocialLayout } from "./layout";
 import { checkFooterLinks } from "./linkCaption";
@@ -75,7 +76,10 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
   const text = fullText(draft);
   const flags: CheckFlag[] = [];
 
-  const banned = findTerms(text, ctx.brand.banned_terms);
+  const banned = findTerms(text, ctx.brand.banned_terms, {
+    matchDiacriticInsensitive: true,
+    matchJoined: true,
+  });
   for (const term of banned) {
     flags.push({
       rule_id: "WS_PROHIBITED_TERM",
@@ -115,6 +119,9 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
   }
   if (draft.channel === "facebook" || draft.channel === "instagram") {
     flags.push(...checkChannelHashtags(draft.channel, publishCaptionWithTags, ctx.brand.hashtags));
+  }
+  if (draft.channel === "facebook" || draft.channel === "instagram" || draft.channel === "tiktok") {
+    flags.push(...checkBrandHashtagMissing(draft.channel, publishCaptionWithTags, ctx.brand));
   }
 
   // Luật chính sách đa kênh (chung, Facebook/Instagram, Email; tin nhắn chỉ chạy luật chung).
@@ -175,6 +182,7 @@ export function codeChecks(draft: DraftToCheck, ctx: DraftCheckContext): CheckFl
   }
   // Long 06/12/2026: bỏ emoji khỏi bài; humanizer tiếng Việt: dấu hiệu "giọng AI" (mức Thông tin).
   const readerText = [draft.subject ?? "", draft.text].filter(Boolean).join("\n");
+  flags.push(...checkBrandPronoun(readerText, ctx.brand));
   flags.push(...checkEmoji(readerText));
   flags.push(...checkAiTone(readerText));
 

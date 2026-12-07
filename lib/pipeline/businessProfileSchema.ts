@@ -115,6 +115,25 @@ export const BusinessInputSchema = z.object({
 export type BusinessInput = z.infer<typeof BusinessInputSchema>;
 
 /**
+ * Lược đồ khoan dung khi ĐỌC `business_input` đã lưu sẵn trong DB (`brand_profiles`):
+ * không làm rơi hồ sơ đã xác nhận về `DEMO_BRANDS` chỉ vì dữ liệu cũ có link trong `postFooter` hay URL mẫu cũ lỗi.
+ */
+export const StoredBusinessInputSchema = BusinessInputSchema.extend({
+  postFooter: short(500).optional().default(""),
+  sampleUrls: z
+    .array(z.string())
+    .optional()
+    .default([])
+    .transform((arr) =>
+      arr
+        .map((u) => u.trim())
+        .filter((u) => /^https?:\/\//i.test(u) && u.length <= 2048)
+        .slice(0, 5),
+    ),
+  logoAssetId: z.string().nullable().optional().catch(null),
+});
+
+/**
  * Long 07/12/2026 (mục #3): phân loại nhóm khách "Truyền thông đại chúng" (Mass media). Hiện là tính năng mở rộng
  * đang cập nhật (chưa áp dụng phễu khách hàng): chỉ hiển thị, chưa chọn được, chưa đưa vào bước phân nhóm.
  */
@@ -215,19 +234,29 @@ export function normalizeAiProfile(raw: AiProfile): AiProfile {
 
 export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput, ai: AiProfile): BrandProfileDraft {
   const ind = industryOf(input.industry);
+  const selfName = ai.voice.selfName.trim() || input.selfName.trim();
+  const readerName = ai.voice.readerName.trim() || input.readerName.trim();
+  const voiceCustom = input.voiceCustom.trim();
+  const voiceNotes = input.voiceNotes.trim();
+  const goalsNote = input.goalsNote.trim();
   return {
     workspace_id: workspaceSlug,
     name: input.brandName,
     voice: [
-      `Xưng "${ai.voice.selfName}"; gọi người đọc "${ai.voice.readerName}".`,
+      `Xưng "${selfName}"; gọi người đọc "${readerName}".`,
+      ...(input.voiceTraits.length ? [`Tính chất giọng văn: ${input.voiceTraits.join(", ")}.`] : []),
+      ...(voiceCustom ? [`Giọng văn riêng: ${voiceCustom}.`] : []),
+      ...(ai.personality.length ? [`Tính cách thương hiệu: ${ai.personality.join(", ")}.`] : []),
       `Người quyết định mua: ${ai.audience.buyer}. Người dùng: ${ai.audience.user}. ${ai.audience.note}`.trim(),
       ...ai.voice.style,
+      ...(voiceNotes ? [`Ghi chú giọng văn: ${voiceNotes}.`] : []),
     ],
     banned_terms: ai.bannedTerms,
     banned_topics: ai.bannedTopics,
     default_cta: ai.defaultCta,
     rules: [
       `Ngành: ${ind.id === "other" ? input.industryOther || "Khác" : ind.label}. ${ai.summary}`,
+      ...(goalsNote ? [`Ghi chú mục tiêu kinh doanh: ${goalsNote}.`] : []),
       ...ai.industryCautions,
       ...(input.postFooter.trim()
         ? ["Hệ thống tự gắn chân bài (địa chỉ, hotline, website) vào cuối bài: KHÔNG tự viết lại các thông tin liên hệ này trong bài."]
@@ -248,6 +277,14 @@ export function profileToBrandDraft(workspaceSlug: string, input: BusinessInput,
     // QC 07/12: ngành và mục tiêu để bước viết bài dùng văn phong ngành và lời kêu gọi đúng tầng phễu.
     industry: input.industry,
     goals: [...input.goals],
+    ...(goalsNote ? { goals_note: goalsNote } : {}),
+    self_name: selfName,
+    reader_name: readerName,
+    ...(input.voiceTraits.length ? { voice_traits: [...input.voiceTraits] } : {}),
+    ...(voiceCustom ? { voice_custom: voiceCustom } : {}),
+    ...(voiceNotes ? { voice_notes: voiceNotes } : {}),
+    ...(ai.personality.length ? { personality: [...ai.personality] } : {}),
+    ...(ai.industryCautions.length ? { industry_cautions: [...ai.industryCautions] } : {}),
   };
 }
 
