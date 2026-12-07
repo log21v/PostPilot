@@ -5,7 +5,11 @@ import {
   type BrandHashtagConfig,
   type SocialHashtagChannel,
 } from "@/lib/pipeline/brand";
-import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "@/lib/publish/limits";
+import {
+  MAX_FACEBOOK_IMAGES,
+  MAX_INSTAGRAM_IMAGES,
+  MAX_TIKTOK_IMAGES,
+} from "@/lib/publish/limits";
 import type { CheckFlag } from "./types";
 import { countChars, extractHashtags, extractMentions } from "./text";
 
@@ -16,9 +20,10 @@ export const IG_LIMITS = {
   mentions: 20,
 } as const;
 
-/** Giới hạn TikTok Content Posting API (Direct Post): post_info.title tối đa 2.200 ký tự. */
+/** Giới hạn TikTok Content Posting API (Direct Post): caption tối đa 2.200 ký tự, bài ảnh tối đa 35 ảnh. */
 export const TIKTOK_LIMITS = {
   captionChars: 2200,
+  maxImages: MAX_TIKTOK_IMAGES,
 } as const;
 
 /**
@@ -43,8 +48,9 @@ export const HARD_PLATFORM_SPEC_RULE_IDS: ReadonlySet<string> = new Set([
   "IG_IMAGE_DIMENSIONS",
   // Instagram Carousel image count (Meta Content Publishing — đội đặt 20 theo Long 06/12, trang Meta có bản ghi 10 và bản ghi 20, cần kiểm lại)
   "IG_IMAGE_COUNT",
-  // TikTok Content Posting API Direct Post caption/title limit (2.200 ký tự)
+  // TikTok Content Posting API Direct Post caption/title limit (2.200 ký tự) & photo count limit (35 ảnh)
   "TIKTOK_CAPTION_LENGTH",
+  "TIKTOK_IMAGE_COUNT",
 ]);
 
 /** Kiểm tra một mã luật có thuộc nhóm lỗi quy cách API nền tảng bắt buộc phải sửa (D53) hay không. */
@@ -281,6 +287,21 @@ export function checkChannelImageCount(
         explanation: `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh mỗi bài (hiện có ${imageCount} ảnh).`,
         suggestion: `Hãy bớt ảnh còn tối đa ${MAX_FACEBOOK_IMAGES} ảnh rồi gửi duyệt lại.`,
         overridable: true,
+        detected_by: "code",
+      },
+    ];
+  }
+
+  if (channel === "tiktok" && imageCount > MAX_TIKTOK_IMAGES) {
+    return [
+      {
+        rule_id: "TIKTOK_IMAGE_COUNT",
+        category: "platform_spec",
+        severity: "block",
+        evidence: `${imageCount} ảnh`,
+        explanation: `TikTok chỉ nhận tối đa ${MAX_TIKTOK_IMAGES} ảnh mỗi bài (hiện có ${imageCount} ảnh).`,
+        suggestion: `Giữ tối đa ${MAX_TIKTOK_IMAGES} ảnh cho bài TikTok hoặc bỏ chọn kênh TikTok.`,
+        overridable: false,
         detected_by: "code",
       },
     ];

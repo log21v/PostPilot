@@ -203,6 +203,23 @@ describe("checkChannelImageCount (nhiều ảnh theo kênh)", () => {
     expect(isHardPlatformSpecFlag(flags[0])).toBe(false);
   });
 
+  it("TikTok <= 35 ảnh → không cờ; > 35 ảnh → TIKTOK_IMAGE_COUNT block, không bỏ qua được (HARD)", () => {
+    expect(checkChannelImageCount("tiktok", 1)).toEqual([]);
+    expect(checkChannelImageCount("tiktok", 35)).toEqual([]);
+
+    const flags = checkChannelImageCount("tiktok", 36);
+    expect(flags).toHaveLength(1);
+    expect(flags[0]).toMatchObject({
+      rule_id: "TIKTOK_IMAGE_COUNT",
+      severity: "block",
+      overridable: false,
+      evidence: "36 ảnh",
+    });
+    expect(HARD_PLATFORM_SPEC_RULE_IDS.has("TIKTOK_IMAGE_COUNT")).toBe(true);
+    expect(isHardPlatformSpecRuleId("TIKTOK_IMAGE_COUNT")).toBe(true);
+    expect(isHardPlatformSpecFlag(flags[0])).toBe(true);
+  });
+
   it("checkHardCaptionLengthError: chặn IG và TikTok vượt 2.200 ký tự, cho qua <= 2.200 và Facebook", () => {
     expect(checkHardCaptionLengthError("instagram", "a".repeat(2200), [])).toBeNull();
     expect(checkHardCaptionLengthError("instagram", "a".repeat(2201), [])).toBe(

@@ -53,6 +53,8 @@ describe("proxy public legal routes", () => {
 
     expect(pattern.test("/dieu-khoan")).toBe(false);
     expect(pattern.test("/chinh-sach-bao-mat")).toBe(false);
+    expect(pattern.test("/api/tiktok-media/token.sig/0")).toBe(false);
+    expect(pattern.test("/tiktokAbCdEf123456.txt")).toBe(false);
     expect(pattern.test("/dang-nhap")).toBe(true);
     expect(pattern.test("/thuong-hieu/tao-noi-dung")).toBe(true);
   });

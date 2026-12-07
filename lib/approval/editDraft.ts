@@ -14,7 +14,6 @@ import {
 import { getSignedMediaUrls } from "@/lib/media/signed";
 import {
   DEFAULT_DISMISS_REASON,
-  isVideoAssetMeta,
   MISSING_SOCIAL_IMAGE_ERROR,
   SubmitValidationError,
   validateSocialAssetKinds,
@@ -588,14 +587,6 @@ export async function updateAndResubmitItem(
         nextAssetIds.map((id) => assetMetaById.get(id)).filter((a): a is AssetKindMeta => Boolean(a)),
       );
       if (kindErr) throw new SubmitValidationError(kindErr);
-      if (socialChannel === "tiktok") {
-        const assets = nextAssetIds
-          .map((id) => assetMetaById.get(id))
-          .filter((a): a is AssetKindMeta => Boolean(a));
-        if (assets.length !== 1 || !isVideoAssetMeta(assets[0])) {
-          throw new SubmitValidationError("TikTok chỉ đăng video.");
-        }
-      }
       const countFlags = checkChannelImageCount(socialChannel, nextAssetIds.length);
       if (countFlags.length > 0) {
         throw new SubmitValidationError(countFlags[0].explanation);

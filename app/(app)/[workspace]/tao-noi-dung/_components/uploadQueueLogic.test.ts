@@ -28,7 +28,7 @@ describe("uploadQueueLogic", () => {
     expect(await runWithConcurrency([], 3, async () => 1)).toEqual([]);
   });
 
-  it("planBatchAddFiles lọc tệp lỗi, giữ tệp hợp lệ, chặn trộn ảnh/video và chặn vượt MAX_SOCIAL_IMAGES_HARD (30)", () => {
+  it("planBatchAddFiles lọc tệp lỗi, giữ tệp hợp lệ, chặn trộn ảnh/video và chặn vượt MAX_SOCIAL_IMAGES_HARD (35)", () => {
     const img = (n: number) => ({ name: `anh-${n}.jpg`, type: "image/jpeg", size: 1024 });
     const badVid = { name: "clip.webm", type: "video/webm", size: 2048 };
     const mp4 = (n: number) => ({ name: `reel-${n}.mp4`, type: "video/mp4", size: 2048 });
@@ -60,21 +60,21 @@ describe("uploadQueueLogic", () => {
     expect(lockedByImage.accepted).toHaveLength(0);
     expect(lockedByImage.errorMessage).toMatch(/Không thể trộn ảnh và video/i);
 
-    // Đang có 28 ảnh, thêm 5 ảnh -> chỉ nhận 2 ảnh đầu và báo giới hạn 30
+    // Đang có 33 ảnh, thêm 5 ảnh -> chỉ nhận 2 ảnh đầu và báo giới hạn 35
     const truncated = planBatchAddFiles(
       [img(1), img(2), img(3), img(4), img(5)],
-      28,
+      MAX_SOCIAL_IMAGES_HARD - 2,
       MAX_SOCIAL_IMAGES_HARD,
       "image",
     );
     expect(truncated.accepted).toHaveLength(2);
     expect(truncated.truncatedCount).toBe(3);
-    expect(truncated.errorMessage).toMatch(/tối đa 30 ảnh/);
+    expect(truncated.errorMessage).toMatch(/tối đa 35 ảnh/);
 
-    // Đã đủ 30 ảnh -> không nhận thêm
-    const full = planBatchAddFiles([img(1)], 30, MAX_SOCIAL_IMAGES_HARD, "image");
+    // Đã đủ 35 ảnh -> không nhận thêm
+    const full = planBatchAddFiles([img(1)], MAX_SOCIAL_IMAGES_HARD, MAX_SOCIAL_IMAGES_HARD, "image");
     expect(full.accepted).toHaveLength(0);
     expect(full.truncatedCount).toBe(1);
-    expect(full.errorMessage).toMatch(/Đã đạt giới hạn tối đa 30 ảnh/);
+    expect(full.errorMessage).toMatch(/Đã đạt giới hạn tối đa 35 ảnh/);
   });
 });

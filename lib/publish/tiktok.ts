@@ -1,12 +1,17 @@
 import "server-only";
 import type { ChannelType } from "@/lib/types/db";
 import { MAX_VIDEO_BYTES } from "@/lib/media/upload";
+import { MAX_TIKTOK_IMAGES } from "./limits";
 
 export const TIKTOK_API_ORIGIN = "https://open.tiktokapis.com";
 export const TIKTOK_CREATOR_INFO_URL = `${TIKTOK_API_ORIGIN}/v2/post/publish/creator_info/query/`;
 export const TIKTOK_VIDEO_INIT_URL = `${TIKTOK_API_ORIGIN}/v2/post/publish/video/init/`;
+export const TIKTOK_CONTENT_INIT_URL = `${TIKTOK_API_ORIGIN}/v2/post/publish/content/init/`;
 export const TIKTOK_STATUS_FETCH_URL = `${TIKTOK_API_ORIGIN}/v2/post/publish/status/fetch/`;
 export const TIKTOK_CAPTION_MAX_CHARS = 2200;
+export const TIKTOK_PHOTO_TITLE_MAX_CHARS = 90;
+export const TIKTOK_PHOTO_DESCRIPTION_MAX_CHARS = 4000;
+export const TIKTOK_PHOTO_MAX_IMAGES = MAX_TIKTOK_IMAGES;
 
 export const TIKTOK_PRIVACY_LEVELS = [
   "SELF_ONLY",
@@ -83,6 +88,43 @@ export interface TikTokVideoInitResult {
   publishId: string;
   uploadUrl: string;
 }
+
+export interface TikTokPhotoInitInput {
+  accessToken: string;
+  /** Nội dung đầy đủ của bài (kèm chân bài); sẽ cắt <=4000 ký tự cho description và lấy dòng đầu <=90 ký tự cho title nếu không truyền title. */
+  caption: string;
+  /** Tiêu đề ngắn tuỳ chọn (sẽ cắt <=90 ký tự). */
+  title?: string | null;
+  privacyLevel: string;
+  photoUrls: readonly string[];
+  photoCoverIndex?: number;
+  disableComment?: boolean;
+  autoAddMusic?: boolean;
+}
+
+export interface TikTokPhotoInitResult {
+  publishId: string;
+}
+
+export interface TikTokPhotoPublishInput {
+  accessToken: string;
+  /** Danh sách URL công khai thuộc tên miền đã xác minh trên TikTok Developer (tối đa 35 ảnh). */
+  photoUrls: readonly string[];
+  caption: string;
+  title?: string | null;
+  requestedPrivacyLevel?: string;
+  photoCoverIndex?: number;
+  disableComment?: boolean;
+  autoAddMusic?: boolean;
+  onPublishInitiated?: (publishId: string, privacyLevel: string) => void;
+  poll?: {
+    timeoutMs?: number;
+    intervalMs?: number;
+    maxIntervalMs?: number;
+  };
+}
+
+export type TikTokPhotoPublishResult = TikTokVideoPublishResult;
 
 export type TikTokPublishStatusCode =
   | "PROCESSING_UPLOAD"
@@ -239,9 +281,13 @@ export function classifyTikTokRejection(
   ) {
     guidance =
       "Tài khoản hoặc app TikTok đã đạt giới hạn tần suất đăng bài. Hãy đợi vài phút rồi thử lại.";
-  } else if (normalizedCode === "url_ownership_unverified") {
+  } else if (
+    normalizedCode === "url_ownership_unverified" ||
+    normalizedMessage.includes("domain not verified") ||
+    normalizedMessage.includes("url ownership")
+  ) {
     guidance =
-      "Đường dẫn/tên miền nguồn video chưa được xác minh quyền sở hữu trên TikTok Developers. Hãy dùng chế độ tải tệp trực tiếp (FILE_UPLOAD) hoặc xác minh tên miền trong TikTok Developers.";
+      "Chưa xác minh tên miền ảnh trong TikTok Developer, xem URL properties.";
   } else if (
     normalizedCode === "invalid_param" ||
     normalizedCode === "invalid_params" ||
@@ -287,6 +333,32 @@ function rejectionMessage(
 
 function countUnicodeChars(text: string): number {
   return Array.from(text).length;
+}
+
+function truncateUnicodeChars(text: string, maxChars: number): string {
+  const chars = Array.from(text);
+  if (chars.length <= maxChars) return text;
+  return chars.slice(0, maxChars).join("").trimEnd();
+}
+
+/**
+ * Chuẩn hóa tiêu đề (<=90 ký tự) và mô tả (<=4000 ký tự) cho bài ảnh TikTok.
+ * Nếu không truyền `titleOverride`, lấy dòng đầu không rỗng của nội dung.
+ */
+export function buildTikTokPhotoPostText(
+  caption: string,
+  titleOverride?: string | null,
+): { title: string; description: string } {
+  const cleanCaption = typeof caption === "string" ? caption.trim() : "";
+  const description = truncateUnicodeChars(cleanCaption, TIKTOK_PHOTO_DESCRIPTION_MAX_CHARS);
+  const firstLine =
+    description
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  const rawTitle = (titleOverride?.trim() || firstLine).trim();
+  const title = truncateUnicodeChars(rawTitle, TIKTOK_PHOTO_TITLE_MAX_CHARS);
+  return { title, description };
 }
 
 async function postTikTokJson(
@@ -714,6 +786,151 @@ export async function publishTikTokVideo(
   input.onPublishInitiated?.(publishId, privacyLevel);
 
   await uploadTikTokVideoChunk(uploadUrl, videoBytes, deps);
+
+  const polled = await pollTikTokPublishStatus(
+    {
+      accessToken: input.accessToken,
+      publishId,
+      timeoutMs: input.poll?.timeoutMs ?? DEFAULT_POLL_TIMEOUT_MS,
+      intervalMs: input.poll?.intervalMs ?? DEFAULT_POLL_INTERVAL_MS,
+      maxIntervalMs: input.poll?.maxIntervalMs ?? DEFAULT_POLL_MAX_INTERVAL_MS,
+    },
+    deps,
+  );
+
+  if (polled.outcome === "processing") {
+    return {
+      outcome: "processing",
+      publishId,
+      privacyLevel,
+      sandboxOnly,
+    };
+  }
+
+  return {
+    outcome: "complete",
+    publishId,
+    platformPostId: polled.publiclyAvailablePostId ?? publishId,
+    privacyLevel,
+    sandboxOnly,
+    hasPublicLink: Boolean(polled.publiclyAvailablePostId) && privacyLevel !== "SELF_ONLY",
+  };
+}
+
+function assertPhotoUrls(photoUrls: readonly string[]): string[] {
+  if (!Array.isArray(photoUrls) || photoUrls.length < 1) {
+    throw new TikTokInputError("Bài ảnh TikTok cần ít nhất 1 ảnh.");
+  }
+  if (photoUrls.length > TIKTOK_PHOTO_MAX_IMAGES) {
+    throw new TikTokInputError(
+      `TikTok chỉ nhận tối đa ${TIKTOK_PHOTO_MAX_IMAGES} ảnh mỗi bài.`,
+    );
+  }
+  const normalized: string[] = [];
+  for (const raw of photoUrls) {
+    const value = typeof raw === "string" ? raw.trim() : "";
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new TikTokInputError("Đường dẫn ảnh gửi lên TikTok không hợp lệ.");
+    }
+    if (parsed.protocol !== "https:") {
+      throw new TikTokInputError("Đường dẫn ảnh gửi lên TikTok phải dùng HTTPS.");
+    }
+    normalized.push(value);
+  }
+  return normalized;
+}
+
+/** Khởi tạo phiên đăng bài ảnh Direct Post (PULL_FROM_URL, media_type: PHOTO). */
+export async function initTikTokPhotoPublish(
+  input: TikTokPhotoInitInput,
+  deps: TikTokFetchDeps = {},
+): Promise<TikTokPhotoInitResult> {
+  if (typeof input.caption !== "string") {
+    throw new TikTokInputError("Nội dung chú thích TikTok không hợp lệ.");
+  }
+  const privacyLevel = input.privacyLevel.trim();
+  if (!privacyLevel) {
+    throw new TikTokInputError("Thiếu chế độ hiển thị cho bài ảnh TikTok.");
+  }
+  const photoImages = assertPhotoUrls(input.photoUrls);
+  const photoCoverIndex = input.photoCoverIndex ?? 0;
+  if (
+    !Number.isInteger(photoCoverIndex) ||
+    photoCoverIndex < 0 ||
+    photoCoverIndex >= photoImages.length
+  ) {
+    throw new TikTokInputError("Chỉ số ảnh bìa TikTok không hợp lệ.");
+  }
+
+  const { title, description } = buildTikTokPhotoPostText(input.caption, input.title);
+
+  const data = await postTikTokJson(
+    TIKTOK_CONTENT_INIT_URL,
+    input.accessToken,
+    {
+      post_info: {
+        title,
+        description,
+        privacy_level: privacyLevel,
+        disable_comment: input.disableComment ?? false,
+        auto_add_music: input.autoAddMusic ?? true,
+      },
+      source_info: {
+        source: "PULL_FROM_URL",
+        photo_cover_index: photoCoverIndex,
+        photo_images: photoImages,
+      },
+      post_mode: "DIRECT_POST",
+      media_type: "PHOTO",
+    },
+    "khởi tạo phiên đăng bài ảnh TikTok",
+    deps,
+  );
+
+  const publishId = typeof data.publish_id === "string" ? data.publish_id.trim() : "";
+  if (!publishId) {
+    throw new TikTokUnknownError("TikTok không trả về mã phiên đăng bài ảnh.");
+  }
+  return { publishId };
+}
+
+/**
+ * Luồng đăng trực tiếp (Direct Post) bài ảnh lên TikTok:
+ * 1. `creator_info/query` → lấy `privacy_level_options` (mặc định SELF_ONLY ở Sandbox).
+ * 2. `content/init` với `source: PULL_FROM_URL`, `media_type: PHOTO`, `post_mode: DIRECT_POST`.
+ * 3. Thăm dò `status/fetch` giống luồng video; hết thời gian vẫn đang xử lý thì trả `outcome: "processing"`.
+ */
+export async function publishTikTokPhotos(
+  input: TikTokPhotoPublishInput,
+  deps: TikTokFetchDeps = {},
+): Promise<TikTokPhotoPublishResult> {
+  assertAccessToken(input.accessToken);
+  const photoUrls = assertPhotoUrls(input.photoUrls);
+
+  const creator = await queryTikTokCreatorInfo(input.accessToken, deps);
+  const { privacyLevel, sandboxOnly } = resolveTikTokPrivacyLevel(
+    creator.privacyLevelOptions,
+    input.requestedPrivacyLevel,
+  );
+
+  const { publishId } = await initTikTokPhotoPublish(
+    {
+      accessToken: input.accessToken,
+      caption: input.caption,
+      title: input.title,
+      privacyLevel,
+      photoUrls,
+      photoCoverIndex: input.photoCoverIndex ?? 0,
+      disableComment: input.disableComment,
+      autoAddMusic: input.autoAddMusic ?? true,
+    },
+    deps,
+  );
+
+  input.onPublishInitiated?.(publishId, privacyLevel);
 
   const polled = await pollTikTokPublishStatus(
     {

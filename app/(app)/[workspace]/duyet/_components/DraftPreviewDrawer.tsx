@@ -871,6 +871,7 @@ export function DraftPreviewDrawer({
                           tiktokInfo.accountName || resolveInstagramUsername(workspaceName)
                         }
                         caption={combineCaptionWithHashtags(current.body, current.hashtags)}
+                        imageUrls={current.images}
                         videoUrl={current.video?.url ?? null}
                         videoPosterUrl={current.video?.posterUrl ?? null}
                         videoWidth={current.video?.width ?? null}

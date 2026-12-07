@@ -3,14 +3,21 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  buildTikTokPhotoPostText,
   classifyTikTokRejection,
+  initTikTokPhotoPublish,
   initTikTokVideoPublish,
   pollTikTokPublishStatus,
+  publishTikTokPhotos,
   publishTikTokVideo,
   queryTikTokCreatorInfo,
   resolveTikTokPrivacyLevel,
   sanitizeTikTokErrorMessage,
+  TIKTOK_CONTENT_INIT_URL,
   TIKTOK_CREATOR_INFO_URL,
+  TIKTOK_PHOTO_DESCRIPTION_MAX_CHARS,
+  TIKTOK_PHOTO_MAX_IMAGES,
+  TIKTOK_PHOTO_TITLE_MAX_CHARS,
   TIKTOK_STATUS_FETCH_URL,
   TIKTOK_VIDEO_INIT_URL,
   TikTokInputError,
@@ -366,5 +373,158 @@ describe("tiktok publish connector", () => {
     expect(sanitized).not.toContain("secret_token_value");
     expect(sanitized).not.toContain("tok_xyz");
     expect(sanitized).toContain("[redacted]");
+  });
+
+  it("buildTikTokPhotoPostText cắt title <= 90 ký tự từ dòng đầu và description <= 4000 ký tự", () => {
+    const longFirstLine = "A".repeat(120);
+    const longBody = `${longFirstLine}\n${"B".repeat(4200)}`;
+    const { title, description } = buildTikTokPhotoPostText(longBody);
+
+    expect(Array.from(title).length).toBeLessThanOrEqual(TIKTOK_PHOTO_TITLE_MAX_CHARS);
+    expect(title).toBe("A".repeat(90));
+    expect(Array.from(description).length).toBeLessThanOrEqual(TIKTOK_PHOTO_DESCRIPTION_MAX_CHARS);
+  });
+
+  it("initTikTokPhotoPublish gửi đúng body PHOTO / PULL_FROM_URL và chặn quá 35 ảnh", async () => {
+    const mockFetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: { publish_id: "p_pub_photo_1" },
+          error: { code: "ok", message: "", log_id: "log_photo_init" },
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const res = await initTikTokPhotoPublish(
+      {
+        accessToken: "act.test",
+        caption: "Tiêu đề ngắn gọn\nNội dung chi tiết bài ảnh\nChân bài thương hiệu",
+        privacyLevel: "SELF_ONLY",
+        photoUrls: [
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/0",
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/1",
+        ],
+      },
+      { fetch: mockFetch },
+    );
+
+    expect(res).toEqual({ publishId: "p_pub_photo_1" });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(TIKTOK_CONTENT_INIT_URL);
+    const parsedBody = JSON.parse(String(init.body));
+    expect(parsedBody).toEqual({
+      post_info: {
+        title: "Tiêu đề ngắn gọn",
+        description: "Tiêu đề ngắn gọn\nNội dung chi tiết bài ảnh\nChân bài thương hiệu",
+        privacy_level: "SELF_ONLY",
+        disable_comment: false,
+        auto_add_music: true,
+      },
+      source_info: {
+        source: "PULL_FROM_URL",
+        photo_cover_index: 0,
+        photo_images: [
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/0",
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/1",
+        ],
+      },
+      post_mode: "DIRECT_POST",
+      media_type: "PHOTO",
+    });
+
+    // Vượt quá 35 ảnh -> TikTokInputError trước khi gọi API
+    const tooMany = Array.from(
+      { length: TIKTOK_PHOTO_MAX_IMAGES + 1 },
+      (_, i) => `https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/${i}`,
+    );
+    await expect(
+      initTikTokPhotoPublish(
+        {
+          accessToken: "act.test",
+          caption: "Quá nhiều ảnh",
+          privacyLevel: "SELF_ONLY",
+          photoUrls: tooMany,
+        },
+        { fetch: mockFetch },
+      ),
+    ).rejects.toThrow(TikTokInputError);
+  });
+
+  it("publishTikTokPhotos chạy đủ creator_info → content/init → status/fetch và báo rõ lỗi domain chưa xác minh", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { privacy_level_options: ["SELF_ONLY"] },
+            error: { code: "ok" },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { publish_id: "p_pub_photo_2" },
+            error: { code: "ok" },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: { status: "PUBLISH_COMPLETE" },
+            error: { code: "ok" },
+          }),
+          { status: 200 },
+        ),
+      );
+
+    const onInit = vi.fn();
+    const result = await publishTikTokPhotos(
+      {
+        accessToken: "act.test",
+        caption: "Bài ảnh TikTok thử nghiệm",
+        photoUrls: ["https://post-pilot-azure-ten.vercel.app/api/tiktok-media/tok.sig/0"],
+        onPublishInitiated: onInit,
+        poll: { timeoutMs: 5000, intervalMs: 10 },
+      },
+      { fetch: mockFetch, sleep: async () => {} },
+    );
+
+    expect(onInit).toHaveBeenCalledWith("p_pub_photo_2", "SELF_ONLY");
+    expect(result).toEqual({
+      outcome: "complete",
+      publishId: "p_pub_photo_2",
+      platformPostId: "p_pub_photo_2",
+      privacyLevel: "SELF_ONLY",
+      sandboxOnly: true,
+      hasPublicLink: false,
+    });
+
+    // Lỗi domain chưa xác minh (url_ownership_unverified hoặc "domain not verified") -> gợi ý tiếng Việt rõ ràng
+    const byCode = classifyTikTokRejection(
+      "khởi tạo phiên đăng bài ảnh TikTok",
+      400,
+      "url_ownership_unverified",
+      "The URL ownership is not verified",
+      "log_dom_1",
+    );
+    expect(byCode).toContain("Chưa xác minh tên miền ảnh trong TikTok Developer, xem URL properties");
+    expect(byCode).toContain("Mã lỗi TikTok: url_ownership_unverified");
+    expect(byCode).toContain("log_id log_dom_1");
+
+    const byMessage = classifyTikTokRejection(
+      "khởi tạo phiên đăng bài ảnh TikTok",
+      400,
+      "invalid_param",
+      "Domain not verified for PULL_FROM_URL",
+      "log_dom_2",
+    );
+    expect(byMessage).toContain("Chưa xác minh tên miền ảnh trong TikTok Developer, xem URL properties");
+    expect(byMessage).toContain("log_id log_dom_2");
   });
 });

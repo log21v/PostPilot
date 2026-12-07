@@ -2,6 +2,7 @@
 // MT-P1: List box thả xuống chọn nhiều kênh đăng (Facebook, Instagram, Email).
 import { useEffect, useId, useRef, useState } from "react";
 import { PlatformIcon } from "@/components/ui";
+import { tiktokAllowedForMedia } from "@/lib/publish/limits";
 import {
   CHANNEL_OPTIONS,
   formatSelectedChannelsSummary,
@@ -14,9 +15,9 @@ export interface ChannelListBoxProps {
   selection: ChannelSelection;
   onToggle: (key: ChannelKey) => void;
   disabled?: boolean;
-  /** Số ảnh đã thêm (sẵn sàng hoặc đang xử lý) — > 20 ảnh sẽ làm xám & gắn nhãn "tạm ẩn" cho Instagram. */
+  /** Số ảnh đã thêm (sẵn sàng hoặc đang xử lý) — > 20 ảnh sẽ làm xám & gắn nhãn "tạm ẩn" cho Instagram; 1–35 ảnh bật TikTok. */
   imageCount?: number;
-  /** true khi bài đang đính kèm video — khi false, TikTok vẫn hiện nhưng bị xám và không chọn được. */
+  /** true khi bài đang đính kèm video — khi không có cả ảnh lẫn video, TikTok bị xám và không chọn được. */
   hasVideo?: boolean;
 }
 
@@ -73,10 +74,13 @@ export function ChannelListBox({
   }, [open]);
 
   const optionStates = getChannelOptionStates(imageCount, hasVideo);
-  const effectiveSelection: ChannelSelection = hasVideo ? selection : { ...selection, tiktok: false };
+  const tiktokAllowed = tiktokAllowedForMedia(imageCount, hasVideo);
+  const effectiveSelection: ChannelSelection = tiktokAllowed
+    ? selection
+    : { ...selection, tiktok: false };
   const summary = formatSelectedChannelsSummary(effectiveSelection);
   const selectedOptions = CHANNEL_OPTIONS.filter(
-    (opt) => (opt.key !== "tiktok" || hasVideo) && effectiveSelection[opt.key],
+    (opt) => (opt.key !== "tiktok" || tiktokAllowed) && effectiveSelection[opt.key],
   );
   const noneSelected = selectedOptions.length === 0;
 
