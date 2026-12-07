@@ -42,6 +42,34 @@ export function toggleChannelSelection(
   return { ...current, [key]: !current[key] };
 }
 
+/** Kiểm tra kênh có được phép bật/tắt với số ảnh và trạng thái video hiện tại hay không. */
+export function isChannelAllowedForMedia(
+  key: ChannelKey,
+  imageCount: number,
+  hasVideo = false,
+): boolean {
+  if (key === "instagram") return instagramAllowedForImageCount(imageCount);
+  if (key === "tiktok") return tiktokAllowedForMedia(imageCount, hasVideo);
+  return true;
+}
+
+/**
+ * Bật/tắt một kênh có kiểm điều kiện media hiện tại:
+ * - Instagram chỉ bật/tắt khi ≤ 20 ảnh.
+ * - TikTok bật/tắt khi có video hoặc 1–35 ảnh; giữ nguyên tham chiếu `current` nếu không hợp lệ.
+ */
+export function toggleChannelSelectionForMedia(
+  current: ChannelSelection,
+  key: ChannelKey,
+  imageCount: number,
+  hasVideo = false,
+): ChannelSelection {
+  if (!isChannelAllowedForMedia(key, imageCount, hasVideo)) {
+    return current;
+  }
+  return toggleChannelSelection(current, key);
+}
+
 export function getSelectedChannelKeys(selection: ChannelSelection): ChannelKey[] {
   return CHANNEL_OPTIONS.filter((opt) => selection[opt.key]).map((opt) => opt.key);
 }

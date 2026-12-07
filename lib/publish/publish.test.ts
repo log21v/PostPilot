@@ -221,11 +221,13 @@ const scenario = {
   }),
   save: { data: { id: "rec-1" }, error: null } as DbResult,
   updates: [] as { payload: Row; filters: Row }[],
+  itemUpdates: [] as { payload: Row; filters: Row }[],
+  variantUpdates: [] as { payload: Row; filters: Row }[],
   queries: [] as string[],
   claimArgs: [] as Row[],
 };
 
-/** Trả kết quả theo bảng, giống các terminal của Supabase; update publish_records thì ghi lại. */
+/** Trả kết quả theo bảng, giống các terminal của Supabase; update publish_records/content_items/variants thì ghi lại. */
 function resolveTable(
   table: string,
   filters: Row,
@@ -233,8 +235,20 @@ function resolveTable(
   payload: Row | null
 ): DbResult {
   scenario.queries.push(table);
-  if (table === "content_items") return { data: scenario.item, error: null };
-  if (table === "variants") return { data: scenario.variants, error: null };
+  if (table === "content_items") {
+    if (payload) {
+      scenario.itemUpdates.push({ payload, filters: { ...filters } });
+      return { data: null, error: null };
+    }
+    return { data: scenario.item, error: null };
+  }
+  if (table === "variants") {
+    if (payload) {
+      scenario.variantUpdates.push({ payload, filters: { ...filters } });
+      return { data: null, error: null };
+    }
+    return { data: scenario.variants, error: null };
+  }
   if (table === "approval_events") {
     return { data: scenario.approvals[String(filters.variant_id)] ?? null, error: null };
   }
@@ -384,6 +398,8 @@ beforeEach(() => {
   });
   scenario.save = { data: { id: "rec-1" }, error: null };
   scenario.updates = [];
+  scenario.itemUpdates = [];
+  scenario.variantUpdates = [];
   scenario.queries = [];
   scenario.claimArgs = [];
 });
@@ -966,6 +982,124 @@ describe("publishApprovedItem — rẽ nhánh video (Facebook video & Instagram 
         postId: "p_pub_photo_9",
         publishId: "p_pub_photo_9",
         privacyLevel: "SELF_ONLY",
+      }),
+    ]);
+  });
+});
+
+describe("publishApprovedItem — đồng bộ trạng thái content_items và variants khi Đăng ngay từ approved", () => {
+  it("tất cả kênh thành công -> cập nhật variants và content_items sang published; bấm đăng lần 2 bị chặn", async () => {
+    const [fb, ig] = setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("success");
+    expect(scenario.variantUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: fb.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "published" }),
+      }),
+      expect.objectContaining({
+        filters: { id: ig.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "published" }),
+      }),
+    ]);
+    expect(scenario.itemUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: ITEM, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "published" }),
+      }),
+    ]);
+
+    // Giả lập DB đã lưu status = 'published', bấm Đăng ngay lần nữa phải bị chặn trước khi claim_publish hay gọi Meta
+    scenario.item = { id: ITEM, status: "published" };
+    scenario.claimArgs = [];
+    mockPublishFacebookPhoto.mockClear();
+    mockPublishInstagramPhoto.mockClear();
+
+    await expect(publishApprovedItem(WORKSPACE, ITEM, ACTOR)).rejects.toThrow(
+      "Bài đã được đăng, không thể đăng lại.",
+    );
+    expect(scenario.claimArgs).toEqual([]);
+    expect(mockPublishFacebookPhoto).not.toHaveBeenCalled();
+    expect(mockPublishInstagramPhoto).not.toHaveBeenCalled();
+  });
+
+  it("đăng một phần (FB thành công, IG lỗi) -> variant FB published, IG error, content_items error", async () => {
+    const [fb, ig] = setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    mockPublishInstagramPhoto.mockRejectedValueOnce(
+      new MetaRejectionError("instagram", 400, "Instagram từ chối nội dung."),
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    expect(scenario.variantUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: fb.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "published" }),
+      }),
+      expect.objectContaining({
+        filters: { id: ig.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "error" }),
+      }),
+    ]);
+    expect(scenario.itemUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: ITEM, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "error" }),
+      }),
+    ]);
+  });
+
+  it("tất cả kênh lỗi -> variants và content_items chuyển sang error", async () => {
+    const [fb] = setupApproved([makeVariant("facebook")]);
+    mockPublishFacebookPhoto.mockRejectedValueOnce(
+      new MetaRejectionError("facebook", 400, "Facebook từ chối bài."),
+    );
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("failed");
+    expect(scenario.variantUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: fb.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "error" }),
+      }),
+    ]);
+    expect(scenario.itemUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: ITEM, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "error" }),
+      }),
+    ]);
+  });
+
+  it("có kênh đang xử lý (busy) -> variant và content_items chuyển sang publishing", async () => {
+    const [fb, ig] = setupApproved([makeVariant("facebook"), makeVariant("instagram")]);
+    const claims: DbResult[] = [
+      { data: [{ claim: "claimed", record_id: "rec-fb", previous_post_id: null }], error: null },
+      { data: [{ claim: "busy", record_id: "rec-ig", previous_post_id: null }], error: null },
+    ];
+    scenario.claim = () => claims.shift() ?? { data: null, error: null };
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR);
+
+    expect(result.status).toBe("partial");
+    expect(scenario.variantUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: fb.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "published" }),
+      }),
+      expect.objectContaining({
+        filters: { id: ig.id, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "publishing" }),
+      }),
+    ]);
+    expect(scenario.itemUpdates).toEqual([
+      expect.objectContaining({
+        filters: { id: ITEM, workspace_id: WORKSPACE },
+        payload: expect.objectContaining({ status: "publishing" }),
       }),
     ]);
   });
