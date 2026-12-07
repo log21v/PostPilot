@@ -7,6 +7,7 @@ import type { RetrievalResult } from "@/lib/knowledge/retrieve";
 import { formatKnowledgeBlock } from "@/lib/knowledge/retrieve";
 import { CROSS_PLATFORM_WRITING_GUIDANCE, TIER1_SAFE_WRITING_GUIDANCE } from "@/lib/policy";
 import { HUMANIZER_VI_RULES } from "./humanizerVi";
+import { buildIndustryWritingGuidance } from "./industryPlaybook";
 import type { SegmentAssessment } from "./assessSegments";
 import { buildHashtagGuidance, type BrandProfileDraft } from "./brand";
 import {
@@ -250,6 +251,8 @@ export function buildGenerateVariantsSystemInstruction(input: GenerateVariantsIn
     ...(b.banned_topics.length ? [`Tránh chủ đề: ${b.banned_topics.join(", ")}.`] : []),
     ...b.rules,
     `CTA mặc định: ${b.default_cta}`,
+    // QC 07/12: văn phong ngành (bộ 14 ngành Long gửi); rỗng nếu không rõ ngành.
+    ...[buildIndustryWritingGuidance({ industryId: b.industry, goals: b.goals })].filter(Boolean),
     buildHashtagGuidance(b.hashtags),
     TIER1_SAFE_WRITING_GUIDANCE,
     HUMANIZER_VI_RULES,

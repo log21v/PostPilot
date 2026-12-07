@@ -5,6 +5,7 @@ import type { ThinkingLevel } from "@google/genai";
 import { formatKnowledgeBlock, type RetrievalResult } from "@/lib/knowledge/retrieve";
 import { CROSS_PLATFORM_WRITING_GUIDANCE, TIER1_SAFE_WRITING_GUIDANCE } from "@/lib/policy";
 import { HUMANIZER_VI_RULES } from "./humanizerVi";
+import { buildIndustryWritingGuidance } from "./industryPlaybook";
 import { buildHashtagGuidance, type BrandProfileDraft } from "./brand";
 import type { Fact } from "./extractFacts";
 import { callGeminiJson, type GeminiDeps } from "./gemini";
@@ -119,6 +120,7 @@ export function buildAiEditSystemInstruction(input: AiEditDraftInput): string {
     ...(b.banned_terms.length ? [`Không dùng các từ/claim: ${b.banned_terms.map((t) => `"${t}"`).join(", ")}.`] : []),
     ...(b.banned_topics.length ? [`Tránh chủ đề: ${b.banned_topics.join(", ")}.`] : []),
     ...b.rules,
+    ...[buildIndustryWritingGuidance({ industryId: b.industry, goals: b.goals, channel: input.channel })].filter(Boolean),
     buildHashtagGuidance(b.hashtags, input.channel),
     TIER1_SAFE_WRITING_GUIDANCE,
     HUMANIZER_VI_RULES,

@@ -990,3 +990,14 @@ describe("Lớp hiểu ngữ cảnh bước 4: lọc ứng viên cảnh báo b�
     expect(okIgFlags.some((f) => f.rule_id === "NUMBER_NOT_IN_SOURCES")).toBe(false);
   });
 });
+
+import { brandAllowedNumberTexts } from "./reviewDrafts";
+import { collectAllowedNumbers } from "@/lib/pipeline/numbers";
+
+describe("QC 07/12 — số trong khu vực của Hồ sơ DN không bị coi là bịa", () => {
+  it("khu vực 'Quận 3' cho phép số 3; không lấy lưu ý ngành (tránh lọt 100%)", () => {
+    const texts = brandAllowedNumberTexts({ name: "Lá Sen Spa", hashtags: { suggested: [], region: "TP. Hồ Chí Minh, Quận 3" } });
+    expect(collectAllowedNumbers(texts).has("3")).toBe(true);
+    expect(brandAllowedNumberTexts({ name: "A", hashtags: { suggested: [] } })).toEqual(["A"]);
+  });
+});

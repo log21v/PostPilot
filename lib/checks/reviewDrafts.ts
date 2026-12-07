@@ -638,6 +638,14 @@ export async function reviewDrafts(
  * gemini-4-hydrogen); gặp 503/429 tự về gemini-3.8-flash và đánh dấu `usedFallback`, để báo cáo cách làm bài hiện
  * "đã kiểm bằng model dự phòng". `deps.model` (nếu có) thay model rà soát chính. Không có bản nào → không gọi Gemini.
  */
+/**
+ * QC 07/12: văn bản của Hồ sơ DN được coi là nguồn số hợp lệ: tên thương hiệu, khu vực hoạt động.
+ * Không lấy "lưu ý ngành" hay "từ không dùng" (có thể chứa "100%" → lọt lời hứa tuyệt đối).
+ */
+export function brandAllowedNumberTexts(brand: Pick<BrandProfileDraft, "name" | "hashtags">): string[] {
+  return [brand.name, brand.hashtags?.region ?? ""].filter(Boolean);
+}
+
 export async function reviewDraftsDetailed(
   input: ReviewInput,
   options: { thinkingLevel?: ThinkingLevel } = {},
@@ -651,6 +659,8 @@ export async function reviewDraftsDetailed(
     input.source?.published_date ?? "",
     input.sourceText ?? "",
     input.userBrief ?? "",
+    // QC 07/12: số trong tên thương hiệu và khu vực của Hồ sơ DN (vd "Quận 3") không phải số bịa.
+    ...brandAllowedNumberTexts(input.brand),
   ]);
   const ctx = {
     brand: input.brand,
