@@ -883,3 +883,20 @@ Hotline tư vấn: 0283 000 444
 - ✓ Có hashtag thương hiệu
 - ✓ Số hashtag đúng kênh
 - Từ ngữ ngành xuất hiện: 0 cụm
+
+---
+
+## Thử trên giao diện bằng 2 tài khoản QC (07/12/2026, localhost)
+
+**1. qc-duyet (Admin), thương hiệu "Thử QC 1" trống:**
+- Cài đặt → Hồ sơ DN trống hoàn toàn (chưa có hồ sơ, chưa có tài liệu).
+- Nhập thông tin giả định Mộc Trà Quán: ngành Ăn uống, Đà Nẵng, mục tiêu Tăng đơn hàng + Xây dựng cộng đồng, giọng Gần gũi + Ấm áp, tự xưng "Quán", gọi "bạn", #MocTraQuan, #TraChieuThu7, chân bài, chữ ký email.
+- "Tạo hồ sơ bằng AI" (Hydrogen, 1 lượt): tự xưng/gọi đúng; 2 nhóm khách (khách ngồi làm việc, khách thưởng thức trà bánh); "Từ không dùng" có từ cấm ngành ăn uống lấy từ bộ văn phong 14 ngành ("ngon nhất việt nam", "ngon bá cháy"); lưu ý ngành đúng (không nói quá công dụng sức khỏe). Xác nhận hồ sơ → DB `profile_status = confirmed`.
+
+**2. qc-viet (Biên tập viên):**
+- Menu chỉ còn Tạo bài mới, Quản lý nội dung, Kế hoạch; ô nội dung trống (không dính nội dung mẫu Ecomdy).
+- Viết bài combo trà chiều thứ 7 (Facebook, Instagram, Email). Bước nhóm khách dùng đúng 2 nhóm của hồ sơ + thẻ "Truyền thông đại chúng (Mass media) — Đang cập nhật".
+- **Facebook: Đạt** (0 cờ). **Instagram: 1 cờ Nên xem lại** (125 chữ, hồ sơ đặt tối đa 80 chữ).
+- Bám hồ sơ: xưng "Quán" / gọi "bạn"; lời kêu gọi đúng lời mặc định của hồ sơ và đúng mục tiêu bán hàng ("ghé Quán ngồi chơi"); chân bài gắn đúng; mọi con số đều có trong yêu cầu; không emoji, không link, không gạch đầu dòng; không lẫn Ecomdy/NST.
+- Hashtag: Facebook 2 cái (#MocTraQuan #TraOLongULanh); Instagram đúng 5 cái theo khung 5 loại: #MocTraQuan (thương hiệu), #TraChieuThu7 (chiến dịch), #TraOLongULanh (chủ đề), #DaNang (vị trí), #KhuyenMai (mục đích).
+- Email không được viết vì AI đánh giá 2 nhóm khách là "Chưa rõ" cho bài khuyến mãi (bản email chỉ viết cho nhóm "Áp dụng"). Chữ ký email đã kiểm ở phần chạy script phía trên.
