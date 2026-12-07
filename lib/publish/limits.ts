@@ -15,17 +15,29 @@ export const MAX_INSTAGRAM_IMAGES = 20;
  */
 export const MAX_FACEBOOK_IMAGES = 30;
 
+/**
+ * Số ảnh tối đa cho bài TikTok ảnh (Content Posting API Direct Post media_type=PHOTO).
+ */
+export const MAX_TIKTOK_IMAGES = 35;
+
 /** Ngưỡng trần chung cho schema đầu vào các kênh mạng xã hội. */
-export const MAX_SOCIAL_IMAGES_HARD = 30;
+export const MAX_SOCIAL_IMAGES_HARD = MAX_TIKTOK_IMAGES;
 
 /** Trả số ảnh tối đa cho kênh; email/message trả 0 (không gắn ảnh). */
 export function maxImagesForChannel(channel: string): number {
   if (channel === "instagram") return MAX_INSTAGRAM_IMAGES;
   if (channel === "facebook") return MAX_FACEBOOK_IMAGES;
+  if (channel === "tiktok") return MAX_TIKTOK_IMAGES;
   return 0;
 }
 
 /** Instagram chỉ nhận tối đa MAX_INSTAGRAM_IMAGES (20) ảnh mỗi bài. */
 export function instagramAllowedForImageCount(count: number): boolean {
   return Number.isFinite(count) && count <= MAX_INSTAGRAM_IMAGES;
+}
+
+/** TikTok cho phép đăng khi có video hoặc có từ 1 đến MAX_TIKTOK_IMAGES (35) ảnh. */
+export function tiktokAllowedForMedia(imageCount: number, hasVideo: boolean): boolean {
+  if (hasVideo) return true;
+  return Number.isFinite(imageCount) && imageCount >= 1 && imageCount <= MAX_TIKTOK_IMAGES;
 }

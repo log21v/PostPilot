@@ -104,4 +104,29 @@ describe("TikTokPostPreview", () => {
     expect(html).not.toContain("Riêng tư");
     expect(html.match(/Video giới thiệu sản phẩm mới/g)?.length).toBe(1);
   });
+
+  it("bài ảnh TikTok dựng carousel ảnh dọc với ảnh đầu, chấm trang, bộ đếm, caption và không có thẻ video", () => {
+    const html = renderToStaticMarkup(
+      createElement(TikTokPostPreview, {
+        accountName: "Ecomdy Demo",
+        caption: "Bộ ảnh sản phẩm mới lên kệ #postpilot",
+        imageUrls: [
+          "https://example.test/photo-1.jpg",
+          "https://example.test/photo-2.jpg",
+          "https://example.test/photo-3.jpg",
+        ],
+        privacyLevel: "SELF_ONLY",
+        device: "mobile",
+      }),
+    );
+
+    expect(html).toContain('data-tiktok-preview="mobile"');
+    expect(html).toContain('data-video-orientation="portrait"');
+    expect(html).toContain('data-tiktok-photo-carousel="true"');
+    expect(html).toContain('data-tiktok-photo-dots="true"');
+    expect(html).toContain("https://example.test/photo-1.jpg");
+    expect(html).toContain("1/3");
+    expect(html).toContain("Bộ ảnh sản phẩm mới lên kệ");
+    expect(html).not.toContain("<video");
+  });
 });

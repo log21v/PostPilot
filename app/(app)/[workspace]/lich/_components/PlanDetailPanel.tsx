@@ -350,6 +350,7 @@ export function PlanDetailPanel({
                         <TikTokPostPreview
                           accountName={selectedItem.preview.accountName}
                           caption={selectedItem.preview.caption}
+                          imageUrls={selectedItem.preview.imageUrls}
                           videoUrl={selectedItem.preview.videoUrl}
                           videoPosterUrl={selectedItem.preview.videoPosterUrl}
                           videoWidth={selectedItem.preview.videoWidth}

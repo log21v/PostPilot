@@ -7,6 +7,8 @@ import type { PreviewDevice } from "./PreviewViewportFrame";
 export interface TikTokPostPreviewProps {
   accountName: string;
   caption: string;
+  /** Danh sách URL ảnh cho bài ảnh TikTok (dạng carousel ảnh dọc, dùng khi không có videoUrl). */
+  imageUrls?: readonly string[];
   videoUrl?: string | null;
   videoPosterUrl?: string | null;
   /** Kích thước gốc của video/ảnh bìa (nếu đã biết) để dựng đúng khung ngang 16:9 hoặc dọc 9:16 ngay từ đầu. */
@@ -138,11 +140,29 @@ function ShareIcon() {
   );
 }
 
+function ChevronHorizontalIcon({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="h-3.5 w-3.5"
+    >
+      {direction === "left" ? <path d="m12.5 5-5 5 5 5" /> : <path d="m7.5 5 5 5-5 5" />}
+    </svg>
+  );
+}
+
 const DESKTOP_NAV_ITEMS = ["Đề xuất", "Khám phá", "Đã follow", "Bạn bè", "Tải lên", "Hồ sơ"] as const;
 
 export function TikTokPostPreview({
   accountName,
   caption,
+  imageUrls = [],
   videoUrl = null,
   videoPosterUrl = null,
   videoWidth = null,
@@ -151,6 +171,24 @@ export function TikTokPostPreview({
   device = "mobile",
 }: TikTokPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
+  const cleanImageUrls = imageUrls.filter(
+    (url): url is string => typeof url === "string" && url.trim().length > 0,
+  );
+  const isPhotoMode = !videoUrl && cleanImageUrls.length > 0;
+  const photoKey = cleanImageUrls.join("|");
+  const [slideState, setSlideState] = useState<{ key: string; index: number }>({
+    key: photoKey,
+    index: 0,
+  });
+  const activeSlideIndex =
+    slideState.key === photoKey
+      ? Math.min(Math.max(0, slideState.index), Math.max(0, cleanImageUrls.length - 1))
+      : 0;
+  const goToSlide = (nextIdx: number) => {
+    const clamped = Math.min(Math.max(0, nextIdx), Math.max(0, cleanImageUrls.length - 1));
+    setSlideState({ key: photoKey, index: clamped });
+  };
+
   const mediaKey = videoUrl ?? videoPosterUrl ?? "";
   const [measured, setMeasured] = useState<{
     key: string;
@@ -162,7 +200,9 @@ export function TikTokPostPreview({
     measured && measured.key === mediaKey ? measured.width : videoWidth;
   const effectiveHeight =
     measured && measured.key === mediaKey ? measured.height : videoHeight;
-  const orientation = resolveTikTokVideoOrientation(effectiveWidth, effectiveHeight);
+  const orientation: TikTokVideoOrientation = isPhotoMode
+    ? "portrait"
+    : resolveTikTokVideoOrientation(effectiveWidth, effectiveHeight);
   const isLandscape = orientation === "landscape";
 
   const { displayName, handle } = formatTikTokAccountLabel(accountName);
@@ -176,6 +216,84 @@ export function TikTokPostPreview({
     if (width > 0 && height > 0) {
       setMeasured({ key: mediaKey, width, height });
     }
+  };
+
+  const renderPhotoCarousel = () => {
+    const total = cleanImageUrls.length;
+    const currentUrl = cleanImageUrls[activeSlideIndex];
+    const maxDots = Math.min(total, 10);
+    return (
+      <div
+        data-tiktok-photo-carousel="true"
+        className="relative flex h-full w-full items-center justify-center bg-black"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={currentUrl}
+          alt={`Ảnh ${activeSlideIndex + 1}/${total} bài TikTok của ${displayName}`}
+          className="block h-full w-full object-contain"
+        />
+
+        {total > 1 && (
+          <>
+            <span className="absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">
+              {activeSlideIndex + 1}/{total}
+            </span>
+
+            {activeSlideIndex > 0 && (
+              <button
+                type="button"
+                aria-label="Ảnh trước"
+                onClick={() => goToSlide(activeSlideIndex - 1)}
+                className="absolute left-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <ChevronHorizontalIcon direction="left" />
+              </button>
+            )}
+
+            {activeSlideIndex < total - 1 && (
+              <button
+                type="button"
+                aria-label="Ảnh tiếp theo"
+                onClick={() => goToSlide(activeSlideIndex + 1)}
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <ChevronHorizontalIcon direction="right" />
+              </button>
+            )}
+
+            <div
+              data-tiktok-photo-dots="true"
+              className={[
+                "absolute inset-x-0 flex items-center justify-center gap-1.5 px-3",
+                isMobile ? "bottom-2.5" : "bottom-2",
+              ].join(" ")}
+            >
+              {Array.from({ length: maxDots }, (_, dotIdx) => {
+                const isActiveDot =
+                  total <= 10
+                    ? dotIdx === activeSlideIndex
+                    : dotIdx === Math.round((activeSlideIndex / (total - 1)) * (maxDots - 1));
+                return (
+                  <button
+                    key={dotIdx}
+                    type="button"
+                    aria-label={`Xem ảnh ${dotIdx + 1}`}
+                    onClick={() => {
+                      if (total <= 10) goToSlide(dotIdx);
+                    }}
+                    className={[
+                      "h-1.5 rounded-full transition-all",
+                      isActiveDot ? "w-3 bg-white" : "w-1.5 bg-white/45",
+                    ].join(" ")}
+                  />
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+    );
   };
 
   const renderMediaElement = () =>
@@ -192,11 +310,13 @@ export function TikTokPostPreview({
         aria-label={`Video TikTok của ${displayName}`}
         className="block h-full w-full bg-black object-contain"
       />
+    ) : isPhotoMode ? (
+      renderPhotoCarousel()
     ) : videoPosterUrl ? (
       /* eslint-disable-next-line @next/next/no-img-element */
       <img
         src={videoPosterUrl}
-        alt={`Ảnh bìa video TikTok của ${displayName}`}
+        alt={`Ảnh bìa bài TikTok của ${displayName}`}
         onLoad={(event) => {
           handleVideoMetadata(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight);
         }}
@@ -204,8 +324,8 @@ export function TikTokPostPreview({
       />
     ) : (
       <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-4 text-center text-caption text-white/75">
-        <span>Chưa có video đính kèm</span>
-        <span className="text-[12px] text-white/55">TikTok chỉ đăng video</span>
+        <span>Chưa có ảnh hoặc video đính kèm</span>
+        <span className="text-[12px] text-white/55">Thêm ảnh hoặc video để xem trước</span>
       </div>
     );
 
@@ -371,11 +491,11 @@ export function TikTokPostPreview({
             >
               {renderMediaElement()}
 
-              {/* Tên tài khoản + Follow + caption dưới-trái TRONG video, đặt trên thanh phát với nền mờ chuyển đen */}
+              {/* Tên tài khoản + Follow + caption dưới-trái TRONG khung media */}
               <div
                 className={[
                   "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pt-10 text-left",
-                  videoUrl ? "pb-12" : "pb-3",
+                  videoUrl ? "pb-12" : isPhotoMode && cleanImageUrls.length > 1 ? "pb-7" : "pb-3",
                 ].join(" ")}
               >
                 <div className={isLandscape ? "max-w-[78%]" : "max-w-full"}>

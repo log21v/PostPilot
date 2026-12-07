@@ -95,6 +95,7 @@ vi.mock("./instagram", () => ({
 }));
 
 const mockPublishTikTokVideo = vi.fn();
+const mockPublishTikTokPhotos = vi.fn();
 vi.mock("./tiktok", () => {
   class TikTokInputError extends Error {
     readonly channel = "tiktok";
@@ -126,8 +127,23 @@ vi.mock("./tiktok", () => {
     TikTokRejectionError,
     TikTokUnknownError,
     publishTikTokVideo: (...args: unknown[]) => mockPublishTikTokVideo(...args),
+    publishTikTokPhotos: (...args: unknown[]) => mockPublishTikTokPhotos(...args),
   };
 });
+
+const mockSignTikTokMediaToken = vi.fn((...args: unknown[]) => {
+  void args;
+  return "signed-tok.sig";
+});
+const mockBuildTikTokMediaProxyUrl = vi.fn(
+  (token: string, index: number) =>
+    `https://post-pilot-azure-ten.vercel.app/api/tiktok-media/${token}/${index}`,
+);
+vi.mock("./tiktokMediaToken", () => ({
+  signTikTokMediaToken: (...args: unknown[]) => mockSignTikTokMediaToken(...args),
+  buildTikTokMediaProxyUrl: (token: string, index: number) =>
+    mockBuildTikTokMediaProxyUrl(token, index),
+}));
 
 const mockEnsureValidTikTokAccessToken = vi.fn();
 vi.mock("./tiktokOAuth", () => {
@@ -886,6 +902,69 @@ describe("publishApprovedItem — rẽ nhánh video (Facebook video & Instagram 
         status: "success",
         postId: "pub_ws_1",
         publishId: "pub_ws_1",
+        privacyLevel: "SELF_ONLY",
+      }),
+    ]);
+  });
+
+  it("router TikTok chọn publishTikTokPhotos cho bài ảnh (dùng URL proxy đã ký) và publishTikTokVideo cho bài video", async () => {
+    const ttPhoto = makeVariant("tiktok", { assetIds: ["img-tt-1", "img-tt-2"] });
+    setupApproved([ttPhoto]);
+    scenario.connections.tiktok = {
+      id: "conn-tt-workspace",
+      open_id: "open-long-1",
+      token_encrypted: "enc-tiktok-ws",
+      token_expires_at: "2099-01-01T00:00:00.000Z",
+      refresh_token_encrypted: "enc-refresh-ws",
+      refresh_token_expires_at: "2099-01-01T00:00:00.000Z",
+      status: "active",
+    };
+    scenario.assets["img-tt-1"] = {
+      id: "img-tt-1",
+      storage_path: `${WORKSPACE}/img-tt-1.jpg`,
+      kind: "edited",
+      mime_type: "image/jpeg",
+    };
+    scenario.assets["img-tt-2"] = {
+      id: "img-tt-2",
+      storage_path: `${WORKSPACE}/img-tt-2.jpg`,
+      kind: "edited",
+      mime_type: "image/jpeg",
+    };
+    mockEnsureValidTikTokAccessToken.mockResolvedValue({ accessToken: "act-ws", refreshed: false });
+    mockPublishTikTokPhotos.mockResolvedValue({
+      outcome: "complete",
+      publishId: "p_pub_photo_9",
+      platformPostId: "p_pub_photo_9",
+      privacyLevel: "SELF_ONLY",
+      sandboxOnly: true,
+      hasPublicLink: false,
+    });
+
+    const result = await publishApprovedItem(WORKSPACE, ITEM, ACTOR, {
+      tiktokPrivacyLevel: "SELF_ONLY",
+    });
+
+    expect(result.status).toBe("success");
+    expect(mockPublishTikTokVideo).not.toHaveBeenCalled();
+    expect(mockPublishTikTokPhotos).toHaveBeenCalledTimes(1);
+    expect(mockPublishTikTokPhotos).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accessToken: "act-ws",
+        caption: String(ttPhoto.body),
+        requestedPrivacyLevel: "SELF_ONLY",
+        photoUrls: [
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/signed-tok.sig/0",
+          "https://post-pilot-azure-ten.vercel.app/api/tiktok-media/signed-tok.sig/1",
+        ],
+      }),
+    );
+    expect(result.channels).toEqual([
+      expect.objectContaining({
+        channel: "tiktok",
+        status: "success",
+        postId: "p_pub_photo_9",
+        publishId: "p_pub_photo_9",
         privacyLevel: "SELF_ONLY",
       }),
     ]);

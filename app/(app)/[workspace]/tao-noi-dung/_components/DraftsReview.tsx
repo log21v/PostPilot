@@ -1663,6 +1663,7 @@ function DraftCard({
                   <TikTokPostPreview
                     accountName={resolveInstagramUsername(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
+                    imageUrls={channelPreviewUrls}
                     videoUrl={channelVideoPreview?.videoUrl ?? null}
                     videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     privacyLevel="SELF_ONLY"

@@ -24,13 +24,16 @@ import {
   publishInstagramReel,
 } from "./instagram";
 import {
+  publishTikTokPhotos,
   publishTikTokVideo,
   TikTokInputError,
   TikTokRejectionError,
+  type TikTokPhotoPublishResult,
   type TikTokVideoPublishResult,
 } from "./tiktok";
+import { buildTikTokMediaProxyUrl, signTikTokMediaToken } from "./tiktokMediaToken";
 import { ensureValidTikTokAccessToken, TikTokOAuthError } from "./tiktokOAuth";
-import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES } from "./limits";
+import { MAX_FACEBOOK_IMAGES, MAX_INSTAGRAM_IMAGES, MAX_TIKTOK_IMAGES } from "./limits";
 import {
   MAX_VIDEO_BYTES,
   MAX_VIDEO_DURATION_SECONDS,
@@ -176,21 +179,28 @@ export async function runChannel(
       }
     }
     const assetIds = Array.isArray(variant.asset_ids) ? variant.asset_ids : [];
-    const maxImages = channel === "instagram" ? MAX_INSTAGRAM_IMAGES : MAX_FACEBOOK_IMAGES;
+    const maxImages =
+      channel === "instagram"
+        ? MAX_INSTAGRAM_IMAGES
+        : channel === "tiktok"
+          ? MAX_TIKTOK_IMAGES
+          : MAX_FACEBOOK_IMAGES;
     if (assetIds.length < 1) {
       throw new PublishPreflightError(
         "asset",
         channel === "tiktok"
-          ? "TikTok chỉ đăng video. Bài này chưa đính kèm video."
+          ? "Bài đăng TikTok cần ít nhất 1 ảnh hoặc 1 video trong kho riêng."
           : "Bài đăng cần ít nhất 1 ảnh trong kho riêng.",
       );
     }
-    if (channel !== "tiktok" && assetIds.length > maxImages) {
+    if (assetIds.length > maxImages) {
       throw new PublishPreflightError(
         "asset",
         channel === "instagram"
           ? `Instagram chỉ nhận tối đa ${MAX_INSTAGRAM_IMAGES} ảnh. Hãy bớt ảnh hoặc bỏ kênh Instagram.`
-          : `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh.`,
+          : channel === "tiktok"
+            ? `TikTok chỉ nhận tối đa ${MAX_TIKTOK_IMAGES} ảnh mỗi bài.`
+            : `Facebook chỉ nhận tối đa ${MAX_FACEBOOK_IMAGES} ảnh.`,
       );
     }
     if (new Set(assetIds).size !== assetIds.length) {
@@ -234,9 +244,6 @@ export async function runChannel(
           ? "Mỗi bài chỉ được đăng đúng 1 video."
           : "Không thể trộn ảnh và video trong cùng một bài đăng.",
       );
-    }
-    if (channel === "tiktok" && !isVideoPost) {
-      throw new PublishPreflightError("asset", "TikTok chỉ đăng video.");
     }
     if ((channel === "facebook" && !connection.page_id) ||
         (channel === "instagram" && !connection.ig_id)) {
@@ -324,6 +331,53 @@ export async function runChannel(
           onFinalPublishStart,
         });
       }
+    } else if (channel === "tiktok") {
+      for (const asset of orderedAssets) {
+        if (!asset.storage_path.startsWith(`${variant.workspace_id}/`)) {
+          throw new PublishImageError("Ảnh không thuộc thương hiệu này.");
+        }
+      }
+      const mediaToken = signTikTokMediaToken({
+        workspaceId: variant.workspace_id,
+        publishRecordId: claim.record_id,
+      });
+      const photoUrls = orderedAssets.map((_, idx) =>
+        buildTikTokMediaProxyUrl(mediaToken, idx),
+      );
+      const tiktokResult: TikTokPhotoPublishResult = await publishTikTokPhotos({
+        accessToken: token,
+        photoUrls,
+        caption: variant.body,
+        requestedPrivacyLevel: options.tiktokPrivacyLevel,
+        onPublishInitiated: () => {
+          externalCallStarted = true;
+        },
+      });
+      if (tiktokResult.outcome === "processing") {
+        await db
+          .from("publish_records")
+          .update({
+            publish_id: tiktokResult.publishId,
+            privacy_level: tiktokResult.privacyLevel,
+            error: null,
+          })
+          .eq("id", claim.record_id)
+          .eq("workspace_id", variant.workspace_id)
+          .eq("status", "publishing");
+        return {
+          channel: "tiktok",
+          status: "busy",
+          publishId: tiktokResult.publishId,
+          privacyLevel: tiktokResult.privacyLevel,
+          message:
+            "TikTok đang xử lý bài ảnh. Hãy kiểm tra trong ứng dụng TikTok trước khi thử lại.",
+        };
+      }
+      tiktokMeta = {
+        publishId: tiktokResult.publishId,
+        privacyLevel: tiktokResult.privacyLevel,
+      };
+      published = { platformPostId: tiktokResult.platformPostId };
     } else {
       const storagePaths = orderedAssets.map((a) => a.storage_path);
       const isMulti = storagePaths.length >= 2;

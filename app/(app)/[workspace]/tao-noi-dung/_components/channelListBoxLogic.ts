@@ -1,5 +1,10 @@
 // MT-P1: logic thuần cho list box chọn nhiều kênh "Đăng lên" (Facebook, Instagram, TikTok, Email).
-import { MAX_INSTAGRAM_IMAGES, instagramAllowedForImageCount } from "@/lib/publish/limits";
+import {
+  MAX_INSTAGRAM_IMAGES,
+  MAX_TIKTOK_IMAGES,
+  instagramAllowedForImageCount,
+  tiktokAllowedForMedia,
+} from "@/lib/publish/limits";
 
 export type ChannelKey = "facebook" | "instagram" | "tiktok" | "email";
 
@@ -50,6 +55,7 @@ export function formatSelectedChannelsSummary(selection: ChannelSelection): stri
 /** Tính trạng thái hiển thị từng kênh theo số ảnh và việc có video đính kèm hay không. */
 export function getChannelOptionStates(imageCount: number, hasVideo = false): ChannelOptionState[] {
   const igAllowed = instagramAllowedForImageCount(imageCount);
+  const tiktokAllowed = tiktokAllowedForMedia(imageCount, hasVideo);
   return CHANNEL_OPTIONS.map((opt) => {
     if (opt.key === "instagram" && !igAllowed) {
       return {
@@ -58,11 +64,14 @@ export function getChannelOptionStates(imageCount: number, hasVideo = false): Ch
         hiddenLabel: `tạm ẩn (>${MAX_INSTAGRAM_IMAGES} ảnh)`,
       };
     }
-    if (opt.key === "tiktok" && !hasVideo) {
+    if (opt.key === "tiktok" && !tiktokAllowed) {
       return {
         ...opt,
         disabled: true,
-        hiddenLabel: "Cần đính kèm video",
+        hiddenLabel:
+          imageCount > MAX_TIKTOK_IMAGES
+            ? `tạm ẩn (>${MAX_TIKTOK_IMAGES} ảnh)`
+            : "Cần đính kèm ảnh hoặc video",
       };
     }
     return {
@@ -82,7 +91,7 @@ export interface InstagramLimitReconcileResult {
 /**
  * Tự tắt Instagram và ghi nhớ trạng thái cũ khi số ảnh vượt quá 20;
  * khi số ảnh giảm về ≤ 20 thì khôi phục trạng thái cũ (đã chọn thì chọn lại).
- * Nếu không có video đính kèm thì tự tắt TikTok (TikTok chỉ đăng video).
+ * Tự tắt TikTok nếu không có video và số ảnh ngoài khoảng 1–35.
  */
 export function reconcileChannelsForImageCount(
   current: ChannelSelection,
@@ -91,6 +100,7 @@ export function reconcileChannelsForImageCount(
   hasVideo = false,
 ): InstagramLimitReconcileResult {
   const igAllowed = instagramAllowedForImageCount(imageCount);
+  const tiktokAllowed = tiktokAllowedForMedia(imageCount, hasVideo);
   let nextSelection = current;
   let nextRemembered = rememberedInstagram;
 
@@ -107,7 +117,7 @@ export function reconcileChannelsForImageCount(
   }
 
   let tiktokAutoDisabled = false;
-  if (!hasVideo && nextSelection.tiktok) {
+  if (!tiktokAllowed && nextSelection.tiktok) {
     nextSelection = { ...nextSelection, tiktok: false };
     tiktokAutoDisabled = true;
   }

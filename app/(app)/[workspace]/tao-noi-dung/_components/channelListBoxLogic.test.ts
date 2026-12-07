@@ -83,12 +83,27 @@ describe("channelListBoxLogic", () => {
     expect(restoredOff.rememberedInstagram).toBeNull();
   });
 
-  it("TikTok luôn hiện trong danh sách, bị xám khi chưa có video, bật khi có video và tự tắt kèm báo khi gỡ video", () => {
-    const noVideo = getChannelOptionStates(1, false);
-    const tiktokOff = noVideo.find((opt) => opt.key === "tiktok");
-    expect(tiktokOff).toBeDefined();
-    expect(tiktokOff?.disabled).toBe(true);
-    expect(tiktokOff?.hiddenLabel).toBe("Cần đính kèm video");
+  it("TikTok bị xám khi không có ảnh lẫn video, chọn được khi có ảnh (1–35 ảnh) hoặc video, khóa khi >35 ảnh", () => {
+    const empty = getChannelOptionStates(0, false);
+    const tiktokEmpty = empty.find((opt) => opt.key === "tiktok");
+    expect(tiktokEmpty).toBeDefined();
+    expect(tiktokEmpty?.disabled).toBe(true);
+    expect(tiktokEmpty?.hiddenLabel).toBe("Cần đính kèm ảnh hoặc video");
+
+    const withOneImage = getChannelOptionStates(1, false);
+    const tiktokWithImg = withOneImage.find((opt) => opt.key === "tiktok");
+    expect(tiktokWithImg?.disabled).toBe(false);
+    expect(tiktokWithImg?.hiddenLabel).toBeNull();
+
+    const with35Images = getChannelOptionStates(35, false);
+    const tiktok35 = with35Images.find((opt) => opt.key === "tiktok");
+    expect(tiktok35?.disabled).toBe(false);
+    expect(tiktok35?.hiddenLabel).toBeNull();
+
+    const with36Images = getChannelOptionStates(36, false);
+    const tiktok36 = with36Images.find((opt) => opt.key === "tiktok");
+    expect(tiktok36?.disabled).toBe(true);
+    expect(tiktok36?.hiddenLabel).toBe("tạm ẩn (>35 ảnh)");
 
     const withVideo = getChannelOptionStates(0, true);
     const tiktokOn = withVideo.find((opt) => opt.key === "tiktok");
@@ -97,9 +112,13 @@ describe("channelListBoxLogic", () => {
     expect(tiktokOn?.hiddenLabel).toBeNull();
 
     const selectedWithTikTok = { facebook: true, instagram: true, tiktok: true, email: false };
-    const afterRemoveVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, false);
-    expect(afterRemoveVideo.selection.tiktok).toBe(false);
-    expect(afterRemoveVideo.tiktokAutoDisabled).toBe(true);
+    const afterRemoveAll = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, false);
+    expect(afterRemoveAll.selection.tiktok).toBe(false);
+    expect(afterRemoveAll.tiktokAutoDisabled).toBe(true);
+
+    const keepWithImages = reconcileChannelsForImageCount(selectedWithTikTok, 3, null, false);
+    expect(keepWithImages.selection.tiktok).toBe(true);
+    expect(keepWithImages.tiktokAutoDisabled).toBe(false);
 
     const keepWithVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, true);
     expect(keepWithVideo.selection.tiktok).toBe(true);

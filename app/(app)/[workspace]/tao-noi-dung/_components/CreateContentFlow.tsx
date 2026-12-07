@@ -781,7 +781,7 @@ export function CreateContentFlow({
       setAttachedImages(next);
 
       // Tự tắt Instagram & ghi nhớ trạng thái cũ khi số ảnh > 20; khôi phục khi giảm về ≤ 20.
-      // Tự tắt TikTok nếu không có video đính kèm (TikTok chỉ đăng video).
+      // Tự tắt TikTok nếu không có video và số ảnh ngoài khoảng 1–35.
       const nextActiveCount = countActiveAttachedImages(next);
       const nextHasVideo = hasAttachedVideo(next);
       const { selection: nextChannels, rememberedInstagram, tiktokAutoDisabled } =
@@ -797,8 +797,12 @@ export function CreateContentFlow({
         setChannels(nextChannels);
       }
       if (tiktokAutoDisabled) {
-        setChannelAutoNotice("Đã tự bỏ chọn TikTok vì bài không còn video đính kèm.");
-      } else if (nextHasVideo) {
+        setChannelAutoNotice(
+          nextActiveCount > 35
+            ? "Đã tự bỏ chọn TikTok vì bài vượt quá giới hạn 35 ảnh."
+            : "Đã tự bỏ chọn TikTok vì bài chưa có ảnh hoặc video đính kèm.",
+        );
+      } else if (nextHasVideo || nextActiveCount > 0) {
         setChannelAutoNotice(null);
       }
 
@@ -2246,7 +2250,7 @@ export function CreateContentFlow({
                     {channelAutoNotice}
                   </p>
                 )}
-                {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
+                {(hasVideoAttached || activeImageCount > 0) && channels.tiktok && tiktokStatus.loaded && (
                   <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
                     {tiktokStatus.connected && tiktokStatus.missingPublishScope ? (
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2482,6 +2486,7 @@ export function CreateContentFlow({
                   <TikTokPostPreview
                     accountName={tiktokStatus.accountName || resolveInstagramUsername(data.workspaceName)}
                     caption={validActivePreview.caption}
+                    imageUrls={validActivePreview.imageUrls}
                     videoUrl={validActivePreview.videoUrl ?? null}
                     videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     privacyLevel="SELF_ONLY"
@@ -2580,7 +2585,7 @@ export function CreateContentFlow({
               {tiktokNotice}
             </p>
           )}
-          {hasVideoAttached && channels.tiktok && tiktokStatus.loaded && (
+          {(hasVideoAttached || activeImageCount > 0) && channels.tiktok && tiktokStatus.loaded && (
             <div className="rounded-control border border-border bg-background px-3 py-2 text-caption">
               {tiktokStatus.connected && tiktokStatus.missingPublishScope ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">

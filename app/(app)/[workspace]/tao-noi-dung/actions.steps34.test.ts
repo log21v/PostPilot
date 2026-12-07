@@ -351,13 +351,13 @@ describe("nhiều ảnh — schema generateVariantsAction và submitForApprovalA
       expect.anything(),
     );
 
-    // Quá 30 ảnh → từ chối ở schema, không gọi Gemini
-    const tooMany = Array.from({ length: 31 }, (_, i) => uuid(i + 1));
+    // Quá 35 ảnh (MAX_SOCIAL_IMAGES_HARD) → từ chối ở schema, không gọi Gemini
+    const tooMany = Array.from({ length: 36 }, (_, i) => uuid(i + 1));
     const rTooMany = await generateVariantsAction({ ...WRITE, socialAssetIds: tooMany });
     expect(rTooMany.ok).toBe(false);
   });
 
-  it("submitForApprovalAction nhận assetIds nhiều ảnh (<= 30), bỏ trùng giữ thứ tự đầu tiên, chặn > 30", async () => {
+  it("submitForApprovalAction nhận assetIds nhiều ảnh (<= 35), bỏ trùng giữ thứ tự đầu tiên, chặn > 35", async () => {
     const u1 = uuid(1);
     const u2 = uuid(2);
     const u3 = uuid(3);
@@ -385,7 +385,7 @@ describe("nhiều ảnh — schema generateVariantsAction và submitForApprovalA
       }),
     );
 
-    const tooMany = Array.from({ length: 31 }, (_, i) => uuid(i + 1));
+    const tooMany = Array.from({ length: 36 }, (_, i) => uuid(i + 1));
     const bad = await submitForApprovalAction({
       ...baseSubmit,
       variants: [{ ...baseSubmit.variants[0], assetIds: tooMany }],
