@@ -5,7 +5,12 @@
 //
 // Chạy (từ thư mục repo):
 //   npx tsx --conditions=react-server --env-file=.env.local scripts/qc-ho-so-dn.ts [đường-dẫn-file-kết-quả.md]
+// Lưu hồ sơ vào thương hiệu thử (giống màn Cài đặt: lưu thông tin → AI lập hồ sơ → xác nhận, đứng tên qc-duyet):
+//   QC_LUU=1 [QC_ONLY=thu-qc-2] npx tsx --conditions=react-server --env-file=.env.local scripts/qc-ho-so-dn.ts
+// (ghi DB: chỉ dùng cho thương hiệu thử thu-qc-*).
 import { writeFileSync } from "node:fs";
+import { confirmBusinessProfile, generateAndSaveBusinessProfile, saveBusinessInput } from "@/lib/pipeline/businessProfileServer";
+import { createAdminClient } from "@/lib/supabase/server";
 import { codeChecks } from "@/lib/checks/draftChecks";
 import { brandAllowedNumberTexts } from "@/lib/checks/reviewDrafts";
 import type { CheckFlag } from "@/lib/checks/types";
@@ -178,7 +183,26 @@ function scoreDraft(
   };
 }
 
+async function saveProfiles() {
+  const db = createAdminClient();
+  const { data: users } = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
+  const reviewer = users?.users.find((u) => u.email === "qc-duyet@postpilot.example.com");
+  if (!reviewer) throw new Error("Chưa có tài khoản qc-duyet (chạy scripts/tao-tai-khoan-qc.ts trước).");
+  const only = process.env.QC_ONLY;
+  for (const biz of BUSINESSES.filter((b) => !only || b.slug === only)) {
+    if (!biz.slug.startsWith("thu-qc-")) continue;
+    const { data: ws } = await db.from("workspaces").select("id").eq("slug", biz.slug).single();
+    if (!ws) throw new Error(`Không thấy thương hiệu ${biz.slug}.`);
+    const input = await saveBusinessInput(db, ws.id, biz.input);
+    const gen = await generateAndSaveBusinessProfile(db, ws.id, input, { cache: false, onUsage: onUsage("hydrogen") });
+    await confirmBusinessProfile(db, ws.id, reviewer.id, gen.input, gen.profile);
+    console.log(`Đã lưu và xác nhận hồ sơ ${input.brandName} vào ${biz.slug} (${gen.model}).`);
+  }
+  console.log(`Gemini: ${usages.length} lượt.`);
+}
+
 async function main() {
+  if (process.env.QC_LUU === "1") return saveProfiles();
   const out: string[] = ["# QC Hồ sơ DN — 3 doanh nghiệp giả định", "", `Chạy lúc ${new Date().toISOString()}.`, ""];
   const summary: string[] = ["| Doanh nghiệp | Bản | Đạt / tổng tiêu chí | Cờ Phải sửa | Từ ngữ ngành (số cụm) |", "|---|---|---|---|---|"];
 
