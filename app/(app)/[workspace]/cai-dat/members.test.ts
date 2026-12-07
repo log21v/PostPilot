@@ -55,23 +55,80 @@ describe("Kết nối nền tảng — trạng thái thật Facebook, Instagram,
   it("đủ 3 kênh; TikTok hết hạn theo refresh token; kênh chưa có là Chưa kết nối", async () => {
     const now = Date.parse("2026-12-07T00:00:00Z");
     const db = {
-      from() {
-        const chain: Record<string, unknown> = {};
-        chain.select = () => chain;
-        chain.eq = async () => ({
-          data: [
-            { channel: "facebook", status: "active", account_name: "Trang A", token_expires_at: null, refresh_token_expires_at: null },
-            { channel: "tiktok", status: "active", account_name: null, token_expires_at: "2026-12-06T00:00:00Z", refresh_token_expires_at: "2027-01-01T00:00:00Z" },
-          ],
-          error: null,
-        });
+      from(table: string) {
+        const filters: Record<string, unknown> = {};
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq(col: string, val: unknown) {
+            filters[col] = val;
+            return chain;
+          },
+          in: () => chain,
+          limit: () => chain,
+          maybeSingle: async () => ({ data: null, error: null }),
+          then(resolve: (v: unknown) => unknown) {
+            if (table === "channel_connections" && filters.workspace_id === "ws") {
+              return Promise.resolve({
+                data: [
+                  { channel: "facebook", status: "active", account_name: "Trang A", token_expires_at: null, refresh_token_expires_at: null },
+                  { channel: "tiktok", status: "active", account_name: null, token_expires_at: "2026-12-06T00:00:00Z", refresh_token_expires_at: "2027-01-01T00:00:00Z" },
+                ],
+                error: null,
+              }).then(resolve);
+            }
+            return Promise.resolve({ data: [], error: null }).then(resolve);
+          },
+        };
         return chain;
       },
     } as unknown as SupabaseClient;
     expect(await loadChannelStatuses(db, "ws", now)).toEqual([
-      { channel: "facebook", connected: true, accountName: "Trang A", expired: false },
-      { channel: "instagram", connected: false, accountName: null, expired: false },
-      { channel: "tiktok", connected: true, accountName: null, expired: false },
+      { channel: "facebook", connected: true, accountName: "Trang A", expired: false, shared: false, sourceWorkspaceName: null },
+      { channel: "instagram", connected: false, accountName: null, expired: false, shared: false, sourceWorkspaceName: null },
+      { channel: "tiktok", connected: true, accountName: null, expired: false, shared: false, sourceWorkspaceName: null },
+    ]);
+  });
+
+  it("rơi về kết nối dùng chung của workspace demo và đánh dấu shared=true", async () => {
+    const now = Date.parse("2026-12-07T00:00:00Z");
+    const db = {
+      from(table: string) {
+        const filters: Record<string, unknown> = {};
+        const chain: Record<string, unknown> = {
+          select: () => chain,
+          eq(col: string, val: unknown) {
+            filters[col] = val;
+            return chain;
+          },
+          in: () => chain,
+          limit: () => chain,
+          maybeSingle: async () => {
+            if (table === "workspaces") {
+              return { data: { id: "ws-demo", name: "Ecomdy (demo)", slug: "ecomdy-demo" }, error: null };
+            }
+            return { data: null, error: null };
+          },
+          then(resolve: (v: unknown) => unknown) {
+            if (table === "channel_connections" && filters.workspace_id === "ws-demo") {
+              return Promise.resolve({
+                data: [
+                  { channel: "facebook", status: "active", account_name: "gic2026", token_expires_at: null, refresh_token_expires_at: null },
+                  { channel: "instagram", status: "active", account_name: "busibuggers", token_expires_at: null, refresh_token_expires_at: null },
+                  { channel: "tiktok", status: "active", account_name: "TikTok Demo", token_expires_at: null, refresh_token_expires_at: "2027-01-01T00:00:00Z" },
+                ],
+                error: null,
+              }).then(resolve);
+            }
+            return Promise.resolve({ data: [], error: null }).then(resolve);
+          },
+        };
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+    expect(await loadChannelStatuses(db, "ws-new", now)).toEqual([
+      { channel: "facebook", connected: true, accountName: "gic2026", expired: false, shared: true, sourceWorkspaceName: "Ecomdy (demo)" },
+      { channel: "instagram", connected: true, accountName: "busibuggers", expired: false, shared: true, sourceWorkspaceName: "Ecomdy (demo)" },
+      { channel: "tiktok", connected: true, accountName: "TikTok Demo", expired: false, shared: true, sourceWorkspaceName: "Ecomdy (demo)" },
     ]);
   });
 });

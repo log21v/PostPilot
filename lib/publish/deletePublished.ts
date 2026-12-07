@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DeleteItemError, permanentlyDeleteContentItem } from "@/lib/approval/cleanup";
+import { resolveChannelConnection } from "@/lib/connections/sharedConnections";
 import { serverEnv } from "@/lib/env";
 import { invalidateWorkspacePlanFeedCache } from "@/lib/platform-feed/cache";
 import { fetchInstagramMediaPermalink } from "@/lib/platform-feed/instagram";
@@ -70,15 +71,15 @@ async function loadActiveConnection(
   workspaceId: string,
   channel: ChannelType,
 ): Promise<ChannelConnectionRow | null> {
-  const { data } = await db
-    .from("channel_connections")
-    .select("channel,token_encrypted,token_expires_at,status")
-    .eq("workspace_id", workspaceId)
-    .eq("channel", channel)
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
-  return (data as ChannelConnectionRow | null) ?? null;
+  const resolved = await resolveChannelConnection(db, workspaceId, channel);
+  if (!resolved) return null;
+  const conn = resolved.connection;
+  return {
+    channel: conn.channel,
+    token_encrypted: conn.token_encrypted,
+    token_expires_at: conn.token_expires_at,
+    status: conn.status,
+  };
 }
 
 function resolveValidToken(conn: ChannelConnectionRow | null, channel: ChannelType): {

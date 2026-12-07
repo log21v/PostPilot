@@ -52,6 +52,7 @@ const FUNNEL_CTA: Record<"tofu" | "mofu" | "bofu", string> = {
 const GOAL_FUNNEL: Record<string, "tofu" | "mofu" | "bofu"> = {
   awareness: "tofu",
   community: "tofu",
+  launch: "tofu",
   leads: "mofu",
   sales: "bofu",
   retention: "bofu",

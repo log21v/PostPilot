@@ -15,8 +15,13 @@ const REWARD = String.raw`để\s+(?:nhận|được\s+(?:nhận|tặng)|có\s+c
 export const ENGAGEMENT_BAIT_PATTERNS: readonly RegExp[] = [
   // Tag bạn bè: "tag 3 người bạn", "tag ngay bạn thân", "gắn thẻ 2 người bạn", "@ 3 người bạn".
   /(?<![\p{L}\p{N}_])(?:tag|gắn\s+thẻ|@)\s*(?:ngay\s+)?(?:\d+\s+)?(?:người\s+bạn|bạn\s+bè|bạn\s+thân|đứa\s+bạn|người\s+ấy|bạn(?=$|[^\p{L}\p{N}_]))/giu,
-  // Bình luận theo mã để nhận: "comment QUÀ để nhận", "cmt số 1 để nhận", "bình luận 'có' để được tặng".
-  new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:comment|cmt|bình\s+luận|còm)\s+[^.!?\n]{1,40}?\s+${REWARD}`, "giu"),
+  // Bình luận theo mã để nhận: "comment QUÀ để nhận", "comment để nhận quà", "cmt số 1 để nhận", "bình luận 'có' để được tặng".
+  new RegExp(String.raw`(?<![\p{L}\p{N}_])(?:comment|cmt|bình\s+luận|còm)\s+(?:[^.!?\n]{1,40}?\s+)?${REWARD}`, "giu"),
+  // Follow/theo dõi để xem phần tiếp theo hoặc nhận quà: "follow để xem phần 2", "theo dõi kênh để xem tiếp", "follow để nhận quà".
+  new RegExp(
+    String.raw`(?<![\p{L}\p{N}_])(?:follow|theo\s+dõi)(?:\s+[\p{L}\p{N}_-]+){0,3}\s+(?:để\s+xem(?:\s+(?:tiếp|thêm|phần\s*\d+|p\d+|part\s*\d+|tập\s*\d+))?|${REWARD})`,
+    "giu",
+  ),
   // Thích/chia sẻ có điều kiện: "like nếu", "share để nhận", "thả tim nếu", "chia sẻ bài viết này để nhận".
   new RegExp(
     String.raw`(?<![\p{L}\p{N}_])(?:like|thích|thả\s+(?:tim|cảm\s+xúc|haha|like)|chia\s+sẻ|share|react)(?:\s+(?:bài\s+viết(?:\s+này)?|bài\s+này|ngay|về\s+(?:tường|trang\s+cá\s+nhân)|công\s+khai)){0,2}\s+(?:nếu|${REWARD})`,
@@ -73,8 +78,10 @@ export function checkEngagementBait(channel: Channel, text: string): CheckFlag[]
       suggestion: "Đổi sang lời mời tương tác tự nhiên như mời đặt câu hỏi, chia sẻ trải nghiệm hoặc nhắn tin nhận tư vấn.",
       overridable: true,
       detected_by: "code",
-      // D60: nguồn ghi là Instagram §2.3 cho mọi kênh (file Facebook không có mục này; Meta áp dụng chung).
-      policy_source: formatPolicySource(POLICY_SOURCES.igEngagementBait),
+      // D60: FB/IG ghi nguồn Instagram §2.3 (Meta áp dụng chung); TikTok ghi nguồn CHINH_SACH_TIKTOK_2026.md §2.2.
+      policy_source: formatPolicySource(
+        channel === "tiktok" ? POLICY_SOURCES.tiktokEngagementBait : POLICY_SOURCES.igEngagementBait,
+      ),
     });
   }
   return flags;

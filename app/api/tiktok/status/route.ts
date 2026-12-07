@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireWorkspace } from "@/lib/auth/workspaces";
 import { ForbiddenError } from "@/lib/auth/membership";
+import { resolveChannelConnection } from "@/lib/connections/sharedConnections";
 import { createAdminClient } from "@/lib/supabase/server";
 import {
   ensureValidTikTokAccessToken,
@@ -31,57 +32,18 @@ export async function GET(request: NextRequest) {
     throw error;
   }
 
-  const canConnect = member.role === "admin";
+  const isAdmin = member.role === "admin";
   const includeCreatorInfo = request.nextUrl.searchParams.get("creatorInfo") === "1";
   const db = createAdminClient();
-  const baseSelect =
-    "id,open_id,account_name,token_encrypted,token_expires_at,refresh_token_encrypted,refresh_token_expires_at,status";
-  type TikTokStatusConnRow = {
-    id: string;
-    open_id: string | null;
-    account_name: string | null;
-    token_encrypted: string;
-    token_expires_at: string | null;
-    refresh_token_encrypted: string | null;
-    refresh_token_expires_at: string | null;
-    status: string;
-    granted_scope?: string | null;
-  };
-  let conn: TikTokStatusConnRow | null = null;
-  let error: { code?: string; message?: string } | null = null;
+  const resolved = await resolveChannelConnection(db, member.workspace_id, "tiktok");
+  const conn = resolved?.connection ?? null;
 
-  const firstQuery = await db
-    .from("channel_connections")
-    .select(`${baseSelect},granted_scope`)
-    .eq("workspace_id", member.workspace_id)
-    .eq("channel", "tiktok")
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
-
-  if (
-    firstQuery.error &&
-    (firstQuery.error.code === "42703" || firstQuery.error.message?.includes("granted_scope"))
-  ) {
-    const fallbackQuery = await db
-      .from("channel_connections")
-      .select(baseSelect)
-      .eq("workspace_id", member.workspace_id)
-      .eq("channel", "tiktok")
-      .eq("status", "active")
-      .limit(1)
-      .maybeSingle();
-    conn = (fallbackQuery.data as TikTokStatusConnRow | null) ?? null;
-    error = fallbackQuery.error;
-  } else {
-    conn = (firstQuery.data as TikTokStatusConnRow | null) ?? null;
-    error = firstQuery.error;
-  }
-
-  if (error || !conn) {
+  if (!resolved || !conn) {
     return NextResponse.json(
       {
         connected: false,
+        shared: false,
+        sharedSourceWorkspaceName: null,
         accountName: null,
         privacyOptions: ["SELF_ONLY"],
         sandboxOnly: true,
@@ -89,11 +51,14 @@ export async function GET(request: NextRequest) {
         grantedScopes: [],
         missingPublishScope: false,
         missingReadScope: false,
-        canConnect,
+        canConnect: isAdmin,
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   }
+
+  // Workspace dùng kết nối chung không được tự kết nối lại/ghi đè kênh của hệ thống.
+  const canConnect = isAdmin && !resolved.shared;
 
   const accountName = typeof conn.account_name === "string" && conn.account_name.trim()
     ? conn.account_name.trim()
@@ -109,6 +74,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         connected: true,
+        shared: resolved.shared,
+        sharedSourceWorkspaceName: resolved.sourceWorkspaceName,
         accountName,
         privacyOptions: ["SELF_ONLY"],
         sandboxOnly: true,
@@ -123,16 +90,18 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { accessToken } = await ensureValidTikTokAccessToken(db, member.workspace_id, conn);
+    const { accessToken } = await ensureValidTikTokAccessToken(db, resolved.sourceWorkspaceId, conn);
     const creator = await queryTikTokCreatorInfo(accessToken);
-    const resolved = resolveTikTokPrivacyLevel(creator.privacyLevelOptions);
+    const resolvedPrivacy = resolveTikTokPrivacyLevel(creator.privacyLevelOptions);
     return NextResponse.json(
       {
         connected: true,
+        shared: resolved.shared,
+        sharedSourceWorkspaceName: resolved.sourceWorkspaceName,
         accountName: creator.creatorNickname || creator.creatorUsername || accountName,
         privacyOptions: creator.privacyLevelOptions,
-        defaultPrivacyLevel: resolved.privacyLevel,
-        sandboxOnly: resolved.sandboxOnly,
+        defaultPrivacyLevel: resolvedPrivacy.privacyLevel,
+        sandboxOnly: resolvedPrivacy.sandboxOnly,
         maxVideoDurationSec: creator.maxVideoPostDurationSec,
         needsReconnect: false,
         grantedScopes,
@@ -155,6 +124,7 @@ export async function GET(request: NextRequest) {
           err.apiErrorCode === "access_token_invalid"));
     console.warn("[tiktok][status] creator_info_failed", {
       workspaceId: member.workspace_id,
+      shared: resolved.shared,
       errorName: err instanceof Error ? err.name : "unknown",
       code: err instanceof TikTokOAuthError ? err.code : err instanceof TikTokRejectionError ? err.apiErrorCode ?? err.status : undefined,
       logId: err instanceof TikTokRejectionError ? err.logId ?? null : null,
@@ -164,6 +134,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         connected: true,
+        shared: resolved.shared,
+        sharedSourceWorkspaceName: resolved.sourceWorkspaceName,
         accountName,
         privacyOptions: ["SELF_ONLY"],
         defaultPrivacyLevel: "SELF_ONLY",

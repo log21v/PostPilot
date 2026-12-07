@@ -27,17 +27,25 @@ function escapeRegExp(s: string): string {
 /**
  * Tìm các cụm trong `terms` xuất hiện trong `text` như một cụm từ trọn vẹn
  * (không khớp giữa chữ), chuẩn hóa NFC, giữ dấu tiếng Việt và không phân biệt hoa thường.
- * Chỉ so khớp dạng bỏ dấu khi đầu vào hoàn toàn không dấu (hoặc `options.unaccentedInput = true`).
+ * - Mặc định: chỉ so khớp dạng bỏ dấu khi đầu vào hoàn toàn không dấu (hoặc `options.unaccentedInput = true`).
+ * - `options.matchDiacriticInsensitive = true` (dùng cho từ cấm thương hiệu): so khớp cả bản bỏ dấu kể cả khi bài có dấu,
+ *   NHƯNG chỉ áp cho cụm ≥ 2 âm tiết hoặc từ đơn ≥ 5 ký tự (giữ ranh giới từ để tránh báo nhầm từ ngắn như "độc"/"đọc").
+ * - `options.matchJoined = true`: với cụm ≥ 2 âm tiết, bắt thêm dạng viết dính bỏ khoảng trắng (vd "renhat", "rẻnhất").
  * Trả về cụm gốc trong `terms`.
  */
 export function findTerms(
   text: string,
   terms: readonly string[],
-  options?: { unaccentedInput?: boolean },
+  options?: {
+    unaccentedInput?: boolean;
+    matchDiacriticInsensitive?: boolean;
+    matchJoined?: boolean;
+  },
 ): string[] {
   const normalizedText = normalizeForMatch(text);
   const allowUnaccented = options?.unaccentedInput ?? isUnaccented(text);
-  const foldedText = allowUnaccented ? foldVietnamese(text).replace(/\s+/g, " ").trim() : "";
+  const needFolded = allowUnaccented || Boolean(options?.matchDiacriticInsensitive) || Boolean(options?.matchJoined);
+  const foldedText = needFolded ? foldVietnamese(text).replace(/\s+/g, " ").trim() : "";
   const hits: string[] = [];
   for (const term of terms) {
     const t = normalizeForMatch(term);
@@ -47,11 +55,26 @@ export function findTerms(
       hits.push(term);
       continue;
     }
-    if (allowUnaccented) {
-      const ft = foldVietnamese(term).replace(/\s+/g, " ").trim();
-      if (!ft) continue;
+    if (!needFolded) continue;
+    const ft = foldVietnamese(term).replace(/\s+/g, " ").trim();
+    if (!ft) continue;
+    const syllables = ft.split(" ").filter(Boolean);
+    const isMultiSyllable = syllables.length >= 2;
+    const isLongSingleWord = syllables.length === 1 && Array.from(ft).length >= 5;
+
+    if (allowUnaccented || (options?.matchDiacriticInsensitive && (isMultiSyllable || isLongSingleWord))) {
       const fre = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(ft)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, "u");
-      if (fre.test(foldedText)) hits.push(term);
+      if (fre.test(foldedText)) {
+        hits.push(term);
+        continue;
+      }
+    }
+    if (options?.matchJoined && isMultiSyllable) {
+      const joined = syllables.join("");
+      const jre = new RegExp(`(^|[^\\p{L}\\p{M}\\p{N}])${escapeRegExp(joined)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, "u");
+      if (jre.test(foldedText)) {
+        hits.push(term);
+      }
     }
   }
   return hits;

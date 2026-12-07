@@ -9,6 +9,7 @@ import {
 } from "@/lib/publish/publish";
 import { fetchTikTokPublishStatus, type TikTokPublishStatusResult } from "@/lib/publish/tiktok";
 import { ensureValidTikTokAccessToken } from "@/lib/publish/tiktokOAuth";
+import { resolveChannelConnection } from "@/lib/connections/sharedConnections";
 import { createAdminClient } from "@/lib/supabase/server";
 import type { ScheduleJob } from "@/lib/types/db";
 
@@ -124,22 +125,16 @@ async function defaultReconcileTikTok(
   workspaceId: string,
   publishId: string,
 ): Promise<TikTokPublishStatusResult> {
-  const { data: connection, error } = await db
-    .from("channel_connections")
-    .select(
-      "id,page_id,ig_id,open_id,token_encrypted,token_expires_at,refresh_token_encrypted,refresh_token_expires_at,status",
-    )
-    .eq("workspace_id", workspaceId)
-    .eq("channel", "tiktok")
-    .eq("status", "active")
-    .limit(1)
-    .maybeSingle();
-
-  if (error || !connection) {
+  const resolved = await resolveChannelConnection(db, workspaceId, "tiktok");
+  if (!resolved) {
     throw new Error("Chưa kết nối tài khoản TikTok để đối soát trạng thái video.");
   }
 
-  const ensured = await ensureValidTikTokAccessToken(db, workspaceId, connection);
+  const ensured = await ensureValidTikTokAccessToken(
+    db,
+    resolved.sourceWorkspaceId,
+    resolved.connection,
+  );
   return fetchTikTokPublishStatus(ensured.accessToken, publishId);
 }
 

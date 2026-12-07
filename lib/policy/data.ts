@@ -12,6 +12,9 @@ import type {
 
 export const POLICY_SOURCE_NOTE = "Tài liệu đội tổng hợp (Long cung cấp 03/12/2026)";
 
+/** Nguồn tài liệu chính sách TikTok (chưa kèm link chính thức). */
+export const TIKTOK_POLICY_SOURCE_NOTE = "docs/chinh-sach/CHINH_SACH_TIKTOK_2026.md, Long cung cấp 07/12/2026";
+
 /** Quy tắc kinh nghiệm của đội ngày 06/12/2026 — KHÔNG phải quy định chính thức của Meta. */
 export const TEAM_EXPERIENCE_SOURCE_NOTE =
   "Quy tắc kinh nghiệm của đội ngày 06/12/2026 (không phải quy định Meta)";
@@ -61,6 +64,7 @@ export const POLICY_OFFICIAL_SOURCES: Readonly<Record<PolicyFileName, PolicyOffi
     ],
     viewedOn: POLICY_OFFICIAL_VIEWED_ON,
   },
+  "CHINH_SACH_TIKTOK_2026.md": null,
   "HUONG_DAN_VIET_LACH_ALGOSPEAK.md": null,
 };
 
@@ -200,6 +204,26 @@ export const POLICY_SOURCES = {
   teamShouting: {
     section: "Quy tắc kinh nghiệm: viết HOA cả câu, lặp dấu chấm than",
     note: TEAM_EXPERIENCE_SOURCE_NOTE,
+  },
+  tiktokPolicy: {
+    file: "CHINH_SACH_TIKTOK_2026.md",
+    section: "Mục 1–4 (Hướng dẫn Cộng đồng, FYP, TikTok Shop & Ads)",
+    note: TIKTOK_POLICY_SOURCE_NOTE,
+  },
+  tiktokCommercialDisclosure: {
+    file: "CHINH_SACH_TIKTOK_2026.md",
+    section: "Mục 1.3 (Công bố Nội dung Thương mại)",
+    note: TIKTOK_POLICY_SOURCE_NOTE,
+  },
+  tiktokEngagementBait: {
+    file: "CHINH_SACH_TIKTOK_2026.md",
+    section: "Mục 2, ý 2 (Câu tương tác lộ liễu)",
+    note: TIKTOK_POLICY_SOURCE_NOTE,
+  },
+  tiktokOffplatform: {
+    file: "CHINH_SACH_TIKTOK_2026.md",
+    section: "Mục 2, ý 3 (Điều hướng ra ngoài nền tảng)",
+    note: TIKTOK_POLICY_SOURCE_NOTE,
   },
 } as const satisfies Record<string, PolicySource>;
 
@@ -653,6 +677,19 @@ export const CHANNEL_POLICY_SUMMARIES: Readonly<Record<PolicyChannel, ChannelPol
       "Quy tắc kinh nghiệm của đội (06/12/2026): không chèn link trong caption, không kéo sang nền tảng khác; tên nền tảng khác chỉ nhắc 1 lần ở dòng tiêu đề.",
     ],
     source: POLICY_SOURCES.igRecommendation,
+  },
+  tiktok: {
+    channel: "tiktok",
+    title: "TikTok",
+    bullets: [
+      "Cấm nhắc/kéo sang nền tảng đối thủ (Shopee, Lazada, Facebook, Zalo, YouTube), hiển thị mã QR, số điện thoại hoặc website ngoài.",
+      "Cấm câu tương tác lộ liễu (follow để xem phần 2, comment để nhận quà, rage-bait) dễ bị chặn đề xuất FYP.",
+      "Cấm nội dung y tế/tài chính chưa kiểm chứng, cam kết hiệu quả 100%, before/after phóng đại hoặc khẳng định chữa khỏi bệnh.",
+      "Cấm lách chữ (t.r.ị m.ụ.n, g.i.ả.m c.â.n, font lạ YayText) — bị đánh lỗi Lách hệ thống.",
+      "Cấm tạo khan hiếm giả, tuyên bố sai sự thật hoặc so sánh dìm hàng đối thủ.",
+      "Nội dung quảng bá sản phẩm/dịch vụ cần nhắc bật Công bố nội dung thương mại khi đăng.",
+    ],
+    source: POLICY_SOURCES.tiktokPolicy,
   },
   email: {
     channel: "email",

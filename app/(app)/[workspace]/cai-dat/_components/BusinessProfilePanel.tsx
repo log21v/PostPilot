@@ -247,7 +247,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
                   htmlFor={`${id}-logo`}
                   aria-disabled={disabled}
                   className={[
-                    "inline-flex min-h-[2.625rem] items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors",
+                    "inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors",
                     disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-primary hover:bg-primary-soft",
                   ].join(" ")}
                 >
@@ -275,7 +275,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
               value={input.industry}
               disabled={disabled}
               onChange={(e) => patch({ industry: e.target.value })}
-              className="w-full min-h-[2.625rem] rounded-control border border-input bg-surface px-2.5 py-2 text-body text-foreground"
+              className="w-full min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
             >
               {INDUSTRIES.map((ind) => (
                 <option key={ind.id} value={ind.id}>
@@ -533,7 +533,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
                       onChange={(e) =>
                         patchProfile({ segments: profile.segments.map((s, j) => (j === i ? { ...s, name: e.target.value } : s)) })
                       }
-                      className="rounded-control border border-input bg-surface px-2 py-1.5 text-body"
+                      className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
                     />
                     <input
                       aria-label={`Tiêu chí nhóm ${i + 1}`}
@@ -543,7 +543,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
                       onChange={(e) =>
                         patchProfile({ segments: profile.segments.map((s, j) => (j === i ? { ...s, criteria: e.target.value } : s)) })
                       }
-                      className="rounded-control border border-input bg-surface px-2 py-1.5 text-body"
+                      className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
                     />
                     <Button
                       disabled={disabled}

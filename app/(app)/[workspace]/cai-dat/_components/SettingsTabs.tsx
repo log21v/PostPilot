@@ -23,11 +23,11 @@ export function SettingsTabs({ profileContent, membersContent, channelsContent }
   const [activeTab, setActiveTab] = useState<SettingsTabKey>("profile");
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <div
         role="tablist"
         aria-label="Mục cài đặt thương hiệu"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        className="flex flex-wrap items-center gap-1 border-b border-border"
       >
         {TABS.map((tab) => {
           const isActive = tab.key === activeTab;
@@ -41,11 +41,11 @@ export function SettingsTabs({ profileContent, membersContent, channelsContent }
                 setActiveTab(tab.key);
               }}
               className={[
-                "flex min-h-touch cursor-pointer items-center justify-center rounded-control border px-4 py-2 text-body font-semibold transition-colors",
+                "inline-flex min-h-touch cursor-pointer items-center gap-2 border-b-2 px-3.5 text-body transition-colors",
                 "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 isActive
-                  ? "border-primary bg-primary-soft text-brand-dark"
-                  : "border-input bg-surface text-foreground hover:border-primary hover:bg-primary-soft",
+                  ? "border-primary font-semibold text-brand-dark"
+                  : "border-transparent font-medium text-muted-foreground hover:text-foreground",
               ].join(" ")}
             >
               {tab.label}
@@ -59,7 +59,6 @@ export function SettingsTabs({ profileContent, membersContent, channelsContent }
       {activeTab === "channels" && channelsContent}
 
       {activeTab === "members" && membersContent}
-
     </div>
   );
 }

@@ -2,11 +2,12 @@
 // Nguồn: Tài liệu đội tổng hợp (Long cung cấp 03/12/2026); link chính thức + ngày xem theo D56 ở `POLICY_OFFICIAL_SOURCES`.
 import type { CheckSeverity } from "@/lib/checks/types";
 
-export type PolicyChannel = "general" | "facebook" | "instagram" | "email";
+export type PolicyChannel = "general" | "facebook" | "instagram" | "tiktok" | "email";
 
 export type PolicyFileName =
   | "CHINH_SACH_FACEBOOK_2026.md"
   | "CHINH_SACH_INSTAGRAM_2026.md"
+  | "CHINH_SACH_TIKTOK_2026.md"
   | "CHINH_SACH_EMAIL_MARKETING.md"
   | "CHU_DE_TU_NGU_NHAY_CAM.md"
   | "HUONG_DAN_VIET_LACH_ALGOSPEAK.md";

@@ -91,7 +91,7 @@ export function MembersPanel({ workspace, members }: { workspace: string; member
                       "Đã đổi vai trò.",
                     )
                   }
-                  className="min-h-touch rounded-control border border-input bg-surface px-2 text-body"
+                  className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
                 >
                   {m.role !== "admin" && m.role !== "editor" && <option value="">{ROLE_LABELS[m.role]}</option>}
                   <option value="admin">Quản trị viên</option>
@@ -137,7 +137,7 @@ export function MembersPanel({ workspace, members }: { workspace: string; member
               value={role}
               disabled={pending}
               onChange={(e) => setRole(e.target.value === "admin" ? "admin" : "editor")}
-              className="min-h-touch rounded-control border border-input bg-surface px-2 text-body"
+              className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
             >
               <option value="editor">Biên tập viên</option>
               <option value="admin">Quản trị viên</option>

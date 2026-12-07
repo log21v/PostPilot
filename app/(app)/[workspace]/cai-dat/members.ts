@@ -4,6 +4,7 @@
 // Thêm thành viên chỉ với tài khoản ĐÃ có (theo email); tạo tài khoản mới vẫn làm ở Supabase Auth.
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { resolveAllChannelConnections } from "@/lib/connections/sharedConnections";
 import type { MembershipRole } from "@/lib/types/db";
 
 export type ManagedRole = "admin" | "editor";
@@ -177,6 +178,10 @@ export interface ChannelStatus {
   connected: boolean;
   accountName: string | null;
   expired: boolean;
+  /** True nếu thương hiệu đang dùng kết nối dùng chung của hệ thống thay vì kết nối riêng. */
+  shared: boolean;
+  /** Tên thương hiệu sở hữu kết nối dùng chung (nếu shared=true). */
+  sourceWorkspaceName: string | null;
 }
 
 /** Tab "Kết nối nền tảng": trạng thái thật của Facebook, Instagram, TikTok (không trả token). */
@@ -185,23 +190,25 @@ export async function loadChannelStatuses(
   workspaceId: string,
   now: number = Date.now(),
 ): Promise<ChannelStatus[]> {
-  const { data, error } = await db
-    .from("channel_connections")
-    .select("channel,status,account_name,token_expires_at,refresh_token_expires_at")
-    .eq("workspace_id", workspaceId);
-  if (error) throw new MemberActionError("Không đọc được kết nối nền tảng.");
-  const rows = (data ?? []) as {
-    channel: string;
-    status: string;
-    account_name: string | null;
-    token_expires_at: string | null;
-    refresh_token_expires_at: string | null;
-  }[];
+  let resolvedMap;
+  try {
+    resolvedMap = await resolveAllChannelConnections(db, workspaceId);
+  } catch {
+    throw new MemberActionError("Không đọc được kết nối nền tảng.");
+  }
   return (["facebook", "instagram", "tiktok"] as const).map((channel) => {
-    const row = rows.find((r) => r.channel === channel && r.status === "active");
+    const resolved = resolvedMap.get(channel);
+    const row = resolved?.connection;
     // TikTok tự làm mới token bằng refresh token: chỉ coi là hết hạn khi refresh token hết hạn.
     const expiry = channel === "tiktok" ? row?.refresh_token_expires_at : row?.token_expires_at;
     const expired = Boolean(row && expiry && Date.parse(expiry) <= now);
-    return { channel, connected: Boolean(row), accountName: row?.account_name ?? null, expired };
+    return {
+      channel,
+      connected: Boolean(row),
+      accountName: row?.account_name ?? null,
+      expired,
+      shared: Boolean(resolved?.shared),
+      sourceWorkspaceName: resolved?.sourceWorkspaceName ?? null,
+    };
   });
 }

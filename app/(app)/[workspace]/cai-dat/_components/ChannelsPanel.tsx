@@ -12,6 +12,10 @@ export interface ChannelStatusView {
   accountName: string | null;
   /** Kết nối đã hết hạn (cần kết nối lại). */
   expired: boolean;
+  /** True nếu thương hiệu đang dùng kết nối dùng chung của hệ thống. */
+  shared?: boolean;
+  /** Tên thương hiệu sở hữu kết nối dùng chung (nếu có). */
+  sourceWorkspaceName?: string | null;
 }
 
 const LABELS: Record<ChannelKey, string> = {
@@ -26,31 +30,41 @@ const linkClass =
 export function ChannelsPanel({ workspace, channels }: { workspace: string; channels: readonly ChannelStatusView[] }) {
   const tiktokHref = `/api/tiktok/connect?workspace=${encodeURIComponent(workspace)}&returnTo=${encodeURIComponent(`/${workspace}/cai-dat`)}`;
   return (
-    <Card title="Kết nối nền tảng" description="Các nền tảng thương hiệu dùng để đăng bài.">
+    <Card padding="default" title="Kết nối nền tảng" description="Các nền tảng thương hiệu dùng để đăng bài và xem số liệu.">
       <ul className="flex flex-col gap-3">
         {channels.map((c) => {
           const ok = c.connected && !c.expired;
+          const isShared = Boolean(c.shared);
           return (
             <li
               key={c.channel}
-              className="flex flex-col gap-3 rounded-control border border-border bg-background p-4 sm:flex-row sm:items-center sm:justify-between"
+              className="flex flex-col gap-3 rounded-control border border-border bg-background p-3.5 sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="flex items-start gap-3">
                 <PlatformIcon platform={c.channel} size={22} />
-                <div>
-                  <p className="text-body font-semibold text-foreground">{LABELS[c.channel]}</p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-body font-semibold text-foreground">{LABELS[c.channel]}</p>
+                    {isShared && (
+                      <span className="rounded-full bg-state-draft-bg px-2.5 py-0.5 text-caption font-semibold text-state-draft">
+                        Dùng chung kết nối của hệ thống
+                      </span>
+                    )}
+                  </div>
                   <p className="mt-0.5 text-caption text-muted-foreground">
                     {ok
                       ? c.accountName
                         ? `Đã kết nối: ${c.accountName}`
                         : "Đã kết nối"
                       : c.expired
-                        ? "Kết nối đã hết hạn, cần kết nối lại để đăng bài."
+                        ? isShared
+                          ? "Kết nối dùng chung đã hết hạn. Nhờ quản trị hệ thống kết nối lại."
+                          : "Kết nối đã hết hạn, cần kết nối lại để đăng bài."
                         : "Chưa kết nối."}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={[
                     "rounded-full px-2.5 py-0.5 text-caption font-semibold",
@@ -59,7 +73,11 @@ export function ChannelsPanel({ workspace, channels }: { workspace: string; chan
                 >
                   {ok ? "✓ Đã kết nối" : c.expired ? "Hết hạn" : "Chưa kết nối"}
                 </span>
-                {c.channel === "tiktok" ? (
+                {isShared ? (
+                  <span className="text-caption text-muted-foreground">
+                    Chỉ quản lý tại thương hiệu nguồn
+                  </span>
+                ) : c.channel === "tiktok" ? (
                   <a href={tiktokHref} className={linkClass}>
                     {ok ? "Kết nối lại" : "Kết nối TikTok"}
                   </a>

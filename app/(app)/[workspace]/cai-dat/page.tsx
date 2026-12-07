@@ -27,19 +27,21 @@ async function SettingsBody({
   } catch (err) {
     if (err instanceof ForbiddenError) {
       return (
-        <Notice
-          tone="action"
-          title="Bạn không có quyền xem trang này"
-          description="Chỉ quản trị viên mới vào được mục Cài đặt. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
-          action={
-            <Link
-              href={`/${workspace}/duyet`}
-              className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              Về Quản lý nội dung
-            </Link>
-          }
-        />
+        <div data-full-bleed-workspace className="w-full px-4 py-4 sm:px-6 lg:px-8">
+          <Notice
+            tone="action"
+            title="Bạn không có quyền xem trang này"
+            description="Chỉ quản trị viên mới vào được mục Cài đặt. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
+            action={
+              <Link
+                href={`/${workspace}/duyet`}
+                className="inline-flex min-h-touch items-center justify-center rounded-control border border-input bg-surface px-3.5 py-1.5 text-body font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                Về Quản lý nội dung
+              </Link>
+            }
+          />
+        </div>
       );
     }
     throw err;
@@ -65,6 +67,8 @@ async function SettingsBody({
     connected: false,
     accountName: null,
     expired: false,
+    shared: false,
+    sourceWorkspaceName: null,
   }));
   try {
     channels = await loadChannelStatuses(createAdminClient(), member.workspace_id);
@@ -90,12 +94,15 @@ async function SettingsBody({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header>
+    <div
+      data-full-bleed-workspace
+      className="flex w-full flex-col gap-5 px-4 py-4 sm:px-6 lg:px-8"
+    >
+      <header className="min-w-0">
         <h1 className="text-page font-semibold text-foreground">
           Cài đặt
         </h1>
-        <p className="mt-2 text-body text-muted-foreground">
+        <p className="mt-0.5 text-body text-muted-foreground">
           Hồ sơ doanh nghiệp, kênh đăng và thành viên cho{" "}
           {workspaceName}.
         </p>
@@ -126,7 +133,13 @@ export default function SettingsPage({
 }: PageProps<"/[workspace]/cai-dat">) {
   return (
     <Suspense
-      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
+      fallback={
+        <div data-full-bleed-workspace className="w-full px-4 py-4 sm:px-6 lg:px-8">
+          <div className="min-h-[200px] rounded-card border border-border bg-surface p-5 text-body text-muted-foreground">
+            Đang tải cài đặt…
+          </div>
+        </div>
+      }
     >
       <SettingsBody params={params} />
     </Suspense>
