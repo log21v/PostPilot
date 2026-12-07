@@ -60,7 +60,7 @@ import {
   formatSelectedChannelsSummary,
   getSelectedChannelKeys,
   reconcileChannelsForImageCount,
-  toggleChannelSelection,
+  toggleChannelSelectionForMedia,
   type ChannelKey,
   type ChannelSelection,
 } from "./channelListBoxLogic";
@@ -677,16 +677,17 @@ export function CreateContentFlow({
   }
 
   function handleToggleChannel(key: ChannelKey) {
-    if (
-      key === "instagram" &&
-      !instagramAllowedForImageCount(countActiveAttachedImages(attachedImagesRef.current))
-    ) {
+    const activeCount = countActiveAttachedImages(attachedImagesRef.current);
+    const hasVideo = hasAttachedVideo(attachedImagesRef.current);
+    const next = toggleChannelSelectionForMedia(
+      channelsRef.current,
+      key,
+      activeCount,
+      hasVideo,
+    );
+    if (next === channelsRef.current) {
       return;
     }
-    if (key === "tiktok" && !hasAttachedVideo(attachedImagesRef.current)) {
-      return;
-    }
-    const next = toggleChannelSelection(channelsRef.current, key);
     channelsRef.current = next;
     setChannels(next);
     setChannelAutoNotice(null);

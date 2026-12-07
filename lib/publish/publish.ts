@@ -509,6 +509,44 @@ export async function runChannel(
   }
 }
 
+/** Đồng bộ trạng thái `variants` và `content_items` sau khi đăng ngay (từ `approved` hoặc `scheduled`). */
+async function syncPublishResultStatuses(
+  db: ReturnType<typeof createAdminClient>,
+  workspaceId: string,
+  itemId: string,
+  variants: readonly PublishVariantRow[],
+  channels: readonly ChannelResult[],
+  overall: "success" | "partial" | "failed",
+): Promise<void> {
+  const nowIso = new Date().toISOString();
+  for (let i = 0; i < variants.length; i += 1) {
+    const outcome = channels[i];
+    if (!outcome) continue;
+    const nextVariantStatus =
+      outcome.status === "success"
+        ? "published"
+        : outcome.status === "busy"
+          ? "publishing"
+          : "error";
+    await db
+      .from("variants")
+      .update({ status: nextVariantStatus, updated_at: nowIso })
+      .eq("id", variants[i].id)
+      .eq("workspace_id", workspaceId);
+  }
+  const nextItemStatus =
+    overall === "success"
+      ? "published"
+      : channels.some((c) => c.status === "busy")
+        ? "publishing"
+        : "error";
+  await db
+    .from("content_items")
+    .update({ status: nextItemStatus, updated_at: nowIso })
+    .eq("id", itemId)
+    .eq("workspace_id", workspaceId);
+}
+
 /** Caller must have authenticated membership and pass its server-derived actor/workspace IDs. */
 export async function publishApprovedItem(
   workspaceId: string,
@@ -579,30 +617,6 @@ export async function publishApprovedItem(
   }
   const successes = channels.filter(result => result.status === "success").length;
   const overall = successes === channels.length ? "success" : successes ? "partial" : "failed";
-  if (wasScheduled) {
-    const nowIso = new Date().toISOString();
-    for (let i = 0; i < variants.length; i += 1) {
-      const outcome = channels[i];
-      if (!outcome) continue;
-      const nextVariantStatus =
-        outcome.status === "success" ? "published" : outcome.status === "busy" ? "publishing" : "error";
-      await db
-        .from("variants")
-        .update({ status: nextVariantStatus, updated_at: nowIso })
-        .eq("id", variants[i].id)
-        .eq("workspace_id", workspaceId);
-    }
-    const nextItemStatus =
-      overall === "success"
-        ? "published"
-        : channels.some((c) => c.status === "busy")
-          ? "publishing"
-          : "error";
-    await db
-      .from("content_items")
-      .update({ status: nextItemStatus, updated_at: nowIso })
-      .eq("id", itemId)
-      .eq("workspace_id", workspaceId);
-  }
+  await syncPublishResultStatuses(db, workspaceId, itemId, variants, channels, overall);
   return { status: overall, channels };
 }

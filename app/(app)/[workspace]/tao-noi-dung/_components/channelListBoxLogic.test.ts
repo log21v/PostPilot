@@ -6,8 +6,10 @@ import {
   formatSelectedChannelsSummary,
   getChannelOptionStates,
   getSelectedChannelKeys,
+  isChannelAllowedForMedia,
   reconcileChannelsForImageCount,
   toggleChannelSelection,
+  toggleChannelSelectionForMedia,
 } from "./channelListBoxLogic";
 
 describe("channelListBoxLogic", () => {
@@ -123,5 +125,41 @@ describe("channelListBoxLogic", () => {
     const keepWithVideo = reconcileChannelsForImageCount(selectedWithTikTok, 0, null, true);
     expect(keepWithVideo.selection.tiktok).toBe(true);
     expect(keepWithVideo.tiktokAutoDisabled).toBe(false);
+  });
+
+  it("toggleChannelSelectionForMedia bật/tắt TikTok khi có 1–35 ảnh hoặc video, chặn khi không có media hoặc >35 ảnh", () => {
+    // Không có ảnh lẫn video -> bấm TikTok không đổi state
+    expect(isChannelAllowedForMedia("tiktok", 0, false)).toBe(false);
+    const noMedia = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "tiktok", 0, false);
+    expect(noMedia).toBe(DEFAULT_CHANNEL_SELECTION);
+    expect(noMedia.tiktok).toBe(false);
+
+    // Có 1 ảnh (không video) -> bấm TikTok bật được rồi tắt được
+    expect(isChannelAllowedForMedia("tiktok", 1, false)).toBe(true);
+    const with1ImgOn = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "tiktok", 1, false);
+    expect(with1ImgOn.tiktok).toBe(true);
+    expect(getSelectedChannelKeys(with1ImgOn)).toEqual(["facebook", "instagram", "tiktok"]);
+    const with1ImgOff = toggleChannelSelectionForMedia(with1ImgOn, "tiktok", 1, false);
+    expect(with1ImgOff.tiktok).toBe(false);
+
+    // Có 21–35 ảnh -> Instagram bị chặn nhưng TikTok vẫn bật/tắt được
+    expect(isChannelAllowedForMedia("instagram", 25, false)).toBe(false);
+    expect(isChannelAllowedForMedia("tiktok", 25, false)).toBe(true);
+    const igBlocked = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "instagram", 25, false);
+    expect(igBlocked).toBe(DEFAULT_CHANNEL_SELECTION);
+    const ttAt35 = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "tiktok", 35, false);
+    expect(ttAt35.tiktok).toBe(true);
+
+    // Quá 35 ảnh -> TikTok bị chặn
+    expect(isChannelAllowedForMedia("tiktok", 36, false)).toBe(false);
+    const ttOver35 = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "tiktok", 36, false);
+    expect(ttOver35).toBe(DEFAULT_CHANNEL_SELECTION);
+
+    // Có video -> TikTok bật/tắt được
+    expect(isChannelAllowedForMedia("tiktok", 0, true)).toBe(true);
+    const withVideoOn = toggleChannelSelectionForMedia(DEFAULT_CHANNEL_SELECTION, "tiktok", 0, true);
+    expect(withVideoOn.tiktok).toBe(true);
+    const withVideoOff = toggleChannelSelectionForMedia(withVideoOn, "tiktok", 0, true);
+    expect(withVideoOff.tiktok).toBe(false);
   });
 });
