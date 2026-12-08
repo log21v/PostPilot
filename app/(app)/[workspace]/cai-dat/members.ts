@@ -10,8 +10,8 @@ import type { MembershipRole } from "@/lib/types/db";
 export type ManagedRole = "admin" | "editor";
 
 export const ROLE_LABELS: Record<MembershipRole, string> = {
-  admin: "Quản trị viên",
-  editor: "Biên tập viên",
+  admin: "Admin",
+  editor: "BTV (Biên tập viên)",
   reviewer: "Người duyệt (cũ)",
   specialist: "Chuyên gia (cũ)",
 };
@@ -129,7 +129,7 @@ export async function changeMemberRole(
   const members = await loadMembers(db, workspaceId, selfUserId);
   if (!members.some((m) => m.membershipId === membershipId)) throw new MemberActionError("Không tìm thấy thành viên.");
   if (!keepsAnAdmin(members, membershipId, role)) {
-    throw new MemberActionError("Thương hiệu cần ít nhất 1 quản trị viên.");
+    throw new MemberActionError("Thương hiệu cần ít nhất 1 Admin.");
   }
   const { error } = await db.from("memberships").update({ role }).eq("id", membershipId).eq("workspace_id", workspaceId);
   if (error) throw new MemberActionError("Chưa đổi được vai trò. Hãy thử lại.");
@@ -144,7 +144,7 @@ export async function removeMember(
   const members = await loadMembers(db, workspaceId, selfUserId);
   if (!members.some((m) => m.membershipId === membershipId)) throw new MemberActionError("Không tìm thấy thành viên.");
   if (!keepsAnAdmin(members, membershipId, null)) {
-    throw new MemberActionError("Thương hiệu cần ít nhất 1 quản trị viên.");
+    throw new MemberActionError("Thương hiệu cần ít nhất 1 Admin.");
   }
   const { error } = await db.from("memberships").delete().eq("id", membershipId).eq("workspace_id", workspaceId);
   if (error) throw new MemberActionError("Chưa gỡ được thành viên. Hãy thử lại.");

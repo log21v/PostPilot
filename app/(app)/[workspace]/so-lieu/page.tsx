@@ -137,7 +137,7 @@ async function ResultsBody({ params, searchParams }: PageProps<"/[workspace]/so-
           <Notice
             tone="action"
             title="Bạn không có quyền xem trang này"
-            description="Chỉ quản trị viên mới xem được mục Kết quả. Liên hệ quản trị viên của thương hiệu nếu cần xem số liệu."
+            description="Chỉ Admin mới xem được mục Kết quả. Liên hệ Admin của thương hiệu nếu cần xem số liệu."
             action={
               <Link
                 href={`/${workspace}/duyet`}

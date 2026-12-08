@@ -391,6 +391,42 @@ export function previewUrlsForChannel(
   return out;
 }
 
+/** Trả về kích thước (width, height) tương ứng 1-1 với mảng URL từ previewUrlsForChannel. */
+export function previewDimensionsForChannel(
+  channel: string,
+  images:
+    | readonly Pick<
+        AttachedImageState,
+        "status" | "mediaType" | "mimeType" | "previewUrl" | "fbPreviewUrl" | "width" | "height" | "fbWidth" | "fbHeight"
+      >[]
+    | null
+    | undefined,
+): Array<{ width: number; height: number } | null> {
+  if (!images || images.length === 0 || !isSocialImageChannel(channel)) return [];
+  const out: Array<{ width: number; height: number } | null> = [];
+  for (const img of images) {
+    if (img.status && img.status !== "ready") continue;
+    if (isAttachedVideo(img)) continue;
+    const url = channel === "facebook" ? (img.fbPreviewUrl ?? img.previewUrl) : img.previewUrl;
+    if (!url || !url.trim()) continue;
+    const w = channel === "facebook" ? (img.fbWidth ?? img.width) : img.width;
+    const h = channel === "facebook" ? (img.fbHeight ?? img.height) : img.height;
+    if (
+      typeof w === "number" &&
+      typeof h === "number" &&
+      Number.isFinite(w) &&
+      Number.isFinite(h) &&
+      w > 0 &&
+      h > 0
+    ) {
+      out.push({ width: w, height: h });
+    } else {
+      out.push(null);
+    }
+  }
+  return out;
+}
+
 /** Kiểm tra bài có kênh FB/IG nhưng chưa đính kèm ít nhất 1 ảnh sẵn sàng. */
 export function hasSocialChannelMissingImage(
   drafts: readonly Pick<VariantDraft, "channel">[] | null | undefined,

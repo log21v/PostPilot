@@ -25,15 +25,15 @@ export interface FacebookGridLayout {
 }
 
 /**
- * Phân loại hướng ảnh từ tỷ lệ width / height:
- * - > 1.1: ngang (landscape)
- * - < 0.9: dọc (portrait)
- * - còn lại (gồm cả giá trị không hợp lệ): vuông (square)
+ * Phân loại hướng ảnh theo so sánh chặt từ tỷ lệ width / height:
+ * - > 1: ngang (landscape) — ví dụ 1000x998 vẫn tính là ngang theo Facebook Classic Grid
+ * - < 1: dọc (portrait)
+ * - = 1 (hoặc giá trị không hợp lệ): vuông (square)
  */
 export function orientationOfRatio(ratio: number): ImageOrientation {
   if (!Number.isFinite(ratio) || ratio <= 0) return "square";
-  if (ratio > 1.1) return "landscape";
-  if (ratio < 0.9) return "portrait";
+  if (ratio > 1) return "landscape";
+  if (ratio < 1) return "portrait";
   return "square";
 }
 
@@ -85,26 +85,36 @@ export function facebookGridLayout(
   }
 
   const isLandscape = firstOrientation === "landscape";
-  const aspectRatio = isLandscape ? "4 / 3" : "1 / 1";
 
   if (visibleCount === 2) {
     if (isLandscape) {
-      // Ảnh đầu ngang: xếp trên - dưới.
+      // fb_2_land: 2 hàng trên - dưới (mỗi ô 2:1 trong khung 1:1).
       return {
         mode: "grid",
-        aspectRatio,
-        gridTemplateColumns: "minmax(0, 1fr)",
-        gridTemplateRows: "repeat(2, minmax(0, 1fr))",
+        aspectRatio: "1 / 1",
+        gridTemplateColumns: "1fr",
+        gridTemplateRows: "1fr 1fr",
         tiles: [tile(0, 1, 1, 1, 1), tile(1, 1, 1, 2, 1)],
         hidden,
       };
     }
-    // Ảnh đầu dọc/vuông: xếp cạnh nhau.
+    if (firstOrientation === "portrait") {
+      // fb_2_port: 2 cột cạnh nhau (mỗi ô 1:2 trong khung 1:1).
+      return {
+        mode: "grid",
+        aspectRatio: "1 / 1",
+        gridTemplateColumns: "1fr 1fr",
+        gridTemplateRows: "1fr",
+        tiles: [tile(0, 1, 1, 1, 1), tile(1, 2, 1, 1, 1)],
+        hidden,
+      };
+    }
+    // fb_2_sq: 2 ô vuông 1:1 cạnh nhau (khung 2:1).
     return {
       mode: "grid",
-      aspectRatio,
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      gridTemplateRows: "minmax(0, 1fr)",
+      aspectRatio: "2 / 1",
+      gridTemplateColumns: "1fr 1fr",
+      gridTemplateRows: "1fr",
       tiles: [tile(0, 1, 1, 1, 1), tile(1, 2, 1, 1, 1)],
       hidden,
     };
@@ -112,22 +122,22 @@ export function facebookGridLayout(
 
   if (visibleCount === 3) {
     if (isLandscape) {
-      // Ảnh đầu ngang: 1 ô lớn phía trên + 2 ô nhỏ cạnh nhau phía dưới.
+      // fb_3_land: 1 ô lớn trên (2:1) + 2 ô nhỏ dưới (1:1).
       return {
         mode: "grid",
-        aspectRatio,
-        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-        gridTemplateRows: "3fr 2fr",
+        aspectRatio: "1 / 1",
+        gridTemplateColumns: "1fr 1fr",
+        gridTemplateRows: "1fr 1fr",
         tiles: [tile(0, 1, 2, 1, 1), tile(1, 1, 1, 2, 1), tile(2, 2, 1, 2, 1)],
         hidden,
       };
     }
-    // Ảnh đầu dọc/vuông: 1 ô lớn bên trái + 2 ô xếp dọc bên phải.
+    // fb_3_port: 1 ô lớn trái (1:2) + 2 ô nhỏ xếp dọc phải (1:1).
     return {
       mode: "grid",
-      aspectRatio,
-      gridTemplateColumns: "3fr 2fr",
-      gridTemplateRows: "repeat(2, minmax(0, 1fr))",
+      aspectRatio: "1 / 1",
+      gridTemplateColumns: "1fr 1fr",
+      gridTemplateRows: "1fr 1fr",
       tiles: [tile(0, 1, 1, 1, 2), tile(1, 2, 1, 1, 1), tile(2, 2, 1, 2, 1)],
       hidden,
     };
@@ -135,11 +145,11 @@ export function facebookGridLayout(
 
   if (visibleCount === 4) {
     if (isLandscape) {
-      // Ảnh đầu ngang: 1 ô lớn trên + 3 ô nhỏ hàng ngang phía dưới.
+      // fb_4_land: 1 ô lớn trên (3:2) + 3 ô nhỏ hàng dưới (1:1).
       return {
         mode: "grid",
-        aspectRatio,
-        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+        aspectRatio: "1 / 1",
+        gridTemplateColumns: "1fr 1fr 1fr",
         gridTemplateRows: "2fr 1fr",
         tiles: [
           tile(0, 1, 3, 1, 1),
@@ -151,12 +161,12 @@ export function facebookGridLayout(
       };
     }
     if (firstOrientation === "square") {
-      // Ảnh đầu vuông: lưới 2x2 cân đối.
+      // fb_4_sq: lưới 2x2 vuông cân đối (1:1).
       return {
         mode: "grid",
-        aspectRatio,
-        gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-        gridTemplateRows: "repeat(2, minmax(0, 1fr))",
+        aspectRatio: "1 / 1",
+        gridTemplateColumns: "1fr 1fr",
+        gridTemplateRows: "1fr 1fr",
         tiles: [
           tile(0, 1, 1, 1, 1),
           tile(1, 2, 1, 1, 1),
@@ -166,12 +176,12 @@ export function facebookGridLayout(
         hidden,
       };
     }
-    // Ảnh đầu dọc: 1 ô lớn bên trái + 3 ô xếp dọc bên phải.
+    // fb_4_port: 1 ô lớn trái (2:3) + 3 ô nhỏ xếp dọc phải (1:1).
     return {
       mode: "grid",
-      aspectRatio,
+      aspectRatio: "1 / 1",
       gridTemplateColumns: "2fr 1fr",
-      gridTemplateRows: "repeat(3, minmax(0, 1fr))",
+      gridTemplateRows: "1fr 1fr 1fr",
       tiles: [
         tile(0, 1, 1, 1, 3),
         tile(1, 2, 1, 1, 1),
@@ -184,35 +194,35 @@ export function facebookGridLayout(
 
   // 5 ảnh trở lên: hiện 5 ô đầu, số ảnh dư nằm trong `hidden` để hiện "+N" trên ô thứ 5.
   if (isLandscape) {
-    // Hàng trên 2 ô, hàng dưới 3 ô (dùng lưới 6 cột để chia đều 3+3 và 2+2+2).
+    // fb_5_land: ảnh đầu ngang -> 2 ô cột trái (1:1) + 3 ô cột phải (3:2).
     return {
       mode: "grid",
-      aspectRatio,
-      gridTemplateColumns: "repeat(6, minmax(0, 1fr))",
-      gridTemplateRows: "3fr 2fr",
+      aspectRatio: "1 / 1",
+      gridTemplateColumns: "1fr 1fr",
+      gridTemplateRows: "repeat(6, 1fr)",
       tiles: [
-        tile(0, 1, 3, 1, 1),
-        tile(1, 4, 3, 1, 1),
-        tile(2, 1, 2, 2, 1),
-        tile(3, 3, 2, 2, 1),
-        tile(4, 5, 2, 2, 1),
+        tile(0, 1, 1, 1, 3),
+        tile(1, 1, 1, 4, 3),
+        tile(2, 2, 1, 1, 2),
+        tile(3, 2, 1, 3, 2),
+        tile(4, 2, 1, 5, 2),
       ],
       hidden,
     };
   }
 
-  // Ảnh đầu dọc/vuông: cột trái 2 ô, cột phải 3 ô (dùng lưới 6 hàng để chia đều 3+3 và 2+2+2).
+  // fb_5_sq_port: ảnh đầu vuông/dọc -> 2 ô hàng trên (1:1) + 3 ô hàng dưới (1:1).
   return {
     mode: "grid",
-    aspectRatio,
-    gridTemplateColumns: "3fr 2fr",
-    gridTemplateRows: "repeat(6, minmax(0, 1fr))",
+    aspectRatio: "6 / 5",
+    gridTemplateColumns: "repeat(6, 1fr)",
+    gridTemplateRows: "3fr 2fr",
     tiles: [
-      tile(0, 1, 1, 1, 3),
-      tile(1, 1, 1, 4, 3),
-      tile(2, 2, 1, 1, 2),
-      tile(3, 2, 1, 3, 2),
-      tile(4, 2, 1, 5, 2),
+      tile(0, 1, 3, 1, 1),
+      tile(1, 4, 3, 1, 1),
+      tile(2, 1, 2, 2, 1),
+      tile(3, 3, 2, 2, 1),
+      tile(4, 5, 2, 2, 1),
     ],
     hidden,
   };

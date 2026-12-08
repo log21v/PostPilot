@@ -14,7 +14,7 @@ function names(channels: readonly SyncChannel[]): string {
   return channels.map((c) => CHANNEL_LABELS[c]).join(", ");
 }
 
-const FORBIDDEN = "Chỉ quản trị viên mới có quyền cập nhật số liệu của thương hiệu này.";
+const FORBIDDEN = "Chỉ Admin mới có quyền cập nhật số liệu của thương hiệu này.";
 
 export async function refreshMetricsAction(workspace: string): Promise<RefreshMetricsResult> {
   if (typeof workspace !== "string" || !/^[a-z0-9-]{1,100}$/.test(workspace)) {

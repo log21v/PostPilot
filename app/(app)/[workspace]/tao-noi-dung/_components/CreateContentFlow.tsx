@@ -2479,6 +2479,7 @@ export function CreateContentFlow({
                     pageName={resolveFacebookPageName(data.workspaceName)}
                     caption={validActivePreview.caption}
                     imageUrls={validActivePreview.imageUrls}
+                    imageDimensions={validActivePreview.imageDimensions}
                     videoUrl={validActivePreview.videoUrl ?? null}
                     videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     device={previewDevice}
@@ -2488,6 +2489,7 @@ export function CreateContentFlow({
                     accountName={tiktokStatus.accountName || resolveInstagramUsername(data.workspaceName)}
                     caption={validActivePreview.caption}
                     imageUrls={validActivePreview.imageUrls}
+                    imageDimensions={validActivePreview.imageDimensions}
                     videoUrl={validActivePreview.videoUrl ?? null}
                     videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     privacyLevel="SELF_ONLY"
@@ -2498,6 +2500,7 @@ export function CreateContentFlow({
                     username={resolveInstagramUsername(data.workspaceName)}
                     caption={validActivePreview.caption}
                     imageUrls={validActivePreview.imageUrls}
+                    imageDimensions={validActivePreview.imageDimensions}
                     videoUrl={validActivePreview.videoUrl ?? null}
                     videoPosterUrl={validActivePreview.videoPosterUrl ?? null}
                     device={previewDevice}

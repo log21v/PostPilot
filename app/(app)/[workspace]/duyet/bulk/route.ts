@@ -62,9 +62,9 @@ export async function POST(request: Request, context: Context) {
     if (error instanceof ForbiddenError) {
       return failure(
         parsed.data.action === "delete_published"
-          ? "Chỉ quản trị viên mới được xóa bài đã đăng."
+          ? "Chỉ Admin mới được xóa bài đã đăng."
           : parsed.data.action === "delete"
-            ? "Chỉ quản trị viên mới được xóa vĩnh viễn bài."
+            ? "Chỉ Admin mới được xóa vĩnh viễn bài."
             : "Bạn không có quyền hủy bài viết này.",
         403,
       );

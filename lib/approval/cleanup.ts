@@ -34,7 +34,7 @@ export async function permanentlyDeleteContentItem(
   itemId: string,
 ): Promise<PermanentDeleteResult> {
   if (membership.role !== "admin") {
-    throw new DeleteItemError("Chỉ quản trị viên mới được xóa vĩnh viễn bài.", 403);
+    throw new DeleteItemError("Chỉ Admin mới được xóa vĩnh viễn bài.", 403);
   }
 
   const { data, error } = await db.rpc("permanently_delete_content_item", {

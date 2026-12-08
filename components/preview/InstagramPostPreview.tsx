@@ -1,14 +1,19 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { getAvatarInitial, hasLink, parseCaptionSegments } from "./captionLogic";
 import {
   clampCarouselIndex,
-  clampInstagramCarouselRatio,
   getCarouselDotWindow,
   resolvePreviewImageUrls,
 } from "./carouselLogic";
 import { ImageLightbox } from "./ImageLightbox";
+import {
+  buildPreviewMediaItems,
+  resolveInstagramLayout,
+  type CropWarning,
+  type ImageDimensions,
+} from "./layoutEngine";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface InstagramPostPreviewProps {
@@ -18,6 +23,8 @@ export interface InstagramPostPreviewProps {
   imageUrl?: string | null;
   /** Danh sách nhiều ảnh carousel theo đúng thứ tự đăng bài (tối đa 20). */
   imageUrls?: readonly string[];
+  /** Kích thước gốc của từng ảnh (nếu đã biết từ dữ liệu bài) để khóa khung và cảnh báo cắt ngay. */
+  imageDimensions?: readonly (ImageDimensions | null | undefined)[];
   /** Đường dẫn video Reels (khi bài đính kèm 1 video thay cho ảnh). */
   videoUrl?: string | null;
   /** Ảnh bìa (poster) của video Reels. */
@@ -28,6 +35,12 @@ export interface InstagramPostPreviewProps {
   imageMaxHeightClass?: string;
   /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
   onImageClick?: (index: number) => void;
+}
+
+function cropBadgeToneClass(severity: CropWarning["severity"]): string {
+  return severity === "high"
+    ? "border-state-action-border bg-state-action-bg/95 text-state-action"
+    : "border-state-waiting-border bg-state-waiting-bg/95 text-state-waiting";
 }
 
 function isLongInstagramCaption(caption: string): boolean {
@@ -130,6 +143,7 @@ export function InstagramPostPreview({
   caption,
   imageUrl,
   imageUrls,
+  imageDimensions,
   videoUrl = null,
   videoPosterUrl = null,
   imageAlt,
@@ -140,7 +154,7 @@ export function InstagramPostPreview({
   const [expanded, setExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
-  const [detectedRatio, setDetectedRatio] = useState<{ url: string; ratio: number } | null>(null);
+  const [measuredDims, setMeasuredDims] = useState<Record<string, ImageDimensions>>({});
   const [slideState, setSlideState] = useState<{ key: string; index: number }>({
     key: "",
     index: 0,
@@ -153,14 +167,38 @@ export function InstagramPostPreview({
     () => resolvePreviewImageUrls(imageUrls, imageUrl),
     [imageUrls, imageUrl],
   );
-  const urlsKey = resolvedUrls.join("\0");
-  const total = resolvedUrls.length;
+
+  const handleImageLoad = useCallback((url: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    setMeasuredDims((prev) => {
+      const existing = prev[url];
+      if (existing && existing.width === width && existing.height === height) return prev;
+      return { ...prev, [url]: { width, height } };
+    });
+  }, []);
+
+  const mediaItems = useMemo(
+    () => buildPreviewMediaItems(resolvedUrls, imageDimensions, measuredDims),
+    [resolvedUrls, imageDimensions, measuredDims],
+  );
+
+  const layout = useMemo(() => resolveInstagramLayout(mediaItems), [mediaItems]);
+  const visibleUrls = useMemo(
+    () => layout.slots.map((slot) => resolvedUrls[slot.slotIndex] ?? "").filter(Boolean),
+    [layout.slots, resolvedUrls],
+  );
+
+  const urlsKey = visibleUrls.join("\0");
+  const total = visibleUrls.length;
   const activeIndex =
     slideState.key === urlsKey ? clampCarouselIndex(slideState.index, total) : 0;
 
-  const firstUrl = resolvedUrls[0] ?? "";
-  const carouselRatio =
-    detectedRatio && detectedRatio.url === firstUrl ? detectedRatio.ratio : 1;
+  const carouselRatio = layout.containerAspectRatio ?? 1;
+  const singleSlot = layout.slots[0] ?? null;
+  const profileGridWarning =
+    singleSlot?.profileGridCropWarning && singleSlot.profileGridCropWarning.severity !== "none"
+      ? singleSlot.profileGridCropWarning
+      : null;
 
   const dotWindow = useMemo(
     () => getCarouselDotWindow(total, activeIndex),
@@ -286,8 +324,12 @@ export function InstagramPostPreview({
         >
           Chưa có ảnh
         </div>
-      ) : total === 1 ? (
-        <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
+      ) : total === 1 && singleSlot ? (
+        <div
+          data-ig-locked-ratio={carouselRatio.toFixed(3)}
+          className={`relative flex w-full items-center justify-center overflow-hidden border-y border-border/60 bg-background ${imageMaxHeightClass}`}
+          style={{ aspectRatio: String(carouselRatio) }}
+        >
           <button
             ref={lastTriggerRef}
             type="button"
@@ -296,18 +338,38 @@ export function InstagramPostPreview({
               event.stopPropagation();
               handleOpenImage(0, event.currentTarget);
             }}
-            className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+            className="group relative block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={resolvedUrls[0]}
+              src={visibleUrls[0]}
               alt={resolvedImageAlt}
-              className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
+              onLoad={(event) => {
+                handleImageLoad(
+                  visibleUrls[0],
+                  event.currentTarget.naturalWidth,
+                  event.currentTarget.naturalHeight,
+                );
+              }}
+              className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
             />
+            {singleSlot.cropWarning.severity !== "none" && (
+              <span
+                data-crop-warning={singleSlot.cropWarning.severity}
+                title={singleSlot.cropWarning.message}
+                className={[
+                  "pointer-events-none absolute bottom-2 left-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-xs",
+                  cropBadgeToneClass(singleSlot.cropWarning.severity),
+                ].join(" ")}
+              >
+                {singleSlot.cropWarning.message}
+              </span>
+            )}
           </button>
         </div>
       ) : (
         <div
+          data-ig-locked-ratio={carouselRatio.toFixed(3)}
           className={`relative w-full overflow-hidden border-y border-border/60 bg-background ${imageMaxHeightClass}`}
           style={{ aspectRatio: String(carouselRatio) }}
         >
@@ -329,42 +391,52 @@ export function InstagramPostPreview({
             }}
             className="flex h-full w-full snap-x snap-mandatory overflow-x-auto scroll-smooth [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring [&::-webkit-scrollbar]:hidden"
           >
-            {resolvedUrls.map((url, idx) => (
-              <div
-                key={`${idx}-${url}`}
-                className="relative h-full w-full shrink-0 snap-center snap-always"
-              >
-                <button
-                  type="button"
-                  aria-label={`Xem ảnh ${idx + 1} trên ${total}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleOpenImage(idx, event.currentTarget);
-                  }}
-                  className="group block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+            {layout.slots.map((slot) => {
+              const url = visibleUrls[slot.slotIndex];
+              if (!url) return null;
+              return (
+                <div
+                  key={`${slot.slotIndex}-${url}`}
+                  className="relative h-full w-full shrink-0 snap-center snap-always"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={url}
-                    alt={`${resolvedImageAlt} (${idx + 1}/${total})`}
-                    onLoad={
-                      idx === 0
-                        ? (event) => {
-                            const { naturalWidth, naturalHeight } = event.currentTarget;
-                            if (naturalWidth > 0 && naturalHeight > 0) {
-                              setDetectedRatio({
-                                url,
-                                ratio: clampInstagramCarouselRatio(naturalWidth / naturalHeight),
-                              });
-                            }
-                          }
-                        : undefined
-                    }
-                    className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
-                  />
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    aria-label={`Xem ảnh ${slot.slotIndex + 1} trên ${total}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      handleOpenImage(slot.slotIndex, event.currentTarget);
+                    }}
+                    className="group relative block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`${resolvedImageAlt} (${slot.slotIndex + 1}/${total})`}
+                      onLoad={(event) => {
+                        handleImageLoad(
+                          url,
+                          event.currentTarget.naturalWidth,
+                          event.currentTarget.naturalHeight,
+                        );
+                      }}
+                      className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
+                    />
+                    {slot.cropWarning.severity !== "none" && (
+                      <span
+                        data-crop-warning={slot.cropWarning.severity}
+                        title={slot.cropWarning.message}
+                        className={[
+                          "pointer-events-none absolute bottom-2 left-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-xs",
+                          cropBadgeToneClass(slot.cropWarning.severity),
+                        ].join(" ")}
+                      >
+                        {slot.cropWarning.message}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
 
           {/* Huy hiệu đếm k/N góc trên phải */}
@@ -402,6 +474,21 @@ export function InstagramPostPreview({
               <CarouselArrowIcon direction="right" />
             </button>
           )}
+        </div>
+      )}
+
+      {/* Cảnh báo cắt ở lưới hồ sơ 3:4 của Instagram (ảnh bìa) */}
+      {!videoUrl && profileGridWarning && (
+        <div
+          data-ig-profile-grid-warning={profileGridWarning.severity}
+          className={[
+            `${padX} border-b border-border/60 py-1.5 text-[12px] leading-snug`,
+            profileGridWarning.severity === "high"
+              ? "bg-state-action-bg/70 text-state-action"
+              : "bg-state-waiting-bg/70 text-state-waiting",
+          ].join(" ")}
+        >
+          {profileGridWarning.message}.
         </div>
       )}
 

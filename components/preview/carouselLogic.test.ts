@@ -25,8 +25,9 @@ describe("resolvePreviewImageUrls", () => {
 });
 
 describe("clampInstagramCarouselRatio", () => {
-  it("kẹp tỷ lệ vào khoảng [4/5, 1.91/1]", () => {
+  it("kẹp tỷ lệ vào khoảng [3/4, 1.91/1]", () => {
     expect(clampInstagramCarouselRatio(0.5)).toBe(IG_CAROUSEL_MIN_RATIO);
+    expect(clampInstagramCarouselRatio(0.75)).toBe(0.75);
     expect(clampInstagramCarouselRatio(0.8)).toBe(0.8);
     expect(clampInstagramCarouselRatio(1)).toBe(1);
     expect(clampInstagramCarouselRatio(1.5)).toBe(1.5);

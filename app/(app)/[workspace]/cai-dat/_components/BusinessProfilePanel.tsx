@@ -206,7 +206,7 @@ export function BusinessProfilePanel(props: BusinessProfilePanelProps) {
     <div className="flex flex-col gap-5">
       <Notice tone={statusTone} title="Trạng thái hồ sơ" description={profileStatusLabel(status, confirmedAt)} />
       {!props.canEdit && (
-        <Notice tone="draft" title="Chỉ xem" description="Chỉ quản trị viên hoặc biên tập viên được sửa hồ sơ doanh nghiệp." />
+        <Notice tone="draft" title="Chỉ xem" description="Chỉ Admin hoặc BTV (Biên tập viên) được sửa hồ sơ doanh nghiệp." />
       )}
       <Card
         title="1. Thông tin doanh nghiệp"

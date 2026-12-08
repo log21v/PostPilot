@@ -16,7 +16,7 @@ import {
 import { toStepError } from "@/lib/pipeline/errors";
 import { addMember, changeMemberRole, createWorkspace, MemberActionError, removeMember } from "./members";
 
-const FORBIDDEN = "Chỉ quản trị viên của thương hiệu mới làm được việc này.";
+const FORBIDDEN = "Chỉ Admin của thương hiệu mới làm được việc này.";
 
 type Fail = { ok: false; error: string };
 
