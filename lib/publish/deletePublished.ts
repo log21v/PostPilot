@@ -179,7 +179,7 @@ export async function deletePublishedContentItem(
   deps: DeletePublishedDeps = {},
 ): Promise<DeletePublishedItemResult> {
   if (membership.role !== "admin") {
-    throw new DeleteItemError("Chỉ người duyệt hoặc quản trị viên mới được xóa bài đã đăng.", 403);
+    throw new DeleteItemError("Chỉ người duyệt hoặc Admin mới được xóa bài đã đăng.", 403);
   }
 
   const ws = membership.workspace_id;
@@ -401,7 +401,7 @@ export async function confirmManualDeleteChannel(
   warning?: string;
 }> {
   if (membership.role !== "admin") {
-    throw new DeleteItemError("Chỉ người duyệt hoặc quản trị viên mới được xác nhận xóa bài.", 403);
+    throw new DeleteItemError("Chỉ người duyệt hoặc Admin mới được xác nhận xóa bài.", 403);
   }
 
   const ws = membership.workspace_id;

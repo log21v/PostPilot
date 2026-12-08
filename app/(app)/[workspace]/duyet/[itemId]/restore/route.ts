@@ -17,7 +17,7 @@ export async function POST(_request: Request, context: Context) {
     member = await requireWorkspace(workspace, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return failure("Chỉ người duyệt hoặc quản trị viên mới được khôi phục bài.", 403);
+      return failure("Chỉ người duyệt hoặc Admin mới được khôi phục bài.", 403);
     }
     throw error;
   }

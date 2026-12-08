@@ -31,7 +31,7 @@ async function SettingsBody({
           <Notice
             tone="action"
             title="Bạn không có quyền xem trang này"
-            description="Chỉ quản trị viên mới vào được mục Cài đặt. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ quản trị viên của thương hiệu."
+            description="Chỉ Admin mới vào được mục Cài đặt. Cần đổi hồ sơ, kênh đăng hay thành viên thì nhờ Admin của thương hiệu."
             action={
               <Link
                 href={`/${workspace}/duyet`}

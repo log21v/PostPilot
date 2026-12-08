@@ -1,9 +1,11 @@
 // Hàm thuần hỗ trợ carousel xem trước Instagram và chuẩn hóa mảng URL ảnh xem trước.
 
-/** Tỷ lệ khung hình nhỏ nhất Instagram cho phép trong carousel (4:5 = 0.8). */
-export const IG_CAROUSEL_MIN_RATIO = 4 / 5;
-/** Tỷ lệ khung hình lớn nhất Instagram cho phép trong carousel (1.91:1). */
-export const IG_CAROUSEL_MAX_RATIO = 1.91;
+import { IG_MAX_RATIO, IG_MIN_RATIO } from "./layoutEngine";
+
+/** Tỷ lệ khung hình nhỏ nhất Instagram cho phép trong Feed/carousel (3:4 = 0.75). */
+export const IG_CAROUSEL_MIN_RATIO = IG_MIN_RATIO;
+/** Tỷ lệ khung hình lớn nhất Instagram cho phép trong Feed/carousel (1.91:1). */
+export const IG_CAROUSEL_MAX_RATIO = IG_MAX_RATIO;
 
 /** Ngưỡng tối đa số ảnh hiển thị đầy đủ tất cả chấm tròn; vượt quá sẽ gom cửa sổ chấm + hiện chỉ số. */
 export const IG_CAROUSEL_FULL_DOTS_LIMIT = 10;

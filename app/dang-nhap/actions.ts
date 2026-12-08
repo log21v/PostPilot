@@ -12,7 +12,7 @@ export async function signIn(_: string, form: FormData) {
   const { error } = await auth.auth.signInWithPassword({ email: email.trim(), password });
   if (error) return "Đăng nhập không thành công. Kiểm tra email và mật khẩu.";
   const [first] = await myWorkspaces();
-  if (!first) return "Tài khoản chưa được gán thương hiệu. Vui lòng liên hệ quản trị viên.";
+  if (!first) return "Tài khoản chưa được gán thương hiệu. Vui lòng liên hệ Admin.";
   redirect(`/${first.slug}`);
 }
 

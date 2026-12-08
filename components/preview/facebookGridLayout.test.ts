@@ -8,13 +8,11 @@ import {
 const ORIENTATIONS: readonly ImageOrientation[] = ["landscape", "portrait", "square"];
 
 describe("orientationOfRatio", () => {
-  it("phân loại đúng ngang (> 1.1), dọc (< 0.9) và vuông (0.9..1.1)", () => {
+  it("phân loại chặt ngang (> 1), dọc (< 1) và vuông (= 1) theo Facebook Classic Grid", () => {
     expect(orientationOfRatio(16 / 9)).toBe("landscape");
-    expect(orientationOfRatio(1.11)).toBe("landscape");
-    expect(orientationOfRatio(1.1)).toBe("square");
+    expect(orientationOfRatio(1000 / 998)).toBe("landscape");
     expect(orientationOfRatio(1)).toBe("square");
-    expect(orientationOfRatio(0.9)).toBe("square");
-    expect(orientationOfRatio(0.89)).toBe("portrait");
+    expect(orientationOfRatio(998 / 1000)).toBe("portrait");
     expect(orientationOfRatio(4 / 5)).toBe("portrait");
   });
 
@@ -50,32 +48,39 @@ describe("facebookGridLayout", () => {
     }
   });
 
-  it("2 ảnh: ngang xếp trên-dưới, dọc/vuông xếp cạnh nhau", () => {
+  it("2 ảnh: ngang xếp trên-dưới (1/1), dọc xếp cạnh nhau (1/1), vuông xếp cạnh nhau (2/1)", () => {
     const land = facebookGridLayout(2, "landscape");
     expect(land.mode).toBe("grid");
-    expect(land.aspectRatio).toBe("4 / 3");
+    expect(land.aspectRatio).toBe("1 / 1");
     expect(land.hidden).toBe(0);
     expect(land.tiles).toEqual([
       { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 1 },
       { index: 1, colStart: 1, colSpan: 1, rowStart: 2, rowSpan: 1 },
     ]);
 
-    for (const orientation of ["portrait", "square"] as const) {
-      const side = facebookGridLayout(2, orientation);
-      expect(side.mode).toBe("grid");
-      expect(side.aspectRatio).toBe("1 / 1");
-      expect(side.hidden).toBe(0);
-      expect(side.tiles).toEqual([
-        { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 1 },
-        { index: 1, colStart: 2, colSpan: 1, rowStart: 1, rowSpan: 1 },
-      ]);
-    }
+    const port = facebookGridLayout(2, "portrait");
+    expect(port.mode).toBe("grid");
+    expect(port.aspectRatio).toBe("1 / 1");
+    expect(port.hidden).toBe(0);
+    expect(port.tiles).toEqual([
+      { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 1 },
+      { index: 1, colStart: 2, colSpan: 1, rowStart: 1, rowSpan: 1 },
+    ]);
+
+    const sq = facebookGridLayout(2, "square");
+    expect(sq.mode).toBe("grid");
+    expect(sq.aspectRatio).toBe("2 / 1");
+    expect(sq.hidden).toBe(0);
+    expect(sq.tiles).toEqual([
+      { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 1 },
+      { index: 1, colStart: 2, colSpan: 1, rowStart: 1, rowSpan: 1 },
+    ]);
   });
 
   it("3 ảnh: ngang 1 lớn trên + 2 nhỏ dưới; dọc/vuông 1 lớn trái + 2 dọc phải", () => {
     const land = facebookGridLayout(3, "landscape");
     expect(land.mode).toBe("grid");
-    expect(land.aspectRatio).toBe("4 / 3");
+    expect(land.aspectRatio).toBe("1 / 1");
     expect(land.hidden).toBe(0);
     expect(land.tiles).toEqual([
       { index: 0, colStart: 1, colSpan: 2, rowStart: 1, rowSpan: 1 },
@@ -98,7 +103,7 @@ describe("facebookGridLayout", () => {
 
   it("4 ảnh: ngang 1 lớn trên + 3 nhỏ dưới; dọc 1 lớn trái + 3 dọc phải; vuông lưới 2x2", () => {
     const land = facebookGridLayout(4, "landscape");
-    expect(land.aspectRatio).toBe("4 / 3");
+    expect(land.aspectRatio).toBe("1 / 1");
     expect(land.hidden).toBe(0);
     expect(land.tiles).toEqual([
       { index: 0, colStart: 1, colSpan: 3, rowStart: 1, rowSpan: 1 },
@@ -128,7 +133,7 @@ describe("facebookGridLayout", () => {
     ]);
   });
 
-  it("5, 6, 20 ảnh x 3 hướng: luôn hiện 5 ô đầu và tính đúng số ảnh ẩn +N", () => {
+  it("5, 6, 20 ảnh x 3 hướng: ngang 2 trái + 3 phải (fb_5_land); vuông/dọc 2 trên + 3 dưới (fb_5_sq_port)", () => {
     const cases: Array<{ count: number; expectedHidden: number }> = [
       { count: 5, expectedHidden: 0 },
       { count: 6, expectedHidden: 1 },
@@ -138,27 +143,27 @@ describe("facebookGridLayout", () => {
     for (const { count, expectedHidden } of cases) {
       const land = facebookGridLayout(count, "landscape");
       expect(land.mode).toBe("grid");
-      expect(land.aspectRatio).toBe("4 / 3");
+      expect(land.aspectRatio).toBe("1 / 1");
       expect(land.hidden).toBe(expectedHidden);
       expect(land.tiles).toEqual([
-        { index: 0, colStart: 1, colSpan: 3, rowStart: 1, rowSpan: 1 },
-        { index: 1, colStart: 4, colSpan: 3, rowStart: 1, rowSpan: 1 },
-        { index: 2, colStart: 1, colSpan: 2, rowStart: 2, rowSpan: 1 },
-        { index: 3, colStart: 3, colSpan: 2, rowStart: 2, rowSpan: 1 },
-        { index: 4, colStart: 5, colSpan: 2, rowStart: 2, rowSpan: 1 },
+        { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 3 },
+        { index: 1, colStart: 1, colSpan: 1, rowStart: 4, rowSpan: 3 },
+        { index: 2, colStart: 2, colSpan: 1, rowStart: 1, rowSpan: 2 },
+        { index: 3, colStart: 2, colSpan: 1, rowStart: 3, rowSpan: 2 },
+        { index: 4, colStart: 2, colSpan: 1, rowStart: 5, rowSpan: 2 },
       ]);
 
       for (const orientation of ["portrait", "square"] as const) {
         const side = facebookGridLayout(count, orientation);
         expect(side.mode).toBe("grid");
-        expect(side.aspectRatio).toBe("1 / 1");
+        expect(side.aspectRatio).toBe("6 / 5");
         expect(side.hidden).toBe(expectedHidden);
         expect(side.tiles).toEqual([
-          { index: 0, colStart: 1, colSpan: 1, rowStart: 1, rowSpan: 3 },
-          { index: 1, colStart: 1, colSpan: 1, rowStart: 4, rowSpan: 3 },
-          { index: 2, colStart: 2, colSpan: 1, rowStart: 1, rowSpan: 2 },
-          { index: 3, colStart: 2, colSpan: 1, rowStart: 3, rowSpan: 2 },
-          { index: 4, colStart: 2, colSpan: 1, rowStart: 5, rowSpan: 2 },
+          { index: 0, colStart: 1, colSpan: 3, rowStart: 1, rowSpan: 1 },
+          { index: 1, colStart: 4, colSpan: 3, rowStart: 1, rowSpan: 1 },
+          { index: 2, colStart: 1, colSpan: 2, rowStart: 2, rowSpan: 1 },
+          { index: 3, colStart: 3, colSpan: 2, rowStart: 2, rowSpan: 1 },
+          { index: 4, colStart: 5, colSpan: 2, rowStart: 2, rowSpan: 1 },
         ]);
       }
     }

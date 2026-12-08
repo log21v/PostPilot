@@ -82,7 +82,7 @@ describe("Phân quyền trang Kết quả (so-lieu): chỉ Admin", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error).toContain("quản trị viên");
+      expect(result.error).toContain("Admin");
     }
     expect(mocks.requireWorkspace).toHaveBeenCalledWith("ecomdy-demo", ["admin"]);
     expect(mocks.refreshWorkspaceMetrics).not.toHaveBeenCalled();

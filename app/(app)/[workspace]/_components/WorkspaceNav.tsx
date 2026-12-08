@@ -17,7 +17,7 @@ interface WorkspaceNavProps {
 
 const HEADER_ROLE_LABELS: Record<MembershipRole, string> = {
   admin: "Admin",
-  editor: "Biên tập viên",
+  editor: "BTV (Biên tập viên)",
   reviewer: "Người duyệt",
   specialist: "Chuyên gia",
 };

@@ -20,13 +20,13 @@ export interface MemberView {
 }
 
 const ROLE_LABELS: Record<MembershipRole, string> = {
-  admin: "Quản trị viên",
-  editor: "Biên tập viên",
+  admin: "Admin",
+  editor: "BTV (Biên tập viên)",
   reviewer: "Người duyệt (vai trò cũ)",
   specialist: "Chuyên gia (vai trò cũ)",
 };
 
-const ROLE_HINT = "Quản trị viên làm được mọi việc. Biên tập viên chỉ viết bài và xem kế hoạch.";
+const ROLE_HINT = "Admin làm được mọi việc. BTV (Biên tập viên) chỉ viết bài và xem kế hoạch.";
 
 export function MembersPanel({ workspace, members }: { workspace: string; members: readonly MemberView[] }) {
   const router = useRouter();
@@ -94,8 +94,8 @@ export function MembersPanel({ workspace, members }: { workspace: string; member
                   className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
                 >
                   {m.role !== "admin" && m.role !== "editor" && <option value="">{ROLE_LABELS[m.role]}</option>}
-                  <option value="admin">Quản trị viên</option>
-                  <option value="editor">Biên tập viên</option>
+                  <option value="admin">Admin</option>
+                  <option value="editor">BTV (Biên tập viên)</option>
                 </select>
                 <Button
                   disabled={pending}
@@ -139,8 +139,8 @@ export function MembersPanel({ workspace, members }: { workspace: string; member
               onChange={(e) => setRole(e.target.value === "admin" ? "admin" : "editor")}
               className="min-h-touch rounded-control border border-input bg-surface px-3 py-1.5 text-body text-foreground focus:border-primary focus:outline-none"
             >
-              <option value="editor">Biên tập viên</option>
-              <option value="admin">Quản trị viên</option>
+              <option value="editor">BTV (Biên tập viên)</option>
+              <option value="admin">Admin</option>
             </select>
           </div>
           <Button type="submit" variant="primary" disabled={pending || !email.trim()}>
@@ -150,7 +150,7 @@ export function MembersPanel({ workspace, members }: { workspace: string; member
         <div className="mt-2">{messageAt("add")}</div>
       </Card>
 
-      <Card title="Tạo thương hiệu mới" description="Bạn sẽ là quản trị viên của thương hiệu mới. Dùng tên hư cấu khi demo.">
+      <Card title="Tạo thương hiệu mới" description="Bạn sẽ là Admin của thương hiệu mới. Dùng tên hư cấu khi demo.">
         <form
           className="flex flex-col gap-3 sm:flex-row sm:items-end"
           onSubmit={(e) => {

@@ -123,10 +123,29 @@ describe("TikTokPostPreview", () => {
     expect(html).toContain('data-tiktok-preview="mobile"');
     expect(html).toContain('data-video-orientation="portrait"');
     expect(html).toContain('data-tiktok-photo-carousel="true"');
+    expect(html).toContain('data-tiktok-blurred-backdrop="true"');
+    expect(html).toContain('data-tiktok-safe-zone-toggle="true"');
     expect(html).toContain('data-tiktok-photo-dots="true"');
     expect(html).toContain("https://example.test/photo-1.jpg");
     expect(html).toContain("1/3");
     expect(html).toContain("Bộ ảnh sản phẩm mới lên kệ");
     expect(html).not.toContain("<video");
+  });
+
+  it("bài ảnh TikTok hỗ trợ bật lớp phủ vùng an toàn và giới hạn tối đa 35 ảnh", () => {
+    const urls = Array.from({ length: 38 }, (_, i) => `https://example.test/p-${i + 1}.jpg`);
+    const html = renderToStaticMarkup(
+      createElement(TikTokPostPreview, {
+        accountName: "Ecomdy Demo",
+        caption: "Bộ ảnh dài",
+        imageUrls: urls,
+        defaultShowSafeZone: true,
+        device: "mobile",
+      }),
+    );
+
+    expect(html).toContain('data-tiktok-safe-zone-overlay="true"');
+    expect(html).toContain("1/35");
+    expect(html).toContain("+3");
   });
 });

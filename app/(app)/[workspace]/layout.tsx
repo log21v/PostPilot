@@ -28,7 +28,7 @@ async function WorkspaceShell({
           <Notice
             tone="action"
             title="Bạn chưa có quyền vào thương hiệu này"
-            description="Hãy chọn thương hiệu khác hoặc liên hệ quản trị viên để được cấp quyền."
+            description="Hãy chọn thương hiệu khác hoặc liên hệ Admin để được cấp quyền."
             action={
               <Link
                 href="/dang-nhap"

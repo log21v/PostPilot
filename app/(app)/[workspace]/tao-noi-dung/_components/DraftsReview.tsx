@@ -92,6 +92,7 @@ import { MAX_INSTAGRAM_IMAGES, instagramAllowedForImageCount } from "@/lib/publi
 import {
   countActiveAttachedImages,
   isImageFlag,
+  previewDimensionsForChannel,
   previewUrlsForChannel,
   videoPreviewForChannel,
   type AttachedImageState,
@@ -206,6 +207,7 @@ export interface LivePreviewSnapshot {
   caption: string;
   imageUrl: string | null;
   imageUrls: readonly string[];
+  imageDimensions?: readonly ({ width: number; height: number } | null)[];
   videoUrl?: string | null;
   videoPosterUrl?: string | null;
   segmentName?: string;
@@ -1252,6 +1254,10 @@ function DraftCard({
     () => previewUrlsForChannel(draft.channel, attachedImages),
     [draft.channel, attachedImages],
   );
+  const channelPreviewDimensions = useMemo(
+    () => previewDimensionsForChannel(draft.channel, attachedImages),
+    [draft.channel, attachedImages],
+  );
   const channelVideoPreview = useMemo(
     () => videoPreviewForChannel(draft.channel, attachedImages),
     [draft.channel, attachedImages],
@@ -1655,6 +1661,7 @@ function DraftCard({
                     pageName={resolveFacebookPageName(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
                     imageUrls={channelPreviewUrls}
+                    imageDimensions={channelPreviewDimensions}
                     videoUrl={channelVideoPreview?.videoUrl ?? null}
                     videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     device={previewDevice}
@@ -1664,6 +1671,7 @@ function DraftCard({
                     accountName={resolveInstagramUsername(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
                     imageUrls={channelPreviewUrls}
+                    imageDimensions={channelPreviewDimensions}
                     videoUrl={channelVideoPreview?.videoUrl ?? null}
                     videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     privacyLevel="SELF_ONLY"
@@ -1674,6 +1682,7 @@ function DraftCard({
                     username={resolveInstagramUsername(workspaceName)}
                     caption={combineCaptionWithHashtags(draft.text, draft.hashtags)}
                     imageUrls={channelPreviewUrls}
+                    imageDimensions={channelPreviewDimensions}
                     videoUrl={channelVideoPreview?.videoUrl ?? null}
                     videoPosterUrl={channelVideoPreview?.posterUrl ?? null}
                     device={previewDevice}
@@ -2030,6 +2039,7 @@ export function DraftsReview({
       return;
     }
     const imageUrls = previewUrlsForChannel(activePreviewChannel, attachedImages);
+    const imageDimensions = previewDimensionsForChannel(activePreviewChannel, attachedImages);
     const videoPreview = videoPreviewForChannel(activePreviewChannel, attachedImages);
     onActivePreviewChange({
       ref: activePreviewRef,
@@ -2037,6 +2047,7 @@ export function DraftsReview({
       caption: activePreviewCaption,
       imageUrl: imageUrls[0] ?? null,
       imageUrls,
+      imageDimensions,
       videoUrl: videoPreview?.videoUrl ?? null,
       videoPosterUrl: videoPreview?.posterUrl ?? null,
       segmentName: activePreviewDraft.segment_id

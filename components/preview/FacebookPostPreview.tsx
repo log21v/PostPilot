@@ -1,14 +1,15 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
 import { resolvePreviewImageUrls } from "./carouselLogic";
-import {
-  facebookGridLayout,
-  orientationOfRatio,
-  type ImageOrientation,
-} from "./facebookGridLayout";
 import { ImageLightbox } from "./ImageLightbox";
+import {
+  buildPreviewMediaItems,
+  resolveFacebookLayout,
+  type CropWarning,
+  type ImageDimensions,
+} from "./layoutEngine";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface FacebookPostPreviewProps {
@@ -19,6 +20,8 @@ export interface FacebookPostPreviewProps {
   imageUrl?: string | null;
   /** Danh sách nhiều ảnh theo đúng thứ tự đăng bài. */
   imageUrls?: readonly string[];
+  /** Kích thước gốc của từng ảnh (nếu đã biết từ dữ liệu bài) để tính lưới và cảnh báo cắt ngay. */
+  imageDimensions?: readonly (ImageDimensions | null | undefined)[];
   /** Đường dẫn video (khi bài đính kèm 1 video thay cho ảnh). */
   videoUrl?: string | null;
   /** Ảnh bìa (poster) của video. */
@@ -29,6 +32,17 @@ export interface FacebookPostPreviewProps {
   imageMaxHeightClass?: string;
   /** Tùy chọn xử lý bấm ảnh từ ngoài; mặc định tự mở ImageLightbox. */
   onImageClick?: (index: number) => void;
+}
+
+function cropBadgeToneClass(severity: CropWarning["severity"]): string {
+  return severity === "high"
+    ? "border-state-action-border bg-state-action-bg/95 text-state-action"
+    : "border-state-waiting-border bg-state-waiting-bg/95 text-state-waiting";
+}
+
+function formatCompactCropBadge(warning: CropWarning): string {
+  const axis = warning.axisCut === "horizontal" ? "hai bên" : "trên dưới";
+  return `Cắt ~${warning.cropLossPercent}% ${axis}`;
 }
 
 function isLongFacebookCaption(caption: string): boolean {
@@ -111,6 +125,7 @@ export function FacebookPostPreview({
   caption,
   imageUrl,
   imageUrls,
+  imageDimensions,
   videoUrl = null,
   videoPosterUrl = null,
   imageAlt,
@@ -121,24 +136,31 @@ export function FacebookPostPreview({
   const [expanded, setExpanded] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
-  const [detectedFirst, setDetectedFirst] = useState<{
-    url: string;
-    orientation: ImageOrientation;
-  } | null>(null);
+  const [measuredDims, setMeasuredDims] = useState<Record<string, ImageDimensions>>({});
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const resolvedUrls = useMemo(
     () => resolvePreviewImageUrls(imageUrls, imageUrl),
     [imageUrls, imageUrl],
   );
-  const firstUrl = resolvedUrls[0] ?? "";
-  const firstOrientation: ImageOrientation =
-    detectedFirst && detectedFirst.url === firstUrl ? detectedFirst.orientation : "square";
 
-  const gridLayout = useMemo(
-    () => facebookGridLayout(resolvedUrls.length, firstOrientation),
-    [resolvedUrls.length, firstOrientation],
+  const handleImageLoad = useCallback((url: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    setMeasuredDims((prev) => {
+      const existing = prev[url];
+      if (existing && existing.width === width && existing.height === height) return prev;
+      return { ...prev, [url]: { width, height } };
+    });
+  }, []);
+
+  const mediaItems = useMemo(
+    () => buildPreviewMediaItems(resolvedUrls, imageDimensions, measuredDims),
+    [resolvedUrls, imageDimensions, measuredDims],
   );
+
+  const layout = useMemo(() => resolveFacebookLayout(mediaItems), [mediaItems]);
+  const singleSlot = layout.slots[0] ?? null;
+  const hasHighCropWarning = layout.warnings.some((w) => w.severity === "high");
 
   const isMobile = device === "mobile";
   const displayName = pageName.trim() || "Trang của bạn";
@@ -271,8 +293,16 @@ export function FacebookPostPreview({
         >
           Chưa có ảnh
         </div>
-      ) : resolvedUrls.length === 1 ? (
-        <div className="flex w-full items-center justify-center border-y border-border/60 bg-background">
+      ) : resolvedUrls.length === 1 && singleSlot ? (
+        <div
+          data-fb-layout-case={layout.caseKey}
+          className="relative flex w-full items-center justify-center overflow-hidden border-y border-border/60 bg-background"
+          style={
+            layout.containerAspectRatio
+              ? { aspectRatio: String(layout.containerAspectRatio) }
+              : undefined
+          }
+        >
           <button
             ref={lastTriggerRef}
             type="button"
@@ -281,75 +311,128 @@ export function FacebookPostPreview({
               event.stopPropagation();
               handleOpenImage(0, event.currentTarget);
             }}
-            className="group block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+            className="group relative block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={resolvedUrls[0]}
               alt={resolvedImageAlt}
-              className={`block ${imageMaxHeightClass} w-full object-contain transition-opacity group-hover:opacity-95`}
+              onLoad={(event) => {
+                handleImageLoad(
+                  resolvedUrls[0],
+                  event.currentTarget.naturalWidth,
+                  event.currentTarget.naturalHeight,
+                );
+              }}
+              className={[
+                "block w-full transition-opacity group-hover:opacity-95",
+                layout.containerAspectRatio
+                  ? `h-full ${imageMaxHeightClass} object-cover`
+                  : `${imageMaxHeightClass} object-contain`,
+              ].join(" ")}
             />
+            {singleSlot.cropWarning.severity !== "none" && (
+              <span
+                data-crop-warning={singleSlot.cropWarning.severity}
+                title={singleSlot.cropWarning.message}
+                className={[
+                  "pointer-events-none absolute bottom-2 left-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold shadow-xs",
+                  cropBadgeToneClass(singleSlot.cropWarning.severity),
+                ].join(" ")}
+              >
+                {singleSlot.cropWarning.message}
+              </span>
+            )}
           </button>
         </div>
       ) : (
         <div
+          data-fb-layout-case={layout.caseKey}
           className={`grid w-full gap-[2px] overflow-hidden border-y border-border/60 bg-surface ${imageMaxHeightClass}`}
           style={{
-            aspectRatio: gridLayout.aspectRatio ?? "1 / 1",
-            gridTemplateColumns: gridLayout.gridTemplateColumns,
-            gridTemplateRows: gridLayout.gridTemplateRows,
+            aspectRatio: String(layout.containerAspectRatio ?? 1),
+            gridTemplateColumns: layout.gridTemplateColumns,
+            gridTemplateRows: layout.gridTemplateRows,
+            gridTemplateAreas: layout.gridTemplateAreas?.join(" "),
           }}
         >
-          {gridLayout.tiles.map((tile, tileIdx) => {
-            const tileUrl = resolvedUrls[tile.index];
+          {layout.slots.map((slot) => {
+            const tileUrl = resolvedUrls[slot.slotIndex];
             if (!tileUrl) return null;
-            const isLastWithHidden =
-              tileIdx === gridLayout.tiles.length - 1 && gridLayout.hidden > 0;
+            const hasOverflow = typeof slot.overflowBadge === "number" && slot.overflowBadge > 0;
             return (
               <button
-                key={`${tile.index}-${tileUrl}`}
+                key={`${slot.slotIndex}-${tileUrl}`}
                 type="button"
-                aria-label={`Xem ảnh ${tile.index + 1} trên ${resolvedUrls.length}`}
+                aria-label={`Xem ảnh ${slot.slotIndex + 1} trên ${resolvedUrls.length}`}
                 onClick={(event) => {
                   event.stopPropagation();
-                  handleOpenImage(tile.index, event.currentTarget);
+                  handleOpenImage(slot.slotIndex, event.currentTarget);
                 }}
-                style={{
-                  gridColumn: `${tile.colStart} / span ${tile.colSpan}`,
-                  gridRow: `${tile.rowStart} / span ${tile.rowSpan}`,
-                }}
+                style={{ gridArea: slot.gridArea }}
                 className="group relative min-h-0 min-w-0 cursor-zoom-in overflow-hidden bg-background focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={tileUrl}
-                  alt={`${resolvedImageAlt} (${tile.index + 1}/${resolvedUrls.length})`}
-                  onLoad={
-                    tile.index === 0
-                      ? (event) => {
-                          const { naturalWidth, naturalHeight } = event.currentTarget;
-                          if (naturalWidth > 0 && naturalHeight > 0) {
-                            setDetectedFirst({
-                              url: tileUrl,
-                              orientation: orientationOfRatio(naturalWidth / naturalHeight),
-                            });
-                          }
-                        }
-                      : undefined
-                  }
+                  alt={`${resolvedImageAlt} (${slot.slotIndex + 1}/${resolvedUrls.length})`}
+                  onLoad={(event) => {
+                    handleImageLoad(
+                      tileUrl,
+                      event.currentTarget.naturalWidth,
+                      event.currentTarget.naturalHeight,
+                    );
+                  }}
                   className="block h-full w-full object-cover transition-opacity group-hover:opacity-95"
                 />
-                {isLastWithHidden && (
+                {!hasOverflow && slot.cropWarning.severity !== "none" && (
+                  <span
+                    data-crop-warning={slot.cropWarning.severity}
+                    title={slot.cropWarning.message}
+                    className={[
+                      "pointer-events-none absolute bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-full border px-1.5 py-0.5 text-[11px] font-semibold shadow-xs",
+                      cropBadgeToneClass(slot.cropWarning.severity),
+                    ].join(" ")}
+                  >
+                    {formatCompactCropBadge(slot.cropWarning)}
+                  </span>
+                )}
+                {hasOverflow && (
                   <span
                     aria-hidden="true"
                     className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/55 text-page font-bold tabular-nums text-white"
                   >
-                    +{gridLayout.hidden}
+                    +{slot.overflowBadge}
                   </span>
                 )}
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Tóm tắt gọn cảnh báo cắt ảnh (nếu có ô bị cắt đáng kể) */}
+      {!videoUrl && layout.warnings.length > 0 && (
+        <div
+          data-fb-crop-summary="true"
+          className={[
+            `${padX} border-b border-border/60 py-1.5 text-[12px] leading-snug`,
+            hasHighCropWarning
+              ? "bg-state-action-bg/70 text-state-action"
+              : "bg-state-waiting-bg/70 text-state-waiting",
+          ].join(" ")}
+        >
+          {layout.warnings.length === 1 ? (
+            <span>
+              Lưu ý khung ảnh: Ảnh {layout.warnings[0].slotIndex + 1}{" "}
+              {layout.warnings[0].message.replace(/^Ảnh\s+/i, "")}.
+            </span>
+          ) : (
+            <span>
+              Lưu ý khung ảnh: Có {layout.warnings.length} ảnh bị cắt ở bản xem trước (nhiều nhất{" "}
+              ~{Math.max(...layout.warnings.map((w) => w.cropLossPercent))}%).
+            </span>
+          )}
         </div>
       )}
 

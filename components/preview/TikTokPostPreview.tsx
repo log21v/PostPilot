@@ -1,14 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { getAvatarInitial, parseCaptionSegments } from "./captionLogic";
+import {
+  buildPreviewMediaItems,
+  resolveTikTokLayout,
+  TIKTOK_MAX_PHOTO_ITEMS,
+  type ImageDimensions,
+} from "./layoutEngine";
 import type { PreviewDevice } from "./PreviewViewportFrame";
 
 export interface TikTokPostPreviewProps {
   accountName: string;
   caption: string;
-  /** Danh sách URL ảnh cho bài ảnh TikTok (dạng carousel ảnh dọc, dùng khi không có videoUrl). */
+  /** Danh sách URL ảnh cho bài ảnh TikTok (dạng carousel ảnh dọc, tối đa 35 ảnh, dùng khi không có videoUrl). */
   imageUrls?: readonly string[];
+  /** Kích thước gốc của từng ảnh (nếu đã biết từ dữ liệu bài). */
+  imageDimensions?: readonly (ImageDimensions | null | undefined)[];
   videoUrl?: string | null;
   videoPosterUrl?: string | null;
   /** Kích thước gốc của video/ảnh bìa (nếu đã biết) để dựng đúng khung ngang 16:9 hoặc dọc 9:16 ngay từ đầu. */
@@ -16,6 +24,8 @@ export interface TikTokPostPreviewProps {
   videoHeight?: number | null;
   /** Hiển thị nhãn "Riêng tư" ở góc ngoài khung video khi đăng ở chế độ SELF_ONLY. */
   privacyLevel?: string | null;
+  /** Bật sẵn lớp phủ vùng an toàn giao diện TikTok (mặc định tắt). */
+  defaultShowSafeZone?: boolean;
   device?: PreviewDevice;
 }
 
@@ -163,29 +173,62 @@ export function TikTokPostPreview({
   accountName,
   caption,
   imageUrls = [],
+  imageDimensions,
   videoUrl = null,
   videoPosterUrl = null,
   videoWidth = null,
   videoHeight = null,
   privacyLevel = "SELF_ONLY",
+  defaultShowSafeZone = false,
   device = "mobile",
 }: TikTokPostPreviewProps) {
   const [expanded, setExpanded] = useState(false);
-  const cleanImageUrls = imageUrls.filter(
-    (url): url is string => typeof url === "string" && url.trim().length > 0,
+  const [showSafeZone, setShowSafeZone] = useState(defaultShowSafeZone);
+  const [measuredDims, setMeasuredDims] = useState<Record<string, ImageDimensions>>({});
+  const cleanImageUrls = useMemo(
+    () =>
+      imageUrls.filter(
+        (url): url is string => typeof url === "string" && url.trim().length > 0,
+      ),
+    [imageUrls],
   );
-  const isPhotoMode = !videoUrl && cleanImageUrls.length > 0;
-  const photoKey = cleanImageUrls.join("|");
+  const handlePhotoLoad = useCallback((url: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    setMeasuredDims((prev) => {
+      const existing = prev[url];
+      if (existing && existing.width === width && existing.height === height) return prev;
+      return { ...prev, [url]: { width, height } };
+    });
+  }, []);
+
+  const photoMediaItems = useMemo(
+    () => buildPreviewMediaItems(cleanImageUrls, imageDimensions, measuredDims),
+    [cleanImageUrls, imageDimensions, measuredDims],
+  );
+  const photoLayout = useMemo(
+    () => resolveTikTokLayout(photoMediaItems),
+    [photoMediaItems],
+  );
+  const visiblePhotoUrls = useMemo(
+    () =>
+      photoLayout.slots
+        .map((slot) => cleanImageUrls[slot.slotIndex] ?? "")
+        .filter(Boolean),
+    [photoLayout.slots, cleanImageUrls],
+  );
+
+  const isPhotoMode = !videoUrl && visiblePhotoUrls.length > 0;
+  const photoKey = visiblePhotoUrls.join("|");
   const [slideState, setSlideState] = useState<{ key: string; index: number }>({
     key: photoKey,
     index: 0,
   });
   const activeSlideIndex =
     slideState.key === photoKey
-      ? Math.min(Math.max(0, slideState.index), Math.max(0, cleanImageUrls.length - 1))
+      ? Math.min(Math.max(0, slideState.index), Math.max(0, visiblePhotoUrls.length - 1))
       : 0;
   const goToSlide = (nextIdx: number) => {
-    const clamped = Math.min(Math.max(0, nextIdx), Math.max(0, cleanImageUrls.length - 1));
+    const clamped = Math.min(Math.max(0, nextIdx), Math.max(0, visiblePhotoUrls.length - 1));
     setSlideState({ key: photoKey, index: clamped });
   };
 
@@ -218,25 +261,83 @@ export function TikTokPostPreview({
     }
   };
 
+  const renderSafeZoneOverlay = () => {
+    if (!showSafeZone) return null;
+    return (
+      <div
+        data-tiktok-safe-zone-overlay="true"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-20"
+      >
+        {/* Vùng thanh trên (~8% chiều cao) */}
+        <div className="absolute inset-x-0 top-0 h-[8%] border-b border-dashed border-white/60 bg-state-action/25" />
+        {/* Vùng cột nút tương tác bên phải (~15% chiều rộng, nửa dưới) */}
+        <div className="absolute top-[42%] right-0 bottom-[20%] w-[15%] border-l border-t border-dashed border-white/60 bg-state-action/25" />
+        {/* Vùng caption + thanh điều hướng dưới (~20% chiều cao) */}
+        <div className="absolute inset-x-0 bottom-0 h-[20%] border-t border-dashed border-white/60 bg-state-action/25" />
+        {/* Nhãn vùng an toàn ở giữa */}
+        <span className="absolute top-[10%] left-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] font-medium text-white/90">
+          Vùng an toàn chữ/chủ thể
+        </span>
+      </div>
+    );
+  };
+
+  const safeZoneToggleButton = (
+    <button
+      type="button"
+      data-tiktok-safe-zone-toggle="true"
+      aria-pressed={showSafeZone}
+      onClick={() => setShowSafeZone((prev) => !prev)}
+      className={[
+        "cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white",
+        showSafeZone
+          ? "border-white/70 bg-white/20 text-white"
+          : "border-white/20 bg-white/5 text-white/75 hover:bg-white/15 hover:text-white",
+      ].join(" ")}
+    >
+      Vùng an toàn
+    </button>
+  );
+
   const renderPhotoCarousel = () => {
-    const total = cleanImageUrls.length;
-    const currentUrl = cleanImageUrls[activeSlideIndex];
+    const total = visiblePhotoUrls.length;
+    const currentUrl = visiblePhotoUrls[activeSlideIndex];
     const maxDots = Math.min(total, 10);
     return (
       <div
         data-tiktok-photo-carousel="true"
-        className="relative flex h-full w-full items-center justify-center bg-black"
+        className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black"
       >
+        {/* Nền tối mờ từ chính ảnh đang xem (đúng hành vi TikTok Photo Mode contain) */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={currentUrl}
+          alt=""
+          aria-hidden="true"
+          data-tiktok-blurred-backdrop="true"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-xl"
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black/45" />
+
+        {/* Ảnh chính hiển thị trọn vẹn (contain), không cắt */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={currentUrl}
           alt={`Ảnh ${activeSlideIndex + 1}/${total} bài TikTok của ${displayName}`}
-          className="block h-full w-full object-contain"
+          onLoad={(event) => {
+            handlePhotoLoad(
+              currentUrl,
+              event.currentTarget.naturalWidth,
+              event.currentTarget.naturalHeight,
+            );
+          }}
+          className="relative z-10 block h-full w-full object-contain"
         />
 
         {total > 1 && (
           <>
-            <span className="absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">
+            <span className="absolute top-2.5 right-2.5 z-10 rounded-full bg-black/65 px-2 py-0.5 text-[11px] font-semibold text-white">
               {activeSlideIndex + 1}/{total}
             </span>
 
@@ -245,7 +346,7 @@ export function TikTokPostPreview({
                 type="button"
                 aria-label="Ảnh trước"
                 onClick={() => goToSlide(activeSlideIndex - 1)}
-                className="absolute left-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="absolute top-1/2 left-2 z-10 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <ChevronHorizontalIcon direction="left" />
               </button>
@@ -256,7 +357,7 @@ export function TikTokPostPreview({
                 type="button"
                 aria-label="Ảnh tiếp theo"
                 onClick={() => goToSlide(activeSlideIndex + 1)}
-                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="absolute top-1/2 right-2 z-10 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <ChevronHorizontalIcon direction="right" />
               </button>
@@ -265,7 +366,7 @@ export function TikTokPostPreview({
             <div
               data-tiktok-photo-dots="true"
               className={[
-                "absolute inset-x-0 flex items-center justify-center gap-1.5 px-3",
+                "absolute inset-x-0 z-10 flex items-center justify-center gap-1.5 px-3",
                 isMobile ? "bottom-2.5" : "bottom-2",
               ].join(" ")}
             >
@@ -395,16 +496,26 @@ export function TikTokPostPreview({
             <TikTokLogoMark />
             <span>TikTok</span>
           </span>
-          {isPrivate && (
-            <span className="rounded-full bg-state-waiting-bg px-2 py-0.5 text-[11px] font-semibold text-state-waiting">
-              Riêng tư
-            </span>
-          )}
+          <div className="flex items-center gap-1.5">
+            {safeZoneToggleButton}
+            {isPrivate && (
+              <span className="rounded-full bg-state-waiting-bg px-2 py-0.5 text-[11px] font-semibold text-state-waiting">
+                Riêng tư
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="relative flex aspect-[9/16] max-h-[420px] w-full items-center justify-center overflow-hidden bg-black">
           {renderMediaElement()}
+          {renderSafeZoneOverlay()}
         </div>
+
+        {isPhotoMode && photoLayout.overflowCount > 0 && (
+          <p className="border-t border-white/10 bg-state-waiting-bg/90 px-3 py-1 text-[11px] font-medium text-state-waiting">
+            TikTok chỉ hiển thị tối đa {TIKTOK_MAX_PHOTO_ITEMS} ảnh (ẩn +{photoLayout.overflowCount} ảnh).
+          </p>
+        )}
 
         <div className="border-t border-white/10 bg-[#121212] px-3 py-2.5 text-left">
           {accountAndCaptionContent}
@@ -470,13 +581,19 @@ export function TikTokPostPreview({
 
         {/* Vùng giữa: nhãn Riêng tư ngoài video + khung video theo tỉ lệ thật + cột nút phải */}
         <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center bg-[#0b0b0b] px-3 py-2.5 sm:px-4">
-          {isPrivate && (
-            <div className="mb-1.5 flex w-full justify-end">
+          <div className="mb-1.5 flex w-full items-center justify-end gap-1.5">
+            {isPhotoMode && photoLayout.overflowCount > 0 && (
+              <span className="mr-auto rounded-full bg-state-waiting-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-waiting">
+                Tối đa {TIKTOK_MAX_PHOTO_ITEMS} ảnh (ẩn +{photoLayout.overflowCount})
+              </span>
+            )}
+            {safeZoneToggleButton}
+            {isPrivate && (
               <span className="rounded-full bg-state-waiting-bg px-2.5 py-0.5 text-[11px] font-semibold text-state-waiting">
                 Riêng tư
               </span>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="flex w-full min-w-0 items-center justify-center gap-3">
             {/* Khung video lớn nền đen bo góc: ngang 16:9 lấp đầy chiều rộng, dọc 9:16 nằm giữa */}
@@ -490,12 +607,13 @@ export function TikTokPostPreview({
               ].join(" ")}
             >
               {renderMediaElement()}
+              {renderSafeZoneOverlay()}
 
               {/* Tên tài khoản + Follow + caption dưới-trái TRONG khung media */}
               <div
                 className={[
-                  "pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pt-10 text-left",
-                  videoUrl ? "pb-12" : isPhotoMode && cleanImageUrls.length > 1 ? "pb-7" : "pb-3",
+                  "pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-3 pt-10 text-left",
+                  videoUrl ? "pb-12" : isPhotoMode && visiblePhotoUrls.length > 1 ? "pb-7" : "pb-3",
                 ].join(" ")}
               >
                 <div className={isLandscape ? "max-w-[78%]" : "max-w-full"}>

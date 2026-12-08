@@ -27,7 +27,7 @@ export async function DELETE(_request: Request, context: Context) {
     member = await requireWorkspace(workspace, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return failure("Chỉ quản trị viên mới được xóa bài.", 403);
+      return failure("Chỉ Admin mới được xóa bài.", 403);
     }
     throw error;
   }
@@ -62,7 +62,7 @@ export async function POST(request: Request, context: Context) {
     member = await requireWorkspace(workspace, ["admin"]);
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return failure("Chỉ người duyệt hoặc quản trị viên mới được xác nhận xóa bài.", 403);
+      return failure("Chỉ người duyệt hoặc Admin mới được xác nhận xóa bài.", 403);
     }
     throw error;
   }
