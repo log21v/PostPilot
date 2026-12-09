@@ -6,7 +6,7 @@ export interface DemoWorkspace {
 }
 
 export const DEMO_WORKSPACES: readonly DemoWorkspace[] = [
-  { slug: "ecomdy-demo", name: "Ecomdy (demo)" },
+  { slug: "ecomdy-demo", name: "Ecomdy" },
   { slug: "nang-san-truong-studio", name: "Nắng Sân Trường Studio" },
 ];
 
@@ -135,11 +135,10 @@ export interface DemoMetrics {
 
 const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     defaultMode: "news",
-    sourcePlaceholder: "Dán link bài gốc hoặc nhập nội dung muốn thông báo",
-    defaultSourceValue:
-      "https://newsroom.tiktok.com/tiktok-is-building-for-the-future-with-smart-plus?lang=en",
+    sourcePlaceholder: "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.",
+    defaultSourceValue: "",
     keyPoints: [
       "Smart+ tự động hóa quảng cáo hiệu suất ở khâu nhắm mục tiêu, đặt giá thầu và nội dung sáng tạo.",
       "Nhà quảng cáo đưa vào tài sản, ngân sách, mục tiêu; Smart+ tự tạo hoặc chọn mẫu phù hợp và tìm đúng đối tượng.",
@@ -199,9 +198,8 @@ const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
   "nang-san-truong-studio": {
     workspaceName: "Nắng Sân Trường Studio",
     defaultMode: "promo",
-    sourcePlaceholder: "Nhập nội dung ưu đãi, thời gian và điều kiện áp dụng",
-    defaultSourceValue:
-      "Mở lịch chụp kỷ yếu mùa 2027. Lớp đặt cọc từ 08/12/2026 đến 21/12/2026 được giảm 10% gói chụp concept lớp và tặng 1 video highlight 60 giây. Áp dụng cho lịch chụp từ 05/01/2027 đến 31/05/2027, lớp từ 25 bạn, không cộng dồn ưu đãi khác. Đăng ký bằng cách nhắn tin Page.",
+    sourcePlaceholder: "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.",
+    defaultSourceValue: "",
     keyPoints: [
       "Mở lịch đặt cọc sớm cho mùa chụp kỷ yếu 2027 với chủ đề Giữ nắng sớm.",
       "Ưu đãi giảm 10% gói chụp concept lớp khi đặt cọc đúng thời gian quy định.",
@@ -264,7 +262,7 @@ const CREATE_FLOW_DATA: Record<string, DemoCreateFlow> = {
 
 const APPROVAL_DATA: Record<string, DemoApproval> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     postTitle: "TikTok giới thiệu Smart+: tự động hóa quảng cáo hiệu suất",
     writerName: "Mai",
     approverName: "Tuấn",
@@ -335,7 +333,7 @@ const APPROVAL_DATA: Record<string, DemoApproval> = {
 
 const SCHEDULE_DATA: Record<string, DemoSchedule> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     timezone: "Asia/Ho_Chi_Minh",
     preferredHoursLabel: "09:00 và 19:30 (Thứ Hai – Thứ Sáu)",
     suggestedSlotLabel: "09:00 ngày 09/12/2026",
@@ -437,7 +435,7 @@ const SCHEDULE_DATA: Record<string, DemoSchedule> = {
 
 const SETTINGS_DATA: Record<string, DemoSettings> = {
   "ecomdy-demo": {
-    workspaceName: "Ecomdy (demo)",
+    workspaceName: "Ecomdy",
     addressing: 'Xưng "Ecomdy", gọi người đọc là "bạn".',
     writingRules: [
       "Giọng văn chuyên nghiệp, rõ ràng, thân thiện; câu ngắn, tối đa 3 emoji mỗi bài.",
@@ -483,13 +481,13 @@ const SETTINGS_DATA: Record<string, DemoSettings> = {
       {
         id: "fb-ecomdy",
         name: "Facebook Page",
-        accountLabel: "Page thử nghiệm Ecomdy (demo)",
+        accountLabel: "Page thử nghiệm Ecomdy",
         connected: true,
       },
       {
         id: "ig-ecomdy",
         name: "Instagram",
-        accountLabel: "Tài khoản thử nghiệm Ecomdy (demo)",
+        accountLabel: "Tài khoản thử nghiệm Ecomdy",
         connected: false,
       },
     ],

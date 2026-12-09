@@ -48,6 +48,7 @@ Agent thêm một mục vào **cuối** file này sau mỗi việc (xong, kẹt 
 Ngân xác nhận lượt chạy thứ hai của cả 0002 và 0004 đều Success. 
 Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge_documents và knowledge_chunks đều trả HTTP 200 với 0 dòng. Đạt tiêu chí không trả dữ liệu cho hai bảng mới ở mục (c).
 
+feat/c04-schema-db-media
 ## G0.5 — Đối chiếu cổng duyệt và đăng bài trên mã mới nhất — 02/12/2026 23:42 (giờ VN)
 - Người giao: Ngân · Nhánh kiểm: `origin/main` tại `6ea3e30` (worktree tạm, detached); nhánh chứa báo cáo: `feat/c04-schema-db-media` · PR: không mở (chỉ xác minh).
 - Theo `GIAO_VIEC_NGAN.md` phiên bản: 1.9 (bản Ngân gửi kèm ngày 02/12; bản trong repo hiện vẫn là 1.7).
@@ -142,6 +143,8 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Câu hỏi cho luồng Lập trình: Q-AG-22: deployment Vercel đang chạy commit nào, và hai bản ghi `publish_records` (FB success/failed) được tạo từ deployment đó hay từ nguồn ngoài? Q-AG-23: có cần chặn xóa variant khi đã có `publish_records`, hay chấp nhận `ON DELETE CASCADE` làm mất lịch sử đăng? (cần chốt trước khi sửa schema)
 - Giờ push cuối cùng lên GitHub: 03/12/2026 10:29 (giờ VN)
 
+=======
+main
 ## N2 – C05, 30/11/2026, giấy giao việc 1.7
 
 - Nhánh feat/c05-auth-workspace dựa trên main sau PR C04 #21.
@@ -296,6 +299,7 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Câu hỏi cho luồng Lập trình: Q-AG-25: rules còn yêu cầu nút cao ≥52px, giấy 2.1 đổi quy ước khoảng 37px; lượt upload giữ mức tối thiểu 52px theo rules, chờ Long đồng bộ quy tắc trước khi đổi token giao diện.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 15:44 (giờ VN), nhánh `feat/mt-p3-upload-main`; không push `main`.
 
+ feat/c04-schema-db-media
 ## C13/G0.5 — Kiểm tra seed thiếu phiên bản Instagram — 03/12/2026 11:40 (giờ VN)
 - Người giao: Long · Nhánh: `feat/c13-seed-ig-verify` · PR: chưa mở
 - Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
@@ -356,6 +360,8 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Câu hỏi cho luồng Lập trình: Q-AG-26: báo cáo của các nhánh cũ chưa gộp về `main`; cần PR báo cáo tổng hợp nếu muốn GitHub `main` cũng có mọi mục.
 - Giờ push cuối cùng lên GitHub: 03/12/2026 16:25 (giờ VN), nhánh `feat/c04-schema-db-media`; không push `main`.
 
+
+main
 ## MT-P3 phần 2 — Cắt ảnh 4:5 theo vùng cần giữ — 03/12/2026 16:32 (giờ VN)
 - Người giao: Long · Nhánh: `feat/mt-p3-crop-4x5` từ `origin/main` `35e576c` · PR: chưa mở.
 - Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
@@ -381,7 +387,10 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Giờ push cuối cùng lên GitHub: 03/12/2026 16:51 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
 
 ## MT-P3 — Đối chiếu ảnh thử local trong DB — 03/12/2026 17:14 (giờ VN)
-- Người giao: Long · Nhánh: `feat/c04-schema-db-media` (bản báo cáo cố định) · PR: chưa mở.
+feat/c04-schema-db-media
+- Người giao: Long · Nhánh: `feat/c04-schema-db-media` (bản báo cáo cố định) · PR: chưa mở.=======
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+main
 - Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
 - Trạng thái: Làm một phần — local đã lưu ảnh gốc và ảnh 4:5; Vercel và Gemini chưa xác minh.
 - File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
@@ -390,10 +399,17 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Cách tự kiểm theo cột "Xong khi": ảnh chụp Long gửi cho thấy Kho ảnh có JPEG “Ảnh gốc” và “Bản 4:5”. SELECT read-only trên DB chính thức `kyjiehjmhreykfkgdein` cho thấy ảnh gốc mới 736×414, 18.977 bytes, tạo 17:13:10 VN; ảnh đã xử lý `kind=edited`, JPEG 1080×1350, 70.850 bytes (<8 MB), tạo 17:13:25 VN, `original_asset_id` trỏ đúng ảnh gốc còn tồn tại. Không upload lại và không gọi Gemini trong lượt đối chiếu. Chưa có ảnh ba mốc tiến độ/cờ cảnh báo, log số lần gọi Gemini, hoặc test trên Vercel.
 - Lệch so với giấy 2.1: chưa đủ “Xong khi” Vercel và chi phí AI; ảnh test local chưa chứng minh Gemini có chạy/đã trả cờ.
 - Câu hỏi cho luồng Lập trình: Q-AG-28: Long cung cấp ảnh chụp ba trạng thái tiến độ và cảnh báo sau xử lý (nếu có), xác nhận ảnh thử không có người và key Gemini phù hợp; sau đó kiểm Vercel bằng ảnh đã soát.
+feat/c04-schema-db-media
 - Giờ push cuối cùng lên GitHub: 03/12/2026 17:14 (giờ VN), nhánh `feat/c04-schema-db-media`; không push `main`.
 
 ## MT-P3 — Xác minh ba bước và cờ ảnh local — 03/12/2026 17:18 (giờ VN)
 - Người giao: Long · Nhánh: `feat/c04-schema-db-media` (bản báo cáo cố định) · PR: chưa mở.
+
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:14 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## MT-P3 — Xác minh ba bước và cờ ảnh local — 03/12/2026 17:18 (giờ VN)
+- Người giao: Long · Nhánh: `feat/mt-p3-process-image` · PR: chưa mở.
+main
 - Theo `GIAO_VIEC_NGAN.md` phiên bản: 2.1 (bản Long gửi ngoài repo).
 - Trạng thái: Xong kiểm giao diện local cho ảnh thử; chưa thử Vercel/chốt chi phí Gemini.
 - File đã thêm/sửa/xóa: chỉ thêm mục vào `docs/lap-trinh/BAO_CAO_NGAN.md`.
@@ -402,4 +418,18 @@ Ngân xác nhận kiểm REST bằng khóa anon, không đăng nhập: knowledge
 - Cách tự kiểm theo cột "Xong khi": ảnh chụp người giao gửi hiển thị thông báo thành công; ba ô “Kiểm nội dung”, “Giảm dung lượng”, “Cắt tỷ lệ 4:5” đều ✓; cờ “Ảnh có logo hoặc hình mờ của thương hiệu khác.” được hiển thị. Kết quả này cùng DB 2 ảnh xác nhận luồng local chạy hết ba bước và có đầu ra kiểm ảnh, không phải chỉ thông báo thành công giả. Cờ loại `review` cần người xem quyền sử dụng trước khi dùng ảnh cho bài; ảnh thử chưa được nối vào bài. Không tự suy ra model, số lượt gọi hay chi phí từ ảnh chụp; chưa thử Vercel.
 - Lệch so với giấy 2.1: cờ ảnh hiện tại ở Kho ảnh, chưa đi vào `imageFlags` của bài do Thùy giữ.
 - Câu hỏi cho luồng Lập trình: Q-AG-28 vẫn cần xác nhận key trả phí Vercel và số lượt gọi/chi phí bằng log an toàn, rồi thử trên Vercel với ảnh đã soát.
+feat/c04-schema-db-media
 - Giờ push cuối cùng lên GitHub: 03/12/2026 17:18 (giờ VN), nhánh `feat/c04-schema-db-media`; không push `main`.
+
+- Giờ push cuối cùng lên GitHub: 03/12/2026 17:18 (giờ VN), nhánh `feat/mt-p3-process-image`; không push `main`.
+
+## Q-AG-31 — Migration `assets.image_flags` (phần được mở) — 04/12/2026 (giờ VN)
+- Người giao: Long (D58 mục 4, giấy 2.9) · Nhánh: `feat/q-ag-31-assets-image-flags` từ `origin/main` `d027645` · PR: chưa mở/push.
+- Trạng thái: Làm một phần — migration đã thêm; chưa chạy DB, chưa đổi type, chờ chốt JSON shape.
+- File đã thêm/sửa/xóa: thêm `supabase/migrations/0008_assets_image_flags.sql` (số 0007 đang thuộc nhánh C06 nên tránh trùng); thêm mục báo cáo này. Không sửa `lib/types/db.ts`, `lib/image/process.ts`, `lib/env.ts`, `lib/checks/`, `lib/pipeline/`, `tao-noi-dung/`.
+- Thay đổi "hợp đồng" (`lib/types`, schema DB, biến môi trường, route API): có — cột `public.assets.image_flags jsonb`, nullable, không DEFAULT, idempotent. Chưa đặt NOT NULL/DEFAULT/JSON shape vì mục "Nối `imageFlags`" trong `BAO_CAO_THUY.md` chỉ ghi "ví dụ cột `image_flags jsonb`" và còn "Cần Ngân và Long xác nhận (1) cột lưu"; D58/giấy 2.9 chỉ chốt tên cột + kiểu.
+- Kết quả `npm run check` và `npm run build`: `npm run check` xanh (67 file / 809 test); `npm run build` xanh (13/13 trang). Không gọi Gemini, không deploy Vercel, không chạy SQL trên Supabase.
+- Cách tự kiểm theo cột "Xong khi": file SQL chạy lại được (`IF NOT EXISTS`), có transaction; chưa có Postgres local để chạy thử, cần Long chạy `0008` sau `0006` (và sau `0007` nếu nhánh C06 đã gộp) trên SQL Editor.
+- Câu hỏi cho luồng Lập trình: Q-AG-31 (chặn phần type/nối): chốt JSON shape của `assets.image_flags` (ví dụ `CheckFlag[]`?) và ý nghĩa NULL; nếu chốt `CheckFlag[]`, Ngân thêm `image_flags: CheckFlag[] | null` vào `lib/types/db.ts` + test. Thùy cần biết để `reviewDraftsAction` đọc theo `workspace_id`.
+- Git: worktree `PostPilot-qag31`; chưa commit/push/PR. Worktree chính `PostPilot` đang bẩn (3 file workflow bị xóa, `GIAO_VIEC_NGAN.md` sửa, `.agent/skills/` untracked) nên không checkout/merge `main` tại chỗ; đã tạo worktree mới từ `origin/main` để không đè thay đổi.
+main

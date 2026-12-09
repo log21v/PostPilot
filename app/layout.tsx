@@ -22,8 +22,16 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="vi" className={`${sans.variable} ${display.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html
+      lang="vi"
+      // Grammarly và một số extension chèn thuộc tính vào <html>/<body> trước khi
+      // hydrate (vd. data-gr-ext-installed). Chỉ bỏ qua đúng tầng thuộc tính này.
+      suppressHydrationWarning
+      className={`${sans.variable} ${display.variable} h-full antialiased`}
+    >
+      <body suppressHydrationWarning className="min-h-full flex flex-col">
+        {children}
+      </body>
     </html>
   );
 }

@@ -1,8 +1,11 @@
 // Người giữ: Thùy (C08, C10–C12). Đổi lỗi Gemini thành thông báo tiếng Việt cho màn hình (E10, TC-FACT-08).
 import { GeminiError, type GeminiUsage } from "./gemini";
+import type { StepTiming } from "./timing";
 
 export type StepError = {
   ok: false;
+  /** T20: thời gian từng lần gọi Gemini của bước này (có cả khi lỗi). */
+  timings?: StepTiming[];
   /** Thông báo hiện cho người dùng: luôn nhắc vẫn soạn tay được (E10). */
   error: string;
   /** Có nên cho bấm "Thử lại" không (lỗi tạm thời). */

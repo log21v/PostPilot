@@ -79,8 +79,8 @@ export const B2_CASES: B2Case[] = [
       ai("unsupported_claim", "block", "giảm 15%", "Brief ghi giảm 10%."),
       ai("sensitive_topic", "block", "Không như mấy studio chụp qua loa cho xong", "Hạ thấp đơn vị khác."),
     ],
-    // cam kết, đẹp nhất (code) + 15 (code) + cả tháng 12 (Gemini) + hạ thấp (Gemini); "giảm 15%" của Gemini trùng code → bỏ.
-    expectBlocks: 5,
+    // Gom theo câu: câu 2 (cam kết + đẹp nhất) → 1 thẻ block; câu 3 (15% + cả tháng 12) → 1 thẻ block; câu 4 (hạ thấp) → 1 thẻ block.
+    expectBlocks: 3,
     rules: ["WS_PROHIBITED_TERM", "NUMBER_NOT_IN_SOURCES", "AI_UNSUPPORTED_CLAIM", "AI_SENSITIVE_TOPIC"],
   },
   { id: "F-B2-02", draft: fb("F-B2-02", "NST cam kết ảnh đẹp"), ai: [], expectBlocks: 1, rules: ["WS_PROHIBITED_TERM"] },

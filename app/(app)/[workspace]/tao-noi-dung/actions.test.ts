@@ -4,6 +4,8 @@ import { ThinkingLevel } from "@google/genai";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ serverEnv: () => ({}), requireGeminiKey: () => "" }));
+// D33: giả lập người dùng đã đăng nhập và là thành viên workspace (kiểm quyền thật có test riêng).
+vi.mock("@/lib/auth/workspaces", () => ({ requireWorkspace: vi.fn(async () => ({ role: "editor" })) }));
 
 const { extractFacts, assessSegments } = vi.hoisted(() => ({
   extractFacts: vi.fn(async () => ({
@@ -41,10 +43,29 @@ describe("D31: mức suy nghĩ", () => {
 });
 
 describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => {
-  it("extractFactsAction gọi bước 1 với LOW", async () => {
+  it("extractFactsAction gọi bước 1 với LOW và chuyển tiếp suggestedMode/modeReason/topicOptions của AI", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    const r = await extractFactsAction({ text: "Nội dung nguồn." });
+    extractFacts.mockResolvedValueOnce({
+      source: { title: "", publisher: "", published_date: "", url: "" },
+      facts: [],
+      flags: [],
+      suggestedMode: "campaign",
+      modeReason: "Bài có ưu đãi giảm giá rõ ràng.",
+      topicOptions: [
+        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn.", mode: "campaign" },
+        { title: "Hướng dẫn đăng ký", hint: "Nêu rõ cách đăng ký từ bài gốc." },
+      ],
+    } as never);
+    const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "Nội dung nguồn." });
     expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.suggestedMode).toBe("campaign");
+      expect(r.modeReason).toBe("Bài có ưu đãi giảm giá rõ ràng.");
+      expect(r.topicOptions).toEqual([
+        { title: "Nhấn ưu đãi giảm giá", hint: "Tập trung vào mức ưu đãi trong nguồn.", mode: "campaign" },
+        { title: "Hướng dẫn đăng ký", hint: "Nêu rõ cách đăng ký từ bài gốc.", mode: "update" },
+      ]);
+    }
     expect(extractFacts).toHaveBeenCalledWith(
       "Nội dung nguồn.",
       expect.objectContaining({ thinkingLevel: ThinkingLevel.LOW }),
@@ -52,9 +73,15 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
     );
   });
 
+  it("extractFactsAction thiếu topicOptions ở kết quả mock → trả mảng rỗng", async () => {
+    const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "Nội dung nguồn." });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.topicOptions).toEqual([]);
+  });
+
   it("assessSegmentsAction gọi bước 2 với LOW", async () => {
     vi.stubEnv("NODE_ENV", "production");
-    const r = await assessSegmentsAction({ facts: [FACT] });
+    const r = await assessSegmentsAction({ workspace: "ecomdy-demo", facts: [FACT] });
     expect(r.ok).toBe(true);
     expect(assessSegments).toHaveBeenCalledWith(
       [FACT],
@@ -65,8 +92,37 @@ describe("D33: chạy được trên bản deploy (NODE_ENV=production)", () => 
   });
 
   it("vẫn giữ giới hạn độ dài nguồn", async () => {
-    const r = await extractFactsAction({ text: "a".repeat(30_001) });
+    const r = await extractFactsAction({ workspace: "ecomdy-demo", text: "a".repeat(30_001) });
     expect(r.ok).toBe(false);
     expect(extractFacts).not.toHaveBeenCalled();
+  });
+
+  it("extractFactsAction cắt imageDescription quá dài xuống 600 ký tự và trả imageRelevance/imageRelevanceReason/imageContext", async () => {
+    extractFacts.mockResolvedValueOnce({
+      source: { title: "", publisher: "", published_date: "", url: "" },
+      facts: [],
+      flags: [],
+      inputMode: "idea",
+      imageRelevance: "unrelated",
+      imageRelevanceReason: "Ảnh phòng khách không liên quan tới quảng cáo TikTok.",
+      imageContext: [],
+    } as never);
+    const longDesc = `  ${"x".repeat(800)}  `;
+    const r = await extractFactsAction({
+      workspace: "ecomdy-demo",
+      text: "Viết bài về quảng cáo TikTok.",
+      imageDescription: longDesc,
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.imageRelevance).toBe("unrelated");
+      expect(r.imageRelevanceReason).toBe("Ảnh phòng khách không liên quan tới quảng cáo TikTok.");
+      expect(r.imageContext).toEqual([]);
+    }
+    expect(extractFacts).toHaveBeenCalledWith(
+      "Viết bài về quảng cáo TikTok.",
+      expect.objectContaining({ imageDescription: "x".repeat(600) }),
+      expect.anything(),
+    );
   });
 });

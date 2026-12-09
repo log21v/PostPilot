@@ -1,7 +1,7 @@
 // Người giữ: Ngân (C04).
 import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { serverEnv } from "@/lib/env";
+import { serverEnv } from "../env.ts";
 
 const ALGORITHM = "aes-256-gcm";
 const IV_BYTES = 12;

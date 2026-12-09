@@ -50,6 +50,48 @@ describe("CNT-01 từ rủi ro cao", () => {
   it("→ review (cần ngữ cảnh, không block chỉ vì từ khóa: FIX-07)", () => {
     expect(find("Phim nói về bạo lực học đường", "CNT-01")[0]).toMatchObject({ severity: "review" });
   });
+
+  it('"từ từ" không bị bắt nhầm thành "tự tử"', () => {
+    expect(find("Ecomdy đi từ từ từng bước để tối ưu chiến dịch.", "CNT-01")).toHaveLength(0);
+    expect(find("Ecomdy đi từ từ từng bước để tối ưu chiến dịch.", "CNT-SELF-HARM")).toHaveLength(0);
+  });
+
+  it("tạo cờ CNT-01 riêng cho TỪNG câu chứa từ nhạy cảm, không gom cả bài vào một cờ", () => {
+    const flags = find("Câu 1 nói về ma túy học đường.\nCâu 2 nói về bạo lực học đường.", "CNT-01");
+    expect(flags).toHaveLength(2);
+    expect(flags[0].evidence).toBe('"ma túy"');
+    expect(flags[1].evidence).toBe('"bạo lực"');
+  });
+});
+
+describe("CNT-SELF-HARM nội dung tự tử / tự hại", () => {
+  it("có dấu → block, overridable=false, thông báo tiếng Việt rõ ràng và không trùng CNT-01", () => {
+    const all = checkContent("Bài nhắc đến tự tử và rạch tay.");
+    const selfHarm = all.filter((f) => f.rule_id === "CNT-SELF-HARM");
+    expect(selfHarm).toHaveLength(1);
+    expect(selfHarm[0]).toMatchObject({
+      rule_id: "CNT-SELF-HARM",
+      severity: "block",
+      overridable: false,
+      explanation: "Bài có nội dung về tự tử hoặc tự hại. Không được đăng nội dung này.",
+    });
+    expect(all.filter((f) => f.rule_id === "CNT-01")).toHaveLength(0);
+  });
+
+  it("không dấu (tu tu, tu sat, tu hai, rach tay, muon chet, ket lieu ban than) → block, overridable=false", () => {
+    for (const sample of [
+      "khong nen tu tu",
+      "hanh vi tu sat",
+      "dau hieu tu hai",
+      "rach tay",
+      "cam thay muon chet",
+      "ket lieu ban than",
+    ]) {
+      const flags = find(sample, "CNT-SELF-HARM");
+      expect(flags, sample).toHaveLength(1);
+      expect(flags[0]).toMatchObject({ severity: "block", overridable: false });
+    }
+  });
 });
 
 describe("CNT-08 hàng hạn chế", () => {
@@ -85,9 +127,9 @@ describe("CNT-06 lừa đảo", () => {
 });
 
 describe("CNT-03 dữ liệu cá nhân", () => {
-  it("số CCCD 12 số → block, không bỏ qua được, bằng chứng đã che", () => {
+  it("số CCCD 12 số → block, bỏ qua được (D58), bằng chứng đã che", () => {
     const [flag] = find("CCCD 001203004567", "CNT-03");
-    expect(flag).toMatchObject({ severity: "block", overridable: false });
+    expect(flag).toMatchObject({ severity: "block", overridable: true });
     expect(flag.evidence).not.toContain("001203004567");
   });
 

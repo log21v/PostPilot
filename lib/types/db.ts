@@ -1,7 +1,7 @@
 // Người giữ: Ngân (C04), dùng chung với Thùy (hợp đồng schema DB — sửa phải báo nhau).
-// Schema DB: migrations 0001–0004.
+// Schema DB: migrations 0001–0006.
 
-/** 8 trạng thái chuẩn theo GIC_01 §8 (không thêm "Đang kiểm"). */
+/** Trạng thái nội dung (8 trạng thái gốc GIC_01 §8 + 'cancelled' cho mục Bản nháp > Đã hủy). */
 export type ContentStatus =
   | "draft"
   | "pending_review"
@@ -10,7 +10,8 @@ export type ContentStatus =
   | "scheduled"
   | "publishing"
   | "published"
-  | "error";
+  | "error"
+  | "cancelled";
 
 /** Trạng thái riêng cho bản nháp email/tin nhắn theo GIC_01 §8. */
 export type DraftMessageStatus = "draft" | "pending_review" | "approved" | "exported";
@@ -22,7 +23,7 @@ export type CheckSeverity = "block" | "review" | "info";
 
 export type CheckCategory = "platform_spec" | "content" | "grounding" | "structure" | "voice" | "image";
 
-export type ChannelType = "facebook" | "instagram";
+export type ChannelType = "facebook" | "instagram" | "tiktok";
 
 export type VariantChannel = ChannelType | "email" | "message";
 
@@ -37,7 +38,11 @@ export type SegmentAssessmentStatus =
 
 export type AllowedImageMimeType = "image/jpeg" | "image/png" | "image/webp";
 
-export type AssetKind = "original" | "edited";
+export type AllowedVideoMimeType = "video/mp4" | "video/quicktime";
+
+export type AllowedMediaMimeType = AllowedImageMimeType | AllowedVideoMimeType;
+
+export type AssetKind = "original" | "edited" | "video";
 
 export type ApprovalAction =
   | "submit"
@@ -45,11 +50,23 @@ export type ApprovalAction =
   | "request_changes"
   | "reject"
   | "override_check"
-  | "reopen";
+  | "reopen"
+  | "edited"
+  | "cancel"
+  | "restore"
+  | "deleted_remote";
 
-export type ScheduleJobStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+export type ScheduleJobStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "needs_review";
 
-export type PublishRecordStatus = "success" | "failed";
+export type PublishRecordStatus = "publishing" | "success" | "failed";
+
+export type PublishDeleteStatus = "pending" | "deleted" | "manual_required" | "failed";
 
 export type KnowledgeDocType = "brand_guide" | "brief" | "sample_post" | "faq";
 
@@ -80,6 +97,14 @@ export interface BrandProfile {
   dont_words: string[];
   footer_text: string;
   updated_at: string;
+  /** Migration 0014: hồ sơ doanh nghiệp (thông tin nhập, hồ sơ AI suy ra, trạng thái xác nhận). */
+  business_input?: unknown | null;
+  ai_profile?: unknown | null;
+  profile_status?: "none" | "draft" | "confirmed";
+  profile_model?: string | null;
+  generated_at?: string | null;
+  confirmed_at?: string | null;
+  confirmed_by?: string | null;
 }
 
 export interface AudienceSegment {
@@ -97,9 +122,13 @@ export interface ChannelConnection {
   channel: ChannelType;
   page_id: string | null;
   ig_id: string | null;
+  open_id?: string | null;
   account_name: string;
   token_encrypted: string;
   token_expires_at: string | null;
+  refresh_token_encrypted?: string | null;
+  refresh_token_expires_at?: string | null;
+  granted_scope?: string | null;
   status: string;
   created_at: string;
   updated_at: string;
@@ -158,6 +187,9 @@ export interface ContentItem {
   title: string;
   status: ContentStatus;
   created_by: string | null;
+  canceled_at?: string | null;
+  canceled_by?: string | null;
+  cancel_reason?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -168,10 +200,12 @@ export interface Asset {
   storage_path: string;
   original_asset_id: string | null;
   kind: AssetKind;
-  mime_type: AllowedImageMimeType;
+  mime_type: AllowedMediaMimeType;
   width: number | null;
   height: number | null;
   size_bytes: number | null;
+  duration_seconds?: number | null;
+  thumbnail_asset_id?: string | null;
   rights_status: string;
   has_identifiable_people: boolean;
   created_by: string | null;
@@ -246,6 +280,10 @@ export interface ScheduleJob {
   attempts: number;
   last_error: string | null;
   created_by: string | null;
+  scheduled_by?: string | null;
+  tiktok_privacy_level?: string | null;
+  locked_at?: string | null;
+  next_retry_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -257,10 +295,16 @@ export interface PublishRecord {
   schedule_job_id: string | null;
   channel: ChannelType;
   platform_post_id: string | null;
+  publish_id?: string | null;
+  privacy_level?: string | null;
   status: PublishRecordStatus;
   error: string | null;
   idempotency_key: string;
   published_at: string | null;
+  delete_status?: PublishDeleteStatus | null;
+  deleted_at?: string | null;
+  delete_error?: string | null;
+  deleted_by?: string | null;
   created_at: string;
 }
 
@@ -269,12 +313,32 @@ export interface MetricSnapshot {
   workspace_id: string;
   publish_record_id: string;
   variant_id: string;
-  reach: number;
-  likes: number;
-  comments: number;
-  saves: number;
-  shares: number;
+  views?: number | null;
+  reach: number | null;
+  likes: number | null;
+  comments: number | null;
+  saves: number | null;
+  shares: number | null;
+  permalink?: string | null;
   captured_at: string;
+}
+
+export interface AccountMetricDaily {
+  id: string;
+  workspace_id: string;
+  platform: ChannelType;
+  metric: string;
+  day: string;
+  value: number | null;
+  fetched_at: string;
+}
+
+export interface WorkspaceMetricsSync {
+  workspace_id: string;
+  last_synced_at: string | null;
+  last_error: string | null;
+  locked_until: string | null;
+  permission_denied_channels: ChannelType[];
 }
 
 export interface KnowledgeDocument {

@@ -23,3 +23,15 @@ export const DEMO_SEGMENTS: readonly AudienceSegmentDraft[] = [
     criteria: "Chạy quảng cáo TikTok cho khách hàng của chính họ",
   },
 ];
+
+/**
+ * D58 (Long chốt 04/12/2026): kịch bản B (Nắng Sân Trường Studio) tắt bước nhóm khách ở chế độ Chiến dịch;
+ * D59 (Long 04/12/2026): tắt luôn ở chế độ Cập nhật. Không seed nhóm khách cho workspace này.
+ * Danh sách tệp ở trên là của Ecomdy, không dùng cho các workspace này.
+ */
+export const WORKSPACES_WITHOUT_SEGMENTS: ReadonlySet<string> = new Set(["nang-san-truong-studio"]);
+
+/** Bước nhóm khách có bị bỏ qua với workspace này không, ở cả 2 chế độ (bỏ qua thì chỉ viết bài công khai chung). */
+export function skipsSegmentStep(workspace: string): boolean {
+  return WORKSPACES_WITHOUT_SEGMENTS.has(workspace);
+}

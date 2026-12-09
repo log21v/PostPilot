@@ -91,21 +91,26 @@ describe("fixture Smart+ bước 2 (TC-SEG-01, 02, 03)", () => {
     expect(checked.segments.map((s) => s.segment_id)).toEqual(["S1", "S2", "S3", "S4", "S5"]);
   });
 
-  it("S1, S3, S4 Áp dụng; S5 Chưa rõ kèm câu hỏi mở", () => {
+  it("S1, S3, S4 Áp dụng (bảng A3)", () => {
     expect(seg("S1")?.status).toBe("applies");
     expect(seg("S3")?.status).toBe("applies");
     expect(seg("S4")?.status).toBe("applies");
+  });
+
+  it("T11: S2 là Áp dụng sản phẩm khác (GMV Max), theo bảng A3", () => {
+    expect(seg("S2")?.status).toBe("other_product");
+    expect(seg("S2")?.reason).toMatch(/GMV Max/);
+  });
+
+  it("TC-SEG-03: lý do nhắc Catalog Ads (gợi ý nguồn không gắn với tệp) phải ghi \"Suy luận\"", () => {
+    for (const s of fixture2.output.segments) {
+      if (/Catalog/i.test(s.reason)) expect(s.reason, s.segment_id).toMatch(/Suy luận/);
+    }
+  });
+
+  it("T16 (D40): S5 (agency, nguồn không nhắc tới) là Chưa rõ kèm câu hỏi mở, theo bảng A3", () => {
     expect(seg("S5")?.status).toBe("unclear");
     expect(seg("S5")?.open_questions.length).toBeGreaterThan(0);
-  });
-
-  // ĐANG SAI ở fixture hiện tại (ghi trong báo cáo T9): bước 2 chưa được cho biết sản phẩm chính là Smart+,
-  // nên GMV Max bị xếp "applies". Khi sửa prompt và chạy lại, bỏ `.fails`.
-  it.fails("S2 là Áp dụng sản phẩm khác (GMV Max), theo bảng A3", () => {
-    expect(seg("S2")?.status).toBe("other_product");
-  });
-
-  it.fails("S1 nhắc Catalog Ads thì ghi rõ là suy luận (TC-SEG-03)", () => {
-    expect(seg("S1")?.reason).toMatch(/Suy luận/);
+    expect(seg("S5")?.fact_ids).toEqual([]);
   });
 });

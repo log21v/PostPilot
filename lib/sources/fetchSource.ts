@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { cleanSourceText } from "./clean";
 import { extractFootnotes, type SourceFootnote } from "./footnotes";
 import { extractFromHtml, type ExtractedSource } from "./html";
+import { cleanUrlCandidate, MAX_INPUT_URLS } from "./parseInput";
 
 const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 3 * 1024 * 1024;
@@ -17,6 +18,8 @@ export interface FetchedSource extends ExtractedSource {
   warnings: string[];
   /** Ký hiệu chú thích (n) ↔ nguồn số liệu cuối bài, ghép trước khi làm sạch (T9). */
   footnotes: SourceFootnote[];
+  /** Danh sách URL đã tải thành công (khi người dùng đưa 1–3 link). */
+  source_urls?: string[];
 }
 
 export type FetchSourceResult =
@@ -77,7 +80,7 @@ export async function fetchSource(
   let url: URL;
   let originalPath = "/";
   try {
-    url = new URL(input.trim());
+    url = new URL(cleanUrlCandidate(input));
     originalPath = url.pathname;
   } catch {
     return { ok: false, error: "Link không hợp lệ. Hãy kiểm tra lại hoặc dán nội dung bài vào ô bên dưới." };
@@ -124,6 +127,7 @@ export async function fetchSource(
         text: cleanSourceText(extracted.text),
         warnings,
         footnotes: extractFootnotes(extracted.text),
+        source_urls: [extracted.url],
       },
     };
   } catch (err) {
@@ -135,4 +139,99 @@ export async function fetchSource(
           : "Lỗi không rõ.";
     return { ok: false, error: `Không lấy được nội dung từ link. ${reason} Hãy dán nội dung bài vào ô bên dưới.` };
   }
+}
+
+const MAX_COMBINED_SOURCE_CHARS = 29_000;
+
+/**
+ * Tải tối đa 3 link công khai và ghép nội dung thành một `FetchedSource` thống nhất,
+ * giữ đủ `source_urls` cho dòng "Nguồn:" ở bước viết bài.
+ */
+export async function fetchSources(
+  inputs: readonly string[],
+  deps: { fetch?: typeof fetch; checkUrl?: (url: URL) => Promise<void> } = {},
+): Promise<FetchSourceResult> {
+  const uniqueUrls: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of inputs) {
+    const cleaned = cleanUrlCandidate(raw);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    uniqueUrls.push(cleaned);
+    if (uniqueUrls.length >= MAX_INPUT_URLS) break;
+  }
+
+  if (uniqueUrls.length === 0) {
+    return { ok: false, error: "Chưa có link hợp lệ để tải. Hãy kiểm tra lại hoặc dán nội dung bài vào ô bên dưới." };
+  }
+
+  if (uniqueUrls.length === 1) {
+    return fetchSource(uniqueUrls[0], deps);
+  }
+
+  const results = await Promise.all(uniqueUrls.map((u) => fetchSource(u, deps)));
+  const succeeded: FetchedSource[] = [];
+  const failed: Array<{ url: string; error: string }> = [];
+
+  results.forEach((res, idx) => {
+    if (res.ok) succeeded.push(res.source);
+    else failed.push({ url: uniqueUrls[idx], error: res.error });
+  });
+
+  if (succeeded.length === 0) {
+    return {
+      ok: false,
+      error: `Không lấy được nội dung từ ${failed.length} link đã dán. ${failed[0]?.error ?? "Hãy dán nội dung bài vào ô bên dưới."}`,
+    };
+  }
+
+  if (succeeded.length === 1) {
+    const only = succeeded[0];
+    const warnings = [...only.warnings];
+    if (failed.length > 0) {
+      warnings.push(
+        `Không tải được ${failed.length} link (${failed.map((f) => f.url).join(", ")}); hệ thống dùng nội dung từ link còn lại.`,
+      );
+    }
+    return { ok: true, source: { ...only, warnings } };
+  }
+
+  const perSourceBudget = Math.floor(MAX_COMBINED_SOURCE_CHARS / succeeded.length);
+  const combinedText = succeeded
+    .map((s, idx) => {
+      const header = `--- Nguồn ${idx + 1}: ${s.title || s.publisher || s.url} (${s.url}) ---`;
+      const body = s.text.length > perSourceBudget ? `${s.text.slice(0, perSourceBudget).trimEnd()}…` : s.text;
+      return `${header}\n${body}`;
+    })
+    .join("\n\n");
+
+  const combinedRaw = succeeded
+    .map((s, idx) => `--- Nguồn ${idx + 1}: ${s.url} ---\n${s.raw_text}`)
+    .join("\n\n");
+
+  const publishers = [...new Set(succeeded.map((s) => s.publisher.trim()).filter(Boolean))];
+  const firstDate = succeeded.find((s) => s.published_date)?.published_date ?? "";
+  const title = succeeded.map((s) => s.title.trim()).filter(Boolean).slice(0, 2).join(" | ") || succeeded[0].title;
+  const warnings = [...new Set(succeeded.flatMap((s) => s.warnings))];
+  if (failed.length > 0) {
+    warnings.push(
+      `Không tải được ${failed.length} link (${failed.map((f) => f.url).join(", ")}); hệ thống dùng nội dung từ ${succeeded.length} link còn lại.`,
+    );
+  }
+
+  return {
+    ok: true,
+    source: {
+      title,
+      publisher: publishers.join(", "),
+      published_date: firstDate,
+      url: succeeded[0].url,
+      source_urls: succeeded.map((s) => s.url),
+      looks_like_article: succeeded.some((s) => s.looks_like_article),
+      raw_text: combinedRaw,
+      text: combinedText,
+      warnings,
+      footnotes: succeeded[0].footnotes,
+    },
+  };
 }

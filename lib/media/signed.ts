@@ -3,14 +3,20 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { requireMembership } from "@/lib/auth/membership";
 import { createAdminClient } from "@/lib/supabase/server";
-import type { AllowedImageMimeType } from "@/lib/types/db";
+import type {
+  AllowedImageMimeType,
+  AllowedMediaMimeType,
+  AllowedVideoMimeType,
+} from "@/lib/types/db";
 
 export const MEDIA_BUCKET = "media";
 
-const MIME_TO_EXT: Record<AllowedImageMimeType, string> = {
+export const MIME_TO_EXT: Record<AllowedMediaMimeType, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
 };
 
 export class MediaValidationError extends Error {
@@ -35,6 +41,14 @@ export function isAllowedImageMime(mime: string): mime is AllowedImageMimeType {
   return mime === "image/jpeg" || mime === "image/png" || mime === "image/webp";
 }
 
+export function isAllowedVideoMime(mime: string): mime is AllowedVideoMimeType {
+  return mime === "video/mp4" || mime === "video/quicktime";
+}
+
+export function isAllowedMediaMime(mime: string): mime is AllowedMediaMimeType {
+  return isAllowedImageMime(mime) || isAllowedVideoMime(mime);
+}
+
 export interface SignedUploadResult {
   assetId: string;
   storagePath: string;
@@ -44,8 +58,8 @@ export interface SignedUploadResult {
 }
 
 /**
- * Cấp signed upload URL để trình duyệt tải ảnh thẳng lên bucket riêng tư `media`.
- * Đường dẫn cố định `{workspace_id}/{asset_id}.{ext}`, từ chối mọi MIME ngoài JPEG/PNG/WebP.
+ * Cấp signed upload URL để trình duyệt tải ảnh hoặc video thẳng lên bucket riêng tư `media`.
+ * Đường dẫn cố định `{workspace_id}/{asset_id}.{ext}`, chỉ nhận JPEG/PNG/WebP và MP4/MOV.
  */
 export async function createSignedUpload(
   userId: string,
@@ -59,9 +73,9 @@ export async function createSignedUpload(
     throw new MediaValidationError("Tên file không được để trống");
   }
 
-  if (!isAllowedImageMime(mime)) {
+  if (!isAllowedMediaMime(mime)) {
     throw new MediaValidationError(
-      "Chỉ hỗ trợ ảnh JPEG, PNG hoặc WebP (không nhận video hay định dạng khác)"
+      "Chỉ hỗ trợ ảnh (JPEG, PNG, WebP) hoặc video (MP4, MOV)"
     );
   }
 
@@ -130,4 +144,69 @@ export async function getSignedMediaUrl(
     signedUrl: data.signedUrl,
     expiresIn: ttlSeconds,
   };
+}
+
+/**
+ * Tạo URL ký tạm hàng loạt để đọc nhiều ảnh từ bucket riêng tư `media`.
+ * Kiểm Membership một lần, truy vấn `assets` một lần theo workspace, và gọi `createSignedUrls` một lần.
+ */
+export async function getSignedMediaUrls(
+  userId: string,
+  workspaceId: string,
+  assetIds: string[],
+  ttlSeconds = 3600
+): Promise<Map<string, string>> {
+  if (!Number.isFinite(ttlSeconds) || ttlSeconds <= 0) {
+    throw new MediaValidationError("Thời hạn URL ký phải lớn hơn 0 giây");
+  }
+
+  await requireMembership(userId, workspaceId);
+
+  const uniqueIds = [...new Set(assetIds.filter(Boolean))];
+  if (uniqueIds.length === 0) {
+    return new Map();
+  }
+
+  const admin = createAdminClient();
+  const { data: assets, error: assetsError } = await admin
+    .from("assets")
+    .select("id, storage_path")
+    .in("id", uniqueIds)
+    .eq("workspace_id", workspaceId);
+
+  if (assetsError) {
+    throw new Error(`Không đọc được danh sách ảnh: ${assetsError.message}`);
+  }
+
+  const rows = (assets ?? []) as Array<{ id: string; storage_path: string }>;
+  if (rows.length === 0) {
+    return new Map();
+  }
+
+  const paths = rows.map((row) => row.storage_path);
+  const { data, error } = await admin.storage
+    .from(MEDIA_BUCKET)
+    .createSignedUrls(paths, ttlSeconds);
+
+  if (error || !data) {
+    throw new Error(`Không tạo được URL xem ảnh: ${error?.message ?? "lỗi không xác định"}`);
+  }
+
+  const pathToUrl = new Map<string, string>();
+  data.forEach((item, index) => {
+    if (!item.error && item.signedUrl) {
+      const key = item.path ?? paths[index];
+      if (key) pathToUrl.set(key, item.signedUrl);
+    }
+  });
+
+  const result = new Map<string, string>();
+  for (const row of rows) {
+    const signedUrl = pathToUrl.get(row.storage_path);
+    if (signedUrl) {
+      result.set(row.id, signedUrl);
+    }
+  }
+
+  return result;
 }

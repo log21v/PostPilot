@@ -2,44 +2,87 @@
 export const maxDuration = 300;
 
 import { Suspense } from "react";
-import { getCreateFlow } from "../_demo/data";
+import { connection } from "next/server";
+import { loadDraftForEdit, type EditableDraftPayload } from "@/lib/approval/editDraft";
+import { ForbiddenError } from "@/lib/auth/membership";
+import { myWorkspaces, requireWorkspace } from "@/lib/auth/workspaces";
+import { getCreateFlow, isDemoWorkspace } from "../_demo/data";
 import { CreateContentFlow } from "./_components/CreateContentFlow";
 
 async function CreateContentBody({
   params,
-}: {
-  params: Promise<{ workspace: string }>;
-}) {
-  const { workspace } = await params;
-  const data = getCreateFlow(workspace);
+  searchParams,
+}: PageProps<"/[workspace]/tao-noi-dung">) {
+  const [{ workspace }, resolvedSearch] = await Promise.all([params, searchParams]);
+  const demo = getCreateFlow(workspace);
+  // Thương hiệu tạo mới (Long 07/12, #8) không có trong dữ liệu mẫu: dùng tên thật, không điền sẵn nội dung mẫu của Ecomdy.
+  await connection();
+  const realName = (await myWorkspaces()).find((w) => w.slug === workspace)?.name;
+  const SOURCE_PLACEHOLDER = "Có thể dán link, link kèm yêu cầu, hoặc chỉ mô tả ý tưởng.";
+  const data = isDemoWorkspace(workspace)
+    ? {
+        ...demo,
+        workspaceName: realName ?? demo.workspaceName,
+        defaultSourceValue: "",
+        sourcePlaceholder: SOURCE_PLACEHOLDER,
+      }
+    : {
+        ...demo,
+        workspaceName: realName ?? "Thương hiệu",
+        defaultSourceValue: "",
+        sourcePlaceholder: SOURCE_PLACEHOLDER,
+        keyPoints: [],
+        customerGroups: [],
+      };
+
+  const rawEdit = resolvedSearch.edit;
+  const editItemId =
+    typeof rawEdit === "string"
+      ? rawEdit.trim()
+      : Array.isArray(rawEdit)
+        ? (rawEdit[0]?.trim() ?? "")
+        : "";
+
+  let initialEditDraft: EditableDraftPayload | null = null;
+  let editLoadError: string | null = null;
+
+  if (editItemId) {
+    await connection();
+    try {
+      const membership = await requireWorkspace(workspace);
+      const loaded = await loadDraftForEdit(membership, editItemId);
+      if (loaded.ok) {
+        initialEditDraft = loaded.draft;
+      } else {
+        editLoadError = loaded.error;
+      }
+    } catch (error) {
+      if (error instanceof ForbiddenError) {
+        editLoadError = "Bạn không có quyền sửa bài trong thương hiệu này.";
+      } else {
+        editLoadError = "Không tải được bài viết cần sửa. Vui lòng thử lại.";
+      }
+    }
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-page font-semibold text-foreground">
-          Tạo bài mới
-        </h1>
-        <p className="mt-2 text-body text-muted-foreground">
-          Soạn nội dung cho thương hiệu {data.workspaceName}.
-        </p>
-        <p className="mt-1 text-caption text-muted-foreground">
-          Mẫu giao diện, chưa nối dữ liệu thật
-        </p>
-      </header>
-
-      <CreateContentFlow data={data} />
-    </div>
+    <CreateContentFlow
+      key={initialEditDraft ? `edit-${initialEditDraft.contentItemId}` : "create-new"}
+      data={data}
+      initialEditDraft={initialEditDraft}
+      editLoadError={editLoadError}
+    />
   );
 }
 
-export default function CreateContentPage({
-  params,
-}: PageProps<"/[workspace]/tao-noi-dung">) {
+export default function CreateContentPage(
+  props: PageProps<"/[workspace]/tao-noi-dung">,
+) {
   return (
     <Suspense
-      fallback={<div className="min-h-[200px] rounded-card bg-surface" />}
+      fallback={<div className="min-h-[200px] bg-background" />}
     >
-      <CreateContentBody params={params} />
+      <CreateContentBody {...props} />
     </Suspense>
   );
 }
